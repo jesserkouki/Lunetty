@@ -120,7 +120,7 @@ export class StoreListingsService {
       },
       select: listingSelect,
     });
-    if (!listing) throw new NotFoundException('Store listing not found');
+    if (!listing) throw new NotFoundException('Annonce de boutique introuvable.');
     return listing;
   }
 
@@ -130,7 +130,7 @@ export class StoreListingsService {
       where: { id: input.produit_id, statut: StatutProduit.ACTIVE, supprime_le: null },
       select: { id: true },
     });
-    if (!product) throw new NotFoundException('Active product not found');
+    if (!product) throw new NotFoundException('Produit actif introuvable.');
     try {
       const listing = await this.prisma.$transaction(async (tx) => {
         const listing = await tx.annonceMagasin.create({
@@ -152,7 +152,7 @@ export class StoreListingsService {
           action: input.statut === StatutAnnonce.ACTIVE ? 'listing.published' : 'listing.created',
           entityType: 'store_listing',
           entityId: listing.id,
-          description: input.statut === StatutAnnonce.ACTIVE ? 'Store product published' : 'Store product listing created',
+          description: input.statut === StatutAnnonce.ACTIVE ? 'Produit de la boutique publié' : 'Annonce de produit créée pour la boutique',
           after: {
             productId: listing.produit_id,
             status: listing.statut,
@@ -165,7 +165,7 @@ export class StoreListingsService {
       return listing;
     } catch (error) {
       if (isUniqueConflict(error)) {
-        throw new ConflictException('This product is already listed by the store');
+        throw new ConflictException('Ce produit est déjà proposé par la boutique.');
       }
       throw error;
     }
@@ -179,7 +179,7 @@ export class StoreListingsService {
   ) {
     await this.authorize(userId, storeId);
     if (Object.keys(input).length === 0) {
-      throw new BadRequestException('At least one listing field is required');
+      throw new BadRequestException('Au moins un champ de l’annonce doit être renseigné.');
     }
     const data: Prisma.AnnonceMagasinUpdateManyMutationInput = {
       ...(input.titre_personnalise !== undefined
@@ -208,12 +208,12 @@ export class StoreListingsService {
           statut: true,
         },
       });
-      if (!before) throw new NotFoundException('Store listing not found');
+      if (!before) throw new NotFoundException('Annonce de boutique introuvable.');
       const updated = await tx.annonceMagasin.updateMany({
         where: { id: listingId, magasin_id: storeId, supprime_le: null },
         data,
       });
-      if (!updated.count) throw new NotFoundException('Store listing not found');
+      if (!updated.count) throw new NotFoundException('Annonce de boutique introuvable.');
       const listing = await tx.annonceMagasin.findUniqueOrThrow({
         where: { id: listingId },
         select: listingSelect,
@@ -224,7 +224,7 @@ export class StoreListingsService {
         action: input.statut === StatutAnnonce.ACTIVE ? 'listing.published' : 'listing.updated',
         entityType: 'store_listing',
         entityId: listingId,
-        description: input.statut === StatutAnnonce.ACTIVE ? 'Store product published' : 'Store product listing updated',
+        description: input.statut === StatutAnnonce.ACTIVE ? 'Produit de la boutique publié' : 'Annonce de produit mise à jour pour la boutique',
         before: {
           title: before.titre_personnalise,
           description: before.description_personnalisee,
@@ -253,14 +253,14 @@ export class StoreListingsService {
       where: { id: listingId, magasin_id: storeId, supprime_le: null },
       select: { id: true, produit_id: true },
     });
-    if (!listing) throw new NotFoundException('Store listing not found');
+    if (!listing) throw new NotFoundException('Annonce de boutique introuvable.');
     const variant = await this.prisma.varianteProduit.findFirst({
       where: { id: input.variante_id, produit_id: listing.produit_id, est_actif: true },
       select: { id: true },
     });
-    if (!variant) throw new BadRequestException('Variant does not belong to this listing product');
+    if (!variant) throw new BadRequestException('Cette variante n’appartient pas au produit de cette annonce.');
     if (input.prix_compare !== undefined && input.prix_compare < input.prix) {
-      throw new BadRequestException('Compare-at price must be greater than or equal to price');
+      throw new BadRequestException('Le prix de référence doit être supérieur ou égal au prix de vente.');
     }
     try {
       const created = await this.prisma.$transaction(async (tx) => {
@@ -293,7 +293,7 @@ export class StoreListingsService {
           action: 'listing.variant_created',
           entityType: 'store_listing_variant',
           entityId: created.id,
-          description: 'Store listing price and variant created',
+          description: 'Prix et variante de l’annonce de la boutique créés',
           after: {
             price: created.prix.toString(),
             currency: created.devise,
@@ -306,7 +306,7 @@ export class StoreListingsService {
       return created;
     } catch (error) {
       if (isUniqueConflict(error)) {
-        throw new ConflictException('Variant or store SKU is already listed');
+        throw new ConflictException('Cette variante ou cette référence SKU de boutique est déjà proposée.');
       }
       throw error;
     }
@@ -321,7 +321,7 @@ export class StoreListingsService {
   ) {
     await this.authorize(userId, storeId);
     if (Object.keys(input).length === 0) {
-      throw new BadRequestException('At least one listing-variant field is required');
+      throw new BadRequestException('Au moins un champ de la variante de l’annonce doit être renseigné.');
     }
     const existing = await this.prisma.varianteAnnonceMagasin.findFirst({
       where: {
@@ -337,12 +337,12 @@ export class StoreListingsService {
         annonce: { select: { produit_id: true } },
       },
     });
-    if (!existing) throw new NotFoundException('Listing variant not found');
+    if (!existing) throw new NotFoundException('Variante de l’annonce introuvable.');
     const price = input.prix ?? Number(existing.prix);
     const comparePrice =
       input.prix_compare === undefined ? undefined : input.prix_compare;
     if (comparePrice !== undefined && comparePrice < price) {
-      throw new BadRequestException('Compare-at price must be greater than or equal to price');
+      throw new BadRequestException('Le prix de référence doit être supérieur ou égal au prix de vente.');
     }
     try {
       const updated = await this.prisma.$transaction(async (tx) => {
@@ -381,7 +381,7 @@ export class StoreListingsService {
           action: input.prix !== undefined ? 'listing.price_changed' : 'listing.variant_updated',
           entityType: 'store_listing_variant',
           entityId: listingVariantId,
-          description: input.prix !== undefined ? 'Store product price changed' : 'Store listing variant updated',
+          description: input.prix !== undefined ? 'Prix du produit de la boutique modifié' : 'Variante de l’annonce de la boutique mise à jour',
           before: {
             price: existing.prix.toString(),
             currency: existing.devise,
@@ -399,7 +399,7 @@ export class StoreListingsService {
       return updated;
     } catch (error) {
       if (isUniqueConflict(error)) {
-        throw new ConflictException('Variant or store SKU is already listed');
+        throw new ConflictException('Cette variante ou cette référence SKU de boutique est déjà proposée.');
       }
       throw error;
     }
@@ -410,7 +410,7 @@ export class StoreListingsService {
       where: { id: storeId, statut: StatutMagasin.ACTIVE, supprime_le: null },
       select: { id: true },
     });
-    if (!store) throw new NotFoundException('Active store not found');
+    if (!store) throw new NotFoundException('Boutique active introuvable.');
   }
 
   private authorize(userId: string, storeId: string) {

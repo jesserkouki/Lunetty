@@ -56,7 +56,7 @@ const UUID_FILE_NAME = /^[a-f0-9]{32}\.(?:webp|pdf)$/i;
 
 export function validatePrescriptionUpload(file: PrescriptionUploadFile) {
   if (!file.buffer.length || file.buffer.length > PRESCRIPTION_MAX_BYTES) {
-    throw new BadRequestException('Prescription file must be between 1 byte and 10 MB');
+    throw new BadRequestException('Le fichier d’ordonnance doit peser entre 1 octet et 10 Mo.');
   }
   const isJpeg =
     file.mimetype === 'image/jpeg' &&
@@ -74,7 +74,7 @@ export function validatePrescriptionUpload(file: PrescriptionUploadFile) {
     file.mimetype === 'application/pdf' &&
     file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
   if (!isJpeg && !isPng && !isPdf) {
-    throw new BadRequestException('Only valid JPG, PNG, or PDF files are allowed');
+    throw new BadRequestException('Seuls les fichiers JPG, PNG ou PDF valides sont autorisés.');
   }
   return isPdf ? 'application/pdf' : file.mimetype;
 }
@@ -104,7 +104,7 @@ export class PrescriptionsService {
       where: { id: prescriptionId, profil_client_id: profile },
       select: prescriptionSelect,
     });
-    if (!result) throw new NotFoundException('Prescription not found');
+    if (!result) throw new NotFoundException('Ordonnance introuvable.');
     return toPrescriptionView(result);
   }
 
@@ -173,7 +173,7 @@ export class PrescriptionsService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException('Only one prescription can be active');
+        throw new ConflictException('Une seule ordonnance peut être active.');
       }
       throw error;
     }
@@ -186,7 +186,7 @@ export class PrescriptionsService {
   ) {
     const profile = await this.getClientProfileId(userId);
     if (Object.keys(input).length === 0) {
-      throw new BadRequestException('At least one prescription field is required');
+      throw new BadRequestException('Au moins un champ de l’ordonnance doit être renseigné.');
     }
     if (input.yeux) this.validateEyes(input.yeux);
     this.validateDates(input.prescrit_le, input.expire_le);
@@ -194,7 +194,7 @@ export class PrescriptionsService {
       where: { id: prescriptionId, profil_client_id: profile },
       select: { id: true },
     });
-    if (!owned) throw new NotFoundException('Prescription not found');
+    if (!owned) throw new NotFoundException('Ordonnance introuvable.');
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (input.est_active) {
@@ -246,7 +246,7 @@ export class PrescriptionsService {
       where: { id: prescriptionId, profil_client_id: profile },
       select: { cle_document_source: true },
     });
-    if (!owned) throw new NotFoundException('Prescription not found');
+    if (!owned) throw new NotFoundException('Ordonnance introuvable.');
 
     const storedFile = await this.storeFile(userId, file);
     const updated = await this.prisma.ordonnance
@@ -280,11 +280,11 @@ export class PrescriptionsService {
       },
     });
     if (!prescription?.cle_document_source || !prescription.type_fichier) {
-      throw new NotFoundException('Prescription document not found');
+      throw new NotFoundException('Document d’ordonnance introuvable.');
     }
     const filePath = this.filePath(userId, prescription.cle_document_source);
     if (!existsSync(filePath)) {
-      throw new NotFoundException('Prescription document not found');
+      throw new NotFoundException('Document d’ordonnance introuvable.');
     }
     return {
       stream: createReadStream(filePath),
@@ -299,7 +299,7 @@ export class PrescriptionsService {
       where: { id: prescriptionId, profil_client_id: profile },
       select: { cle_document_source: true },
     });
-    if (!owned) throw new NotFoundException('Prescription not found');
+    if (!owned) throw new NotFoundException('Ordonnance introuvable.');
     await this.prisma.ordonnance.delete({
       where: { id: prescriptionId },
     });
@@ -344,7 +344,7 @@ export class PrescriptionsService {
 
   private filePath(userId: string, key: string) {
     if (!UUID_FILE_NAME.test(key)) {
-      throw new NotFoundException('Prescription document not found');
+      throw new NotFoundException('Document d’ordonnance introuvable.');
     }
     return resolve(this.storageDirectory, userId, key);
   }
@@ -363,7 +363,7 @@ export class PrescriptionsService {
         return;
       }
       throw new InternalServerErrorException(
-        'The prescription record was updated but its old file could not be removed',
+        'L’ordonnance a été mise à jour, mais son ancien fichier n’a pas pu être supprimé.',
       );
     }
   }
@@ -381,11 +381,11 @@ export class PrescriptionsService {
   private validateEyes(eyes: PrescriptionEyeDto[]) {
     const sides = eyes.map((eye) => eye.cote);
     if (new Set(sides).size !== sides.length) {
-      throw new BadRequestException('Prescription can have at most one entry per eye');
+      throw new BadRequestException('L’ordonnance ne peut contenir qu’une seule entrée par œil.');
     }
     for (const eye of eyes) {
       if (eye.axe !== undefined && eye.cylindre === undefined) {
-        throw new BadRequestException('Axis requires a cylinder value');
+        throw new BadRequestException('L’axe nécessite une valeur de cylindre.');
       }
     }
   }
@@ -396,7 +396,7 @@ export class PrescriptionsService {
       expires &&
       new Date(expires).getTime() < new Date(prescribed).getTime()
     ) {
-      throw new BadRequestException('Prescription expiration cannot precede prescription date');
+      throw new BadRequestException('La date d’expiration de l’ordonnance ne peut pas précéder sa date de prescription.');
     }
   }
 

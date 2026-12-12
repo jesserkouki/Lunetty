@@ -123,6 +123,10 @@ export const storesService = {
     apiRequest<Page<JsonRecord>>(
       `stores/${id}/catalogue${queryString({ page, limit })}`,
     ),
+  showcaseProducts: (id: string) =>
+    apiRequest<Page<JsonRecord>>(
+      `stores/${id}/showcase-products${queryString({ page: 1, limit: 100 })}`,
+    ),
   managedListings: (id: string, page = 1) =>
     apiRequest<Page<JsonRecord>>(
       `stores/${id}/manage/listings${queryString({ page, limit: 20 })}`,

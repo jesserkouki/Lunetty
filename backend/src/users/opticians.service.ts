@@ -29,7 +29,7 @@ export class OpticiansService {
       select: profileSelect,
     });
     if (!profile) {
-      throw new NotFoundException('Optician profile not found');
+      throw new NotFoundException('Profil d’opticien introuvable.');
     }
     return profile;
   }
@@ -46,7 +46,7 @@ export class OpticiansService {
       ...(input.biographie !== undefined ? { biographie: input.biographie } : {}),
     };
     if (Object.keys(data).length === 0) {
-      throw new BadRequestException('At least one optician profile field is required');
+      throw new BadRequestException('Au moins un champ du profil d’opticien doit être renseigné.');
     }
     const createData: Prisma.ProfilOpticienCreateInput = {
       utilisateur: { connect: { id: userId } },
@@ -77,7 +77,7 @@ export class OpticiansService {
     });
     if (!membership) {
       throw new ForbiddenException(
-        'An active optician store membership is required',
+        'Une adhésion active d’opticien à la boutique est obligatoire.',
       );
     }
   }

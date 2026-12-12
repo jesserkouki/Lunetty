@@ -1264,10 +1264,10 @@ export function OpticianInventory({
                             {item.type_article === "MONTURE" && (
                               <span className="opt-table-cell-sub">
                                 {hasCatalogueImage
-                                  ? "Verified catalogue image"
+                                  ? "Image vérifiée du catalogue"
                                   : hasUploadedImage
-                                    ? "Shop image attached"
-                                    : "No image"}
+                                    ? "Image de boutique associée"
+                                    : "Aucune image"}
                               </span>
                             )}
                           </div>
@@ -1680,7 +1680,7 @@ export function OpticianInventory({
                                   void searchPaidCatalogue(catalogueSearch)
                                 }
                               >
-                                Search other images
+                                Rechercher d’autres images
                               </button>
                             </div>
                           </div>
@@ -1864,7 +1864,7 @@ export function OpticianInventory({
                                   setExternalPersistenceWarning(false);
                                 }}
                               >
-                                Return to internal suggestion
+                                Revenir à la suggestion interne
                               </button>
                             )}
                             <button
@@ -1875,7 +1875,7 @@ export function OpticianInventory({
                                 void searchPaidCatalogue(catalogueSearch)
                               }
                             >
-                              Search other images
+                              Rechercher d’autres images
                             </button>
                           </div>
 
@@ -2087,7 +2087,7 @@ export function OpticianInventory({
                                 type="button"
                                 onClick={() => setPaidSearchStarted(false)}
                               >
-                                Return to internal suggestion
+                                Revenir à la suggestion interne
                               </button>
                             )}
                           </div>
@@ -2216,7 +2216,7 @@ export function OpticianInventory({
 
                       <section className="catalogue-upload-option">
                         <div className="catalogue-upload-heading">
-                          <strong>Upload my own image</strong>
+                          <strong>Téléverser ma propre image</strong>
                           <span>
                             L’image sera stockée dans les fichiers de votre
                             boutique et liée au stock créé.
@@ -2238,9 +2238,9 @@ export function OpticianInventory({
                               setFrameImageUploadError("");
                             }}
                           >
-                            <option value="PRIVATE">Private · this shop only</option>
+                            <option value="PRIVATE">Privée · cette boutique uniquement</option>
                             <option value="PUBLIC">
-                              Public · submit to shared catalogue review
+                              Publique · soumettre à validation du catalogue partagé
                             </option>
                           </select>
                         </label>
@@ -2255,10 +2255,10 @@ export function OpticianInventory({
                               }
                             />
                             <span>
-                              I have permission to share this image with
-                              Lunetty’s shared catalogue. It will remain
-                              unavailable to other shops until an administrator
-                              approves it.
+                              J’ai l’autorisation de partager cette image avec
+                              le catalogue partagé Lunetty. Elle restera
+                              indisponible pour les autres boutiques jusqu’à
+                              ce qu’un administrateur l’approuve.
                             </span>
                           </label>
                         )}
@@ -2267,7 +2267,7 @@ export function OpticianInventory({
                           className="catalogue-upload-file-input"
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
-                          aria-label="Choose a frame image"
+                          aria-label="Choisir une image de monture"
                           onChange={(event) => {
                             chooseFrameImageFile(event.target.files?.[0]);
                             event.currentTarget.value = "";
@@ -2280,7 +2280,7 @@ export function OpticianInventory({
                             disabled={!canCreateStock || frameImageUploading}
                             onClick={() => frameImageInput.current?.click()}
                           >
-                            {uploadedFrameImage ? "Replace image" : "Choose image"}
+                            {uploadedFrameImage ? "Remplacer l’image" : "Choisir une image"}
                           </button>
                           <button
                             className="button primary"
@@ -2293,17 +2293,17 @@ export function OpticianInventory({
                             onClick={() => void uploadSelectedFrameImage()}
                           >
                             {frameImageUploading
-                              ? "Uploading…"
+                              ? "Téléversement…"
                               : uploadedFrameImage
-                                ? "Upload replacement and select"
-                                : "Upload and select image"}
+                                ? "Téléverser le remplacement et sélectionner"
+                                : "Téléverser et sélectionner l’image"}
                           </button>
                         </div>
                         {frameImageFilePreview && (
                           <div className="catalogue-upload-preview">
                             <Image
                               src={frameImageFilePreview}
-                              alt="Preview of the selected frame image"
+                              alt="Aperçu de l’image de monture sélectionnée"
                               width={160}
                               height={120}
                               unoptimized
@@ -2313,12 +2313,12 @@ export function OpticianInventory({
                               {uploadedFrameImage && (
                                 <span>
                                   {uploadedFrameImage.visibility === "PUBLIC"
-                                    ? "Public contribution · awaiting administrator review"
-                                    : "Private image · saved for this shop"}
+                                    ? "Contribution publique · en attente de validation"
+                                    : "Image privée · enregistrée pour cette boutique"}
                                 </span>
                               )}
                               {selectedFrameImage?.id === uploadedFrameImage?.id && (
-                                <span>Selected for the new stock record.</span>
+                                <span>Sélectionnée pour la nouvelle fiche de stock.</span>
                               )}
                             </div>
                           </div>
@@ -2329,10 +2329,10 @@ export function OpticianInventory({
                           </p>
                         )}
                         <p className="catalogue-provider-notice">
-                          Public contributions are not searchable by other
-                          shops and are not administrator-verified until
-                          approved. Uploading does not grant a broader
-                          commercial licence.
+                          Les contributions publiques ne sont pas recherchables
+                          par les autres boutiques et ne sont pas vérifiées par
+                          un administrateur avant approbation. Le téléversement
+                          n’accorde aucune licence commerciale élargie.
                         </p>
                       </section>
                     </>

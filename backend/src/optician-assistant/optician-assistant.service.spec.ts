@@ -29,7 +29,7 @@ describe('OpticianAssistantService', () => {
     const requireMembership = jest
       .fn()
       .mockRejectedValue(
-        new ForbiddenException('Active store membership is required'),
+        new ForbiddenException('Une adhésion active à la boutique est obligatoire.'),
       );
     const authorization = {
       requireActiveMembership: jest.fn().mockResolvedValue(member),

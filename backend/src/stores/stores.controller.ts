@@ -111,7 +111,7 @@ export class StoresController {
           'image/avif',
         ];
         if (!allowedTypes.includes(file.mimetype)) {
-          callback(new BadRequestException('Only PNG, JPEG, WebP, or AVIF images are allowed'), false);
+          callback(new BadRequestException('Seules les images PNG, JPEG, WebP ou AVIF sont autorisées.'), false);
           return;
         }
         callback(null, true);
@@ -134,7 +134,7 @@ export class StoresController {
     @UploadedFile() file: StoreImageFile | undefined,
   ) {
     if (!file) {
-      throw new BadRequestException('An image file is required');
+      throw new BadRequestException('Un fichier image est obligatoire.');
     }
     return this.stores.uploadBrandingImage(
       user.id,

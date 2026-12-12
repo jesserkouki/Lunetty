@@ -39,7 +39,7 @@ export class StoreAuthorizationService {
       select: { role: true },
     });
     if (!membership) {
-      throw new ForbiddenException('Active store membership is required');
+      throw new ForbiddenException('Une adhésion active à la boutique est obligatoire.');
     }
     return membership;
   }
@@ -65,7 +65,7 @@ export class StoreAuthorizationService {
       },
     });
     if (!membership) {
-      throw new ForbiddenException('Active store membership is required');
+      throw new ForbiddenException('Une adhésion active à la boutique est obligatoire.');
     }
     return {
       id: membership.id,
@@ -98,7 +98,7 @@ export class StoreAuthorizationService {
     if (
       !requiredPermissions.some((permission) => permissions.has(permission))
     ) {
-      throw new ForbiddenException('Store permission is required');
+      throw new ForbiddenException('Une autorisation de la boutique est obligatoire.');
     }
     return membership;
   }

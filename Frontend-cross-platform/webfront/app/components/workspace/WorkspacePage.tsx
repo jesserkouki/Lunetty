@@ -46,7 +46,7 @@ const opticianSectionTitles: Record<string, string> = {
   members: "Équipe & Collaborateurs",
   locations: "Emplacements de stock",
   store: "Paramètres de la boutique",
-  transactions: "Transactions & Paiements",
+  transactions: "Transactions et paiements",
   activity: "Journal d'audit & Traçabilité",
   settings: "Configuration de la boutique",
   profile: "Profil professionnel de l'opticien",
@@ -833,7 +833,11 @@ export function WorkspacePage({
               {objectData(data.preferences)}
               <Form fields={[
                 { name: "type", label: "Type de notification", type: "select", options: ["MISE_A_JOUR_COMMANDE", "MISE_A_JOUR_PAIEMENT", "MISE_A_JOUR_RENDEZ_VOUS", "NOUVEL_ABONNE", "INTERACTION_PUBLICATION", "PROMOTION", "SYSTEME"], required: true },
-                { name: "canal", label: "Canal", type: "select", options: ["DANS_APPLICATION", "EMAIL", "PUSH"], required: true },
+                { name: "canal", label: "Canal", type: "select", options: [
+                  { value: "DANS_APPLICATION", label: "Dans l’application" },
+                  { value: "EMAIL", label: "E-mail" },
+                  { value: "PUSH", label: "Notification sur l’appareil" },
+                ], required: true },
                 { name: "active", label: "Activé", type: "checkbox", defaultValue: true },
               ]} submitLabel="Enregistrer la préférence"
               onSubmit={(values) => run(() => featuresService.updateNotificationPreference(values), "Préférence enregistrée.")} />
@@ -849,7 +853,7 @@ export function WorkspacePage({
               <p className="muted">L’essai virtuel enregistre uniquement le consentement et une session. Aucun téléchargement d’image, stockage ou traitement IA n’est connecté.</p>
               <Form fields={[
                 { name: "accepte", label: "J’accepte la politique ci-dessus", type: "checkbox", defaultValue: true, required: true },
-                { name: "variante_produit_id", label: "ID optionnel de variante de produit active" },
+                { name: "variante_produit_id", label: "Identifiant facultatif de la variante active du produit" },
               ]} submitLabel="Créer une session consentie"
               onSubmit={(values) => run(() => featuresService.createTryOn(values), "Session d’essai virtuel créée.")} />
             </Panel>
@@ -927,7 +931,7 @@ export function WorkspacePage({
                   { name: "adresse_region", label: "Gouvernorat (facultatif)", placeholder: "Ex. : Tunis" },
                   { name: "adresse_code_postal", label: "Code postal (facultatif)", placeholder: "Ex. : 1000" },
                   { name: "description", label: "Quelques mots sur votre boutique (facultatif)", type: "textarea", placeholder: "Présentez vos services et votre boutique en quelques mots." },
-                  { name: "email", label: "Email de contact (facultatif)", type: "email", placeholder: "contact@votreboutique.tn" },
+                  { name: "email", label: "Adresse e-mail de contact (facultatif)", type: "email", placeholder: "contact@votreboutique.tn" },
                   { name: "telephone", label: "Téléphone (facultatif)", placeholder: "+216 71 000 000" },
                   { name: "url_site_web", label: "Site internet (facultatif)", type: "url", placeholder: "https://votreboutique.tn" },
                   { name: "url_logo", label: "Lien du logo (facultatif)", type: "url", placeholder: "Collez ici le lien de votre logo", upload: { name: "logoFile", label: "Téléverser", accept: "image/png,image/jpeg,image/webp,image/avif" } },

@@ -116,7 +116,7 @@ export class CatalogueService {
     } catch (error) {
       if (isUniqueConflict(error)) {
         throw new ConflictException(
-          'A catalogue product with this brand and reference already exists',
+          'Un produit du catalogue portant cette marque et cette référence existe déjà.',
         );
       }
       throw error;
@@ -155,7 +155,7 @@ export class CatalogueService {
       where: { id },
       select: productSelect,
     });
-    if (!product) throw new NotFoundException('Catalogue product not found');
+    if (!product) throw new NotFoundException('Produit du catalogue introuvable.');
     return product;
   }
 
@@ -164,7 +164,7 @@ export class CatalogueService {
       where: { id },
       select: { id: true, brand: true, reference: true },
     });
-    if (!current) throw new NotFoundException('Catalogue product not found');
+    if (!current) throw new NotFoundException('Produit du catalogue introuvable.');
 
     const brand = input.brand ?? current.brand;
     const reference = input.reference ?? current.reference;
@@ -192,11 +192,11 @@ export class CatalogueService {
     } catch (error) {
       if (isUniqueConflict(error)) {
         throw new ConflictException(
-          'A catalogue product with this brand and reference already exists',
+          'Un produit du catalogue portant cette marque et cette référence existe déjà.',
         );
       }
       if (isNotFound(error)) {
-        throw new NotFoundException('Catalogue product not found');
+        throw new NotFoundException('Produit du catalogue introuvable.');
       }
       throw error;
     }
@@ -208,7 +208,7 @@ export class CatalogueService {
       return { success: true };
     } catch (error) {
       if (isNotFound(error)) {
-        throw new NotFoundException('Catalogue product not found');
+        throw new NotFoundException('Produit du catalogue introuvable.');
       }
       throw error;
     }
@@ -229,7 +229,7 @@ export class CatalogueService {
     } catch (error) {
       if (isUniqueConflict(error)) {
         throw new ConflictException(
-          'A variant with this colour code or EAN already exists',
+          'Une variante portant ce code couleur ou cet EAN existe déjà.',
         );
       }
       throw error;
@@ -245,7 +245,7 @@ export class CatalogueService {
       where: { id: variantId, catalogueProductId: productId },
       select: { id: true },
     });
-    if (!variant) throw new NotFoundException('Catalogue variant not found');
+    if (!variant) throw new NotFoundException('Variante du catalogue introuvable.');
     try {
       return await this.prisma.catalogueProductVariant.update({
         where: { id: variantId },
@@ -255,11 +255,11 @@ export class CatalogueService {
     } catch (error) {
       if (isUniqueConflict(error)) {
         throw new ConflictException(
-          'A variant with this colour code or EAN already exists',
+          'Une variante portant ce code couleur ou cet EAN existe déjà.',
         );
       }
       if (isNotFound(error)) {
-        throw new NotFoundException('Catalogue variant not found');
+        throw new NotFoundException('Variante du catalogue introuvable.');
       }
       throw error;
     }
@@ -279,7 +279,7 @@ export class CatalogueService {
       },
     });
     if (result.count === 0) {
-      throw new NotFoundException('Catalogue variant not found');
+      throw new NotFoundException('Variante du catalogue introuvable.');
     }
     return { success: true };
   }
@@ -311,7 +311,7 @@ export class CatalogueService {
       });
     } catch (error) {
       if (isUniqueConflict(error)) {
-        throw new ConflictException('Catalogue image already exists');
+        throw new ConflictException('Cette image du catalogue existe déjà.');
       }
       throw error;
     }
@@ -331,7 +331,7 @@ export class CatalogueService {
         isPrimary: true,
       },
     });
-    if (!current) throw new NotFoundException('Catalogue image not found');
+    if (!current) throw new NotFoundException('Image du catalogue introuvable.');
     const variantId =
       input.variantId === undefined ? current.variantId : input.variantId;
     const shouldBePrimary = input.isPrimary ?? current.isPrimary;
@@ -375,7 +375,7 @@ export class CatalogueService {
       });
     } catch (error) {
       if (isNotFound(error)) {
-        throw new NotFoundException('Catalogue image not found');
+        throw new NotFoundException('Image du catalogue introuvable.');
       }
       throw error;
     }
@@ -389,7 +389,7 @@ export class CatalogueService {
       return { success: true };
     } catch (error) {
       if (isNotFound(error)) {
-        throw new NotFoundException('Catalogue image not found');
+        throw new NotFoundException('Image du catalogue introuvable.');
       }
       throw error;
     }
@@ -400,7 +400,7 @@ export class CatalogueService {
       where: { id: productId },
       select: { id: true },
     });
-    if (!product) throw new NotFoundException('Catalogue product not found');
+    if (!product) throw new NotFoundException('Produit du catalogue introuvable.');
   }
 
   private async requireVariant(productId: string, variantId?: string | null) {
@@ -410,7 +410,7 @@ export class CatalogueService {
       select: { id: true },
     });
     if (!variant) {
-      throw new NotFoundException('Variant does not belong to this product');
+      throw new NotFoundException('Cette variante n’appartient pas à ce produit.');
     }
   }
 }

@@ -68,7 +68,7 @@ export class PrescriptionsController {
           )
         ) {
           callback(
-            new BadRequestException('Only JPG, PNG, or PDF files are allowed'),
+            new BadRequestException('Seuls les fichiers JPG, PNG ou PDF sont autorisés.'),
             false,
           );
           return;
@@ -98,7 +98,7 @@ export class PrescriptionsController {
     @Body() input: CreatePrescriptionDto,
     @UploadedFile() file: PrescriptionUploadFile | undefined,
   ) {
-    if (!file) throw new BadRequestException('A prescription file is required');
+    if (!file) throw new BadRequestException('Un fichier d’ordonnance est obligatoire.');
     return this.prescriptions.upload(user.id, input, file);
   }
 
@@ -114,7 +114,7 @@ export class PrescriptionsController {
           )
         ) {
           callback(
-            new BadRequestException('Only JPG, PNG, or PDF files are allowed'),
+            new BadRequestException('Seuls les fichiers JPG, PNG ou PDF sont autorisés.'),
             false,
           );
           return;
@@ -130,7 +130,7 @@ export class PrescriptionsController {
     @Param('prescriptionId', ParseUUIDPipe) prescriptionId: string,
     @UploadedFile() file: PrescriptionUploadFile | undefined,
   ) {
-    if (!file) throw new BadRequestException('A prescription file is required');
+    if (!file) throw new BadRequestException('Un fichier d’ordonnance est obligatoire.');
     return this.prescriptions.replaceFile(user.id, prescriptionId, file);
   }
 

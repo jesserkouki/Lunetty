@@ -45,7 +45,7 @@ export class AddressesService {
       select: addressSelect,
     });
     if (!address) {
-      throw new NotFoundException('Address not found');
+      throw new NotFoundException('Adresse introuvable.');
     }
     return address;
   }
@@ -72,7 +72,7 @@ export class AddressesService {
 
   async update(userId: string, addressId: string, input: UpdateAddressDto) {
     if (Object.keys(input).length === 0) {
-      throw new BadRequestException('At least one address field is required');
+      throw new BadRequestException('Au moins un champ de l’adresse doit être renseigné.');
     }
     const data = this.toUpdateData(input);
     if (input.est_par_defaut) {
@@ -82,7 +82,7 @@ export class AddressesService {
           select: { id: true },
         });
         if (!owned) {
-          throw new NotFoundException('Address not found');
+          throw new NotFoundException('Adresse introuvable.');
         }
         await tx.adresse.updateMany({
           where: { utilisateur_id: userId, est_par_defaut: true },
@@ -100,7 +100,7 @@ export class AddressesService {
       data,
     });
     if (result.count === 0) {
-      throw new NotFoundException('Address not found');
+      throw new NotFoundException('Adresse introuvable.');
     }
     return this.find(userId, addressId);
   }
@@ -110,7 +110,7 @@ export class AddressesService {
       where: { id: addressId, utilisateur_id: userId },
     });
     if (result.count === 0) {
-      throw new NotFoundException('Address not found');
+      throw new NotFoundException('Adresse introuvable.');
     }
     return { success: true };
   }

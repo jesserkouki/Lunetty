@@ -15,6 +15,7 @@ export type CatalogProduct = {
   storeId: string | null;
   storeName: string | null;
   frameShape: string | null;
+  storefrontProduct?: boolean;
 };
 
 export const productsService = {

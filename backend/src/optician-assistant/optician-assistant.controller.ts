@@ -35,7 +35,7 @@ export class OpticianAssistantController {
   ) {
     if (!this.assistant.hasKey) {
       throw new InternalServerErrorException(
-        'GROQ_API_KEY manquante côté serveur.',
+        'La variable GROQ_API_KEY est manquante sur le serveur.',
       );
     }
     try {

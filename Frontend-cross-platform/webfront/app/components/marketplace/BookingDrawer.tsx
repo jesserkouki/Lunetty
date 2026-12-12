@@ -21,24 +21,6 @@ function isPastSlot(date: string, time: string) {
   return new Date(`${date}T${time}:00`).getTime() <= Date.now();
 }
 
-function calendarHref(store: OpticianStore, date: string, time: string) {
-  const start = new Date(`${date}T${time}:00`);
-  const end = new Date(start.getTime() + 30 * 60_000);
-  const stamp = (value: Date) => value.toISOString().replace(/[-:]|\.\d{3}/g, "");
-  const content = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "BEGIN:VEVENT",
-    `DTSTART:${stamp(start)}`,
-    `DTEND:${stamp(end)}`,
-    `SUMMARY:Essayage chez ${store.name}`,
-    `LOCATION:${store.address || store.city}`,
-    "END:VEVENT",
-    "END:VCALENDAR",
-  ].join("\r\n");
-  return `data:text/calendar;charset=utf-8,${encodeURIComponent(content)}`;
-}
-
 export default function BookingDrawer({
   store,
   frames,
@@ -212,13 +194,12 @@ export default function BookingDrawer({
         {success ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
             <span className="grid h-16 w-16 place-items-center rounded-full bg-emerald-800 text-white"><Check aria-hidden="true" className="h-8 w-8" /></span>
-            <h3 className="mt-5 font-serif text-3xl font-semibold">Votre essayage est réservé</h3>
+            <h3 className="mt-5 font-serif text-3xl font-semibold">Votre demande a bien été envoyée</h3>
             <p className="mt-3 max-w-sm text-sm leading-6 text-lunetty-muted">
-              {formatDay(date)} à {time} · {store.name}
+              {store.name} vous recontactera pour confirmer le rendez-vous demandé pour le {formatDay(date)} à {time}.
             </p>
             <div className="mt-6 flex w-full max-w-sm flex-col gap-3">
-              <a href={calendarHref(store, date, time)} download="lunetty-essayage.ics" className="inline-flex min-h-12 items-center justify-center rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-white dark:bg-lunetty-gold dark:text-lunetty-ink">Ajouter à mon calendrier</a>
-              <Link href="/client/dashboard" className="inline-flex min-h-12 items-center justify-center rounded-full border border-lunetty-line px-5 text-sm font-semibold">Mes réservations</Link>
+              <Link href="/client/dashboard" className="inline-flex min-h-12 items-center justify-center rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-white dark:bg-lunetty-gold dark:text-lunetty-ink">Voir mes rendez-vous</Link>
               <button type="button" onClick={onClose} className="min-h-11 text-sm font-semibold text-lunetty-muted">Fermer</button>
             </div>
           </div>
@@ -228,7 +209,7 @@ export default function BookingDrawer({
               {step === 1 && (
                 <div>
                   <h3 className="font-serif text-2xl font-semibold">Quelles montures souhaitez-vous essayer ?</h3>
-                  <p className="mt-2 text-sm text-lunetty-muted">Choisissez une ou plusieurs montures. Vous pourrez aussi découvrir la sélection en boutique.</p>
+                  <p className="mt-2 text-sm text-lunetty-muted">Choisissez les montures qui vous intéressent. Vous pouvez aussi les découvrir directement en boutique.</p>
                   <div className="mt-5 grid gap-3 sm:grid-cols-2">
                     {frames.map((frame) => {
                       const selected = selectedIds.includes(frame.id);
@@ -251,8 +232,8 @@ export default function BookingDrawer({
               )}
               {step === 2 && (
                 <div>
-                  <h3 className="font-serif text-2xl font-semibold">Choisissez votre créneau</h3>
-                  <p className="mt-2 text-sm text-lunetty-muted">Disponibilités de démonstration, à confirmer avec la boutique.</p>
+                  <h3 className="font-serif text-2xl font-semibold">Quand souhaitez-vous venir ?</h3>
+                  <p className="mt-2 text-sm text-lunetty-muted">Choisissez l’horaire qui vous conviendrait. La boutique vous contactera pour confirmer sa disponibilité.</p>
                   <fieldset className="mt-5">
                     <legend className="text-sm font-bold">Jour</legend>
                     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -278,7 +259,7 @@ export default function BookingDrawer({
               )}
               {step === 3 && (
                 <div>
-                  <h3 className="font-serif text-2xl font-semibold">Vérifiez votre réservation</h3>
+                  <h3 className="font-serif text-2xl font-semibold">Vérifiez votre demande</h3>
                   <div className="mt-5 rounded-2xl border border-lunetty-line bg-lunetty-surface p-5">
                     <p className="text-xs font-bold uppercase tracking-[0.16em] text-lunetty-gold-dark">Boutique</p>
                     <p className="mt-1 font-semibold">{store.name}</p>
@@ -290,7 +271,7 @@ export default function BookingDrawer({
                     <p className="text-xs font-bold uppercase tracking-[0.16em] text-lunetty-gold-dark">Montures ({selectedFrames.length})</p>
                     <p className="mt-1 text-sm">{selectedFrames.map((frame) => frame.name).join(", ")}</p>
                   </div>
-                  {status === "guest" && <p className="mt-4 rounded-xl bg-lunetty-gold/10 p-4 text-sm leading-6">Connectez-vous pour confirmer. Votre sélection sera conservée.</p>}
+                  {status === "guest" && <p className="mt-4 rounded-xl bg-lunetty-gold/10 p-4 text-sm leading-6">Connectez-vous pour envoyer votre demande. Votre sélection sera conservée.</p>}
                   {status === "loading" && <p role="status" className="mt-4 text-sm text-lunetty-muted">Vérification de votre connexion…</p>}
                 </div>
               )}
@@ -307,7 +288,7 @@ export default function BookingDrawer({
                 <button type="button" disabled={!date || !time} onClick={continueToConfirmation} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-white disabled:opacity-40 dark:bg-lunetty-gold dark:text-lunetty-ink">Continuer <ArrowRight aria-hidden="true" className="h-4 w-4" /></button>
               ) : (
                 <button type="button" disabled={submitting || status === "loading"} onClick={() => void submitBooking()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-white disabled:opacity-50 dark:bg-lunetty-gold dark:text-lunetty-ink">
-                  {submitting ? "Confirmation…" : status === "authenticated" ? "Confirmer la réservation" : "Se connecter"}
+                  {submitting ? "Envoi en cours…" : status === "authenticated" ? "Envoyer ma demande" : "Se connecter"}
                 </button>
               )}
             </footer>

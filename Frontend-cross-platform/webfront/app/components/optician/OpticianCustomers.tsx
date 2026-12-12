@@ -69,7 +69,7 @@ export function OpticianCustomers({
               className="opt-search-input"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Rechercher un client par nom, prénom, email…"
+              placeholder="Rechercher un client par nom, prénom, e-mail…"
             />
           </div>
         </div>

@@ -11,6 +11,8 @@ import {
 } from './store-listings.controller';
 import { StoreListingsService } from './store-listings.service';
 import { RneVerificationService } from './rne-verification.service';
+import { StorefrontProductsController } from './storefront-products.controller';
+import { StorefrontProductsService } from './storefront-products.service';
 
 @Module({
   imports: [AuthModule, ProductsCacheModule],
@@ -19,12 +21,14 @@ import { RneVerificationService } from './rne-verification.service';
     StoreLocationsController,
     StoreListingsController,
     ManagedStoreListingsController,
+    StorefrontProductsController,
   ],
   providers: [
     StoresService,
     StoreLocationsService,
     StoreListingsService,
     RneVerificationService,
+    StorefrontProductsService,
   ],
   exports: [StoresService, StoreLocationsService, StoreListingsService],
 })

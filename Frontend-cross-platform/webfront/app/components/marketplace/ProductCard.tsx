@@ -3,8 +3,8 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useId, useState } from "react";
-import { MapPin } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { MapPin, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import type { Frame, FrameColorOption } from "../../lib/marketplace-types";
 import { getFrameHref } from "../../lib/marketplace";
 import type { CatalogProduct } from "@/services/products.service";
@@ -16,6 +16,8 @@ import { claimViewerCanvas, releaseViewerCanvas, useViewerCanvas } from "./viewe
 
 const FALLBACK_IMAGE = "/images/frame-placeholder.svg";
 const LazyGlassesViewer3D = dynamic(() => import("./GlassesViewer3D"), { ssr: false });
+
+export type StorefrontProductAction = "edit" | "delete";
 
 const COLOR_TONES: Record<string, [string, string, string]> = {
   noir: ["#343230", "#111110", "#c5c2bc"],
@@ -42,7 +44,18 @@ function formatCardPrice(price: number) {
   return `${new Intl.NumberFormat("fr-TN", { maximumFractionDigits: 3 }).format(price)} DT`;
 }
 
-export default function ProductCard({ frame, badge }: { frame: Frame; badge?: string }) {
+export default function ProductCard({
+  frame,
+  badge,
+  onManageStorefrontProduct,
+}: {
+  frame: Frame;
+  badge?: string;
+  onManageStorefrontProduct?: (
+    frame: Frame,
+    action: StorefrontProductAction,
+  ) => void;
+}) {
   const reducedMotion = useReducedMotion();
   const owner = useId();
   const ownsViewer = useViewerCanvas(owner);
@@ -52,6 +65,10 @@ export default function ProductCard({ frame, badge }: { frame: Frame; badge?: st
   const [imageSource, setImageSource] = useState(frame.image || FALLBACK_IMAGE);
   const [viewerRequested, setViewerRequested] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
+  const [manageMenuOpen, setManageMenuOpen] = useState(false);
+  const manageMenuRef = useRef<HTMLDivElement | null>(null);
+  const canManageProduct =
+    Boolean(frame.storefrontProduct) && Boolean(onManageStorefrontProduct);
 
   const requestViewer = useCallback(() => {
     if (!frame.modelUrl || reducedMotion) return;
@@ -66,6 +83,27 @@ export default function ProductCard({ frame, badge }: { frame: Frame; badge?: st
   }, [owner]);
 
   useEffect(() => () => releaseViewerCanvas(owner), [owner]);
+
+  useEffect(() => {
+    if (!manageMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !manageMenuRef.current?.contains(event.target)
+      ) {
+        setManageMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setManageMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [manageMenuOpen]);
 
   const selectColor = (option: FrameColorOption) => {
     setSelectedColor(option);
@@ -94,6 +132,7 @@ export default function ProductCard({ frame, badge }: { frame: Frame; badge?: st
     storeId: frame.storeId,
     storeName: frame.storeName,
     frameShape: frame.shape,
+    storefrontProduct: frame.storefrontProduct,
   };
 
   return (
@@ -114,7 +153,7 @@ export default function ProductCard({ frame, badge }: { frame: Frame; badge?: st
 
           <div className="pointer-events-none relative aspect-[5/4] overflow-hidden">
             <div aria-hidden="true" className="product-card__halo absolute inset-[14%] rounded-full" />
-            <div className="absolute inset-y-[10%] inset-x-[12%] z-[2]">
+            <div className={`absolute z-[2] ${frame.storefrontProduct ? "inset-0" : "inset-y-[10%] inset-x-[12%]"}`}>
               <Image
                 src={imageSource}
                 alt={`${frame.imageAlt} — ${currentColor}`}
@@ -122,8 +161,8 @@ export default function ProductCard({ frame, badge }: { frame: Frame; badge?: st
                 unoptimized
                 sizes="(max-width: 640px) 78vw, (max-width: 1024px) 42vw, 23vw"
                 onError={handleImageError}
-                style={{ filter: `${imageFilter ? `${imageFilter} ` : ""}drop-shadow(0 22px 18px rgba(0,0,0,.55))` }}
-                className={`product-card__image object-contain ${viewerReady ? "opacity-0" : "opacity-100"}`}
+                style={frame.storefrontProduct ? undefined : { filter: `${imageFilter ? `${imageFilter} ` : ""}drop-shadow(0 22px 18px rgba(0,0,0,.55))` }}
+                className={`product-card__image ${frame.storefrontProduct ? "object-cover" : "object-contain"} ${viewerReady ? "opacity-0" : "opacity-100"}`}
               />
             </div>
             {canvasActive && frame.modelUrl && (
@@ -144,10 +183,61 @@ export default function ProductCard({ frame, badge }: { frame: Frame; badge?: st
                 {badge}
               </span>
             ) : null}
+            {canManageProduct && onManageStorefrontProduct && (
+              <div
+                ref={manageMenuRef}
+                className="pointer-events-auto absolute right-3 top-3 z-50"
+              >
+                <button
+                  type="button"
+                  aria-label={`Options du produit ${frame.name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={manageMenuOpen}
+                  onClick={() => setManageMenuOpen((open) => !open)}
+                  className="grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-[#121110]/85 text-white shadow-lg backdrop-blur-md transition hover:bg-[#121110] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                >
+                  <MoreVertical aria-hidden="true" className="h-5 w-5" />
+                </button>
+                {manageMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label={`Gérer ${frame.name}`}
+                    className="absolute right-0 top-12 w-44 overflow-hidden rounded-xl border border-white/10 bg-[#171514] p-1 text-white shadow-xl"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setManageMenuOpen(false);
+                        onManageStorefrontProduct(frame, "edit");
+                      }}
+                      className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                    >
+                      <Pencil aria-hidden="true" className="h-4 w-4" />
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setManageMenuOpen(false);
+                        onManageStorefrontProduct(frame, "delete");
+                      }}
+                      className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-red-300 hover:bg-red-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-400"
+                    >
+                      <Trash2 aria-hidden="true" className="h-4 w-4" />
+                      Supprimer
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <FavoriteButton
               productId={frame.productId}
               product={favoriteProduct}
               dark
+              localOnly={frame.storefrontProduct}
+              offsetForAdjacentAction={canManageProduct}
             />
           </div>
 
@@ -159,10 +249,18 @@ export default function ProductCard({ frame, badge }: { frame: Frame; badge?: st
               <h3 className="truncate font-serif text-[1.45rem] italic leading-tight text-[#f7f0e5] sm:text-2xl">
                 {frame.name}
               </h3>
-              <span className="shrink-0 text-xs font-medium text-[#ead7b4] sm:text-sm">
-                {formatCardPrice(frame.price)}
+              <span className="flex shrink-0 flex-col items-end text-xs font-medium text-[#ead7b4] sm:text-sm">
+                <span>{formatCardPrice(frame.price)}</span>
+                {frame.originalPrice !== undefined && frame.originalPrice > frame.price && (
+                  <span className="text-[10px] text-white/55 line-through">
+                    {formatCardPrice(frame.originalPrice)}
+                  </span>
+                )}
               </span>
             </div>
+            {frame.storefrontProduct && frame.condition && (
+              <p className="mt-2 text-[10px] font-semibold text-white/65">{frame.category} · {frame.condition}</p>
+            )}
             <div className="pointer-events-auto">
               <ColorSwatches
                 options={frame.colorOptions ?? []}

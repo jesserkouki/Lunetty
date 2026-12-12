@@ -45,6 +45,23 @@ export function apiUrl(path: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 }
 
+function localizeDefaultHttpMessage(message: string | undefined): string | undefined {
+  if (!message) return undefined;
+  if (/^Cannot (GET|POST|PUT|PATCH|DELETE) /i.test(message)) {
+    return "Cette action n’est pas disponible pour le moment.";
+  }
+  const defaults: Record<string, string> = {
+    "internal server error": "Une erreur interne est survenue. Réessayez plus tard.",
+    "bad request": "Les informations saisies ne sont pas valides.",
+    unauthorized: "Vous devez vous connecter pour continuer.",
+    forbidden: "Vous n’avez pas l’autorisation d’effectuer cette action.",
+    "not found": "La ressource demandée est introuvable.",
+    conflict: "Cette action entre en conflit avec l’état actuel.",
+    "payload too large": "Les données envoyées sont trop volumineuses.",
+  };
+  return defaults[message.trim().toLowerCase()] ?? message;
+}
+
 export async function apiRequest<T>(
   path: string,
   init: RequestInit = {},
@@ -79,7 +96,9 @@ export async function apiRequest<T>(
     : await response.text().catch(() => "");
 
   if (!response.ok) {
-    const message = extractMessage(payload) ?? `La requête a échoué (${response.status})`;
+    const message =
+      localizeDefaultHttpMessage(extractMessage(payload)) ??
+      `La requête a échoué (${response.status})`;
     if (response.status === 401 && token) {
       clearAccessToken();
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
@@ -119,7 +138,8 @@ export async function apiRequestBlob(
     }
     throw new ApiError(
       response.status,
-      extractMessage(payload) ?? `La requête a échoué (${response.status})`,
+      localizeDefaultHttpMessage(extractMessage(payload)) ??
+        `La requête a échoué (${response.status})`,
       payload,
     );
   }

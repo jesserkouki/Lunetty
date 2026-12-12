@@ -25,7 +25,7 @@ export class FrameAdvisorController {
   @Post('chat')
   async chat(@Body() body: { messages?: unknown }) {
     if (!this.agent.hasKey) {
-      throw new InternalServerErrorException('GROQ_API_KEY manquante côté serveur (voir .env.example).');
+      throw new InternalServerErrorException('La variable GROQ_API_KEY est manquante sur le serveur (voir .env.example).');
     }
     try {
       return await this.agent.run(body?.messages);

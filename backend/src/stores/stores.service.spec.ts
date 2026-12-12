@@ -536,7 +536,7 @@ describe('StoresService', () => {
         preset: 'read_only',
         overrides: [],
       }),
-    ).rejects.toThrow('Only the store owner can create employee accounts');
+    ).rejects.toThrow('Seul le propriétaire de la boutique peut créer des comptes employés.');
   });
 
   it('rejects whitespace-only employee names and temporary passwords', async () => {
@@ -561,7 +561,7 @@ describe('StoresService', () => {
         preset: 'read_only',
         overrides: [],
       }),
-    ).rejects.toThrow('Employee name is required');
+    ).rejects.toThrow('Le nom de l’employé est obligatoire.');
 
     await expect(
       service.createEmployee('owner-id', 'store-id', {
@@ -574,7 +574,7 @@ describe('StoresService', () => {
         overrides: [],
       }),
     ).rejects.toThrow(
-      'Temporary password must be at least 12 characters',
+      'Le mot de passe temporaire doit comporter au moins 12 caractères.',
     );
   });
 });

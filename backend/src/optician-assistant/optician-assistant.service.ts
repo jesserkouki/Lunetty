@@ -117,7 +117,7 @@ export class OpticianAssistantService {
       const apiKey = process.env.GROQ_API_KEY;
       if (!apiKey) {
         throw new InternalServerErrorException(
-          'GROQ_API_KEY manquante côté serveur.',
+          'La variable GROQ_API_KEY est manquante sur le serveur.',
         );
       }
       this.client = new Groq({ apiKey });

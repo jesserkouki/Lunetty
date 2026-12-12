@@ -5249,3 +5249,56 @@
     text-align: left;
   }
 }
+
+.opt-store-page .opt-brand-banner {
+  min-height: 340px;
+  border-radius: 18px;
+}
+
+.opt-store-page .opt-banner-content {
+  min-height: 340px;
+  gap: 20px;
+  padding: 32px;
+}
+
+.opt-store-page .opt-banner-avatar {
+  width: 92px;
+  height: 92px;
+  flex: 0 0 92px;
+  overflow: hidden;
+  border: 4px solid rgba(255, 253, 248, 0.92);
+  border-radius: 50%;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
+}
+
+.opt-store-page .opt-banner-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.opt-store-page .opt-banner-avatar .opt-avatar-placeholder {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+}
+
+@media (max-width: 760px) {
+  .opt-store-page .opt-brand-banner,
+  .opt-store-page .opt-banner-content {
+    min-height: 280px;
+  }
+
+  .opt-store-page .opt-banner-content {
+    gap: 12px;
+    padding: 20px;
+  }
+
+  .opt-store-page .opt-banner-avatar {
+    width: 68px;
+    height: 68px;
+    flex-basis: 68px;
+  }
+}

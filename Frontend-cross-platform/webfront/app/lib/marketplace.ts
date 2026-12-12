@@ -1,6 +1,7 @@
 import type { Frame, FrameColorOption, Optician, OpticianStore } from "./marketplace-types";
 import { storesService } from "../../services/stores.service";
 import type { JsonRecord } from "../../services/api";
+import { apiUrl } from "../../services/api";
 
 type MarketplaceData = {
   frames: Frame[];
@@ -192,6 +193,70 @@ function mapPublishedStock(stock: JsonRecord, store: OpticianStore): Frame | und
   };
 }
 
+function mapStorefrontProduct(
+  value: JsonRecord,
+  store: OpticianStore,
+): Frame | undefined {
+  const id = text(value.id);
+  const title = text(value.title);
+  const price = number(value.price);
+  if (!id || !title || price === undefined || price <= 0) return undefined;
+  const rawMedia = Array.isArray(value.media)
+    ? value.media.filter(isRecord)
+    : [];
+  const media = rawMedia.flatMap((item) => {
+    const mediaId = text(item.id);
+    const url = text(item.url);
+    if (!mediaId || !url) return [];
+    return [{
+      id: mediaId,
+      mimeType: text(item.mimeType, "image/webp"),
+      url: apiUrl(url),
+      order: number(item.order) ?? 0,
+    }];
+  });
+  const category = text(value.category, "Autre");
+  const conditionLabels: Record<string, string> = {
+    NEUF: "Neuf",
+    TRES_BON_ETAT: "Très bon état",
+    BON_ETAT: "Bon état",
+    ETAT_CORRECT: "État correct",
+  };
+  const condition = text(value.condition, "BON_ETAT");
+  return {
+    id,
+    productId: id,
+    slug: id,
+    name: title,
+    brand: "Produit boutique",
+    category,
+    shape: category,
+    style: "Autre",
+    color: text(value.color, "Coloris à découvrir"),
+    material: "Matière à découvrir",
+    faceShapes: [],
+    price,
+    currency: text(value.currency, "TND"),
+    image: media.find((item) => item.mimeType.startsWith("image/"))?.url
+      ?? "/images/frame-placeholder.svg",
+    imageAlt: title,
+    description: text(value.description),
+    storeId: store.id,
+    storeSlug: store.slug,
+    storeName: store.name,
+    city: store.city,
+    publishedAt: text(value.publishedAt),
+    engagement: 0,
+    sponsored: false,
+    listingVariantId: id,
+    storefrontProduct: true,
+    condition: conditionLabels[condition] ?? condition,
+    originalPrice:
+      value.originalPrice == null ? undefined : number(value.originalPrice),
+    media,
+  };
+}
+
 export async function loadMarketplaceData(): Promise<MarketplaceData> {
   const firstPage = await storesService.list(1, 100);
   const firstPageData = records(firstPage);
@@ -212,18 +277,32 @@ export async function loadMarketplaceData(): Promise<MarketplaceData> {
   const catalogueResults = await Promise.allSettled(
     stores.map((store) => storesService.catalogue(store.id, 1, 100)),
   );
-  const frames = catalogueResults.flatMap((result, storeIndex) => {
+  const storefrontProductResults = await Promise.allSettled(
+    stores.map((store) => storesService.showcaseProducts(store.id)),
+  );
+  const stockFrames = catalogueResults.flatMap((result, storeIndex) => {
     if (result.status !== "fulfilled") return [];
     const store = stores[storeIndex];
     return records(result.value)
       .map((stock) => mapPublishedStock(stock, store))
       .filter((frame): frame is Frame => Boolean(frame));
   });
+  const storefrontFrames = storefrontProductResults.flatMap((result, index) => {
+    if (result.status !== "fulfilled") return [];
+    const store = stores[index];
+    return records(result.value)
+      .map((product) => mapStorefrontProduct(product, store))
+      .filter((product): product is Frame => Boolean(product));
+  });
+  const frames = [...stockFrames, ...storefrontFrames];
   const storesWithCounts = stores.map((store) => ({
     ...store,
     listingCount: frames.filter((frame) => frame.storeId === store.id).length,
   }));
   const failedStores = catalogueResults.filter(
+    (result) => result.status === "rejected",
+  ).length;
+  const failedProductStores = storefrontProductResults.filter(
     (result) => result.status === "rejected",
   ).length;
 
@@ -232,11 +311,30 @@ export async function loadMarketplaceData(): Promise<MarketplaceData> {
     stores: storesWithCounts,
     notice: failedStores
       ? `Les produits de ${failedStores} boutique${failedStores === 1 ? "" : "s"} n’ont pas pu être chargés.`
+      : failedProductStores
+        ? `Les nouveautés de ${failedProductStores} boutique${failedProductStores === 1 ? "" : "s"} n’ont pas pu être chargées.`
       : undefined,
   };
 }
 
-export function getStoreHref(store: OpticianStore) {
+export async function loadMarketplaceStore(id: string) {
+  const firstPage = await storesService.list(1, 100);
+  const firstPageData = records(firstPage);
+  const meta = firstPage.meta;
+  const totalPages = isRecord(meta)
+    ? Math.max(1, Math.floor(number(meta.totalPages) ?? 1))
+    : 1;
+  const otherPages = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, index) =>
+      storesService.list(index + 2, 100),
+    ),
+  );
+  return [...firstPageData, ...otherPages.flatMap(records)]
+    .map(mapStore)
+    .find((store) => store.id === id || store.slug === id);
+}
+
+export function getStoreHref(store: Pick<OpticianStore, "id" | "slug">) {
   return `/opticiens/${encodeURIComponent(store.slug || store.id)}`;
 }
 

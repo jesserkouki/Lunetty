@@ -120,7 +120,7 @@ export class ProductsService {
         },
       });
       if (!product) {
-        throw new NotFoundException('Product not found');
+        throw new NotFoundException('Produit introuvable.');
       }
       return product;
     });
@@ -136,7 +136,7 @@ export class ProductsService {
       return product;
     } catch (error) {
       if (isUniqueConflict(error)) {
-        throw new ConflictException('Product slug is already in use');
+        throw new ConflictException('Cet identifiant d’URL de produit est déjà utilisé.');
       }
       throw error;
     }
@@ -153,10 +153,10 @@ export class ProductsService {
       return product;
     } catch (error) {
       if (isNotFound(error)) {
-        throw new NotFoundException('Product not found');
+        throw new NotFoundException('Produit introuvable.');
       }
       if (isUniqueConflict(error)) {
-        throw new ConflictException('Product slug is already in use');
+        throw new ConflictException('Cet identifiant d’URL de produit est déjà utilisé.');
       }
       throw error;
     }
@@ -171,7 +171,7 @@ export class ProductsService {
       await this.cache.invalidateProduct(id);
     } catch (error) {
       if (isNotFound(error)) {
-        throw new NotFoundException('Product not found');
+        throw new NotFoundException('Produit introuvable.');
       }
       throw error;
     }
@@ -198,7 +198,7 @@ export class ProductsService {
       select: { id: true },
     });
     if (!product) {
-      throw new NotFoundException('Product not found');
+      throw new NotFoundException('Produit introuvable.');
     }
     try {
       const variant = await this.prisma.varianteProduit.create({
@@ -220,7 +220,7 @@ export class ProductsService {
     } catch (error) {
       if (isUniqueConflict(error)) {
         throw new ConflictException(
-          'Variant reference or barcode is already in use',
+          'Cette référence ou ce code-barres de variante est déjà utilisé.',
         );
       }
       throw error;

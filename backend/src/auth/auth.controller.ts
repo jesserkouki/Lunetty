@@ -40,7 +40,7 @@ export class AuthController {
     @Body() body?: { accountType?: unknown },
   ) {
     if (!authorization?.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Bearer Clerk session token is required');
+      throw new UnauthorizedException('Un jeton de session Clerk Bearer est obligatoire.');
     }
     return this.clerkAuth.synchronize(
       authorization.slice(7),

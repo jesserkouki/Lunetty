@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import OpticianShowcasePage from "../../components/marketplace/OpticianShowcasePage";
 import { DEMO_STORES } from "../../data/marketplace-demo";
 import { findStore } from "../../lib/marketplace";
@@ -25,10 +26,20 @@ export async function generateMetadata({
   };
 }
 
+async function MetadataRuntimeBoundary() {
+  await connection();
+  return null;
+}
+
 export default function OpticianShowcaseRoute() {
   return (
-    <Suspense fallback={<main id="contenu" className="min-h-screen bg-lunetty-cream px-5 pt-32 text-lunetty-muted">Chargement de la boutique…</main>}>
-      <OpticianShowcasePage />
-    </Suspense>
+    <>
+      <Suspense fallback={null}>
+        <MetadataRuntimeBoundary />
+      </Suspense>
+      <Suspense fallback={<main id="contenu" className="min-h-screen bg-lunetty-cream px-5 pt-32 text-lunetty-muted">Chargement de la boutique…</main>}>
+        <OpticianShowcasePage />
+      </Suspense>
+    </>
   );
 }

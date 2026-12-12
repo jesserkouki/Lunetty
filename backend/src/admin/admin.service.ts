@@ -87,7 +87,7 @@ export class AdminService {
         where: { id: input.campaignId },
         select: { id: true },
       });
-      if (!campaign) throw new NotFoundException('Advertisement campaign not found');
+      if (!campaign) throw new NotFoundException('Campagne publicitaire introuvable.');
     }
     return this.prisma.$transaction(async (tx) => {
       const created = await tx.publicitePlateforme.create({
@@ -111,7 +111,7 @@ export class AdminService {
         action: 'advertisement.created',
         entityType: 'advertisement',
         entityId: created.id,
-        description: `Advertisement "${created.titre}" created`,
+        description: `Publicité « ${created.titre} » créée`,
         reason,
         after: { title: created.titre, status: created.statut },
       });
@@ -130,13 +130,13 @@ export class AdminService {
       where: { id: advertisementId },
       select: { id: true, titre: true, statut: true },
     });
-    if (!existing) throw new NotFoundException('Advertisement not found');
+    if (!existing) throw new NotFoundException('Publicité introuvable.');
     if (input.campaignId) {
       const campaign = await this.prisma.campagnePublicitaire.findUnique({
         where: { id: input.campaignId },
         select: { id: true },
       });
-      if (!campaign) throw new NotFoundException('Advertisement campaign not found');
+      if (!campaign) throw new NotFoundException('Campagne publicitaire introuvable.');
     }
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.publicitePlateforme.update({
@@ -163,7 +163,7 @@ export class AdminService {
             : 'advertisement.updated',
         entityType: 'advertisement',
         entityId: advertisementId,
-        description: `Advertisement "${updated.titre}" updated`,
+        description: `Publicité « ${updated.titre} » mise à jour`,
         reason,
         before: existing,
         after: { title: updated.titre, status: updated.statut },
@@ -183,7 +183,7 @@ export class AdminService {
     const reason = requiredAdminReason(input.reason);
     const schedule = validatedSchedule(input.startsAt, input.endsAt);
     if (input.budget !== undefined && input.budget !== null && input.budget < 0) {
-      throw new BadRequestException('Campaign budget cannot be negative');
+      throw new BadRequestException('Le budget de la campagne ne peut pas être négatif.');
     }
     return this.prisma.$transaction(async (tx) => {
       const campaign = await tx.campagnePublicitaire.create({
@@ -204,7 +204,7 @@ export class AdminService {
         action: 'advertisement_campaign.created',
         entityType: 'advertisement_campaign',
         entityId: campaign.id,
-        description: `Advertisement campaign "${campaign.nom}" created`,
+        description: `Campagne publicitaire « ${campaign.nom} » créée`,
         reason,
         after: { name: campaign.nom, status: campaign.statut },
       });
@@ -220,13 +220,13 @@ export class AdminService {
     const reason = requiredAdminReason(input.reason);
     const schedule = validatedSchedule(input.startsAt, input.endsAt);
     if (input.budget !== undefined && input.budget !== null && input.budget < 0) {
-      throw new BadRequestException('Campaign budget cannot be negative');
+      throw new BadRequestException('Le budget de la campagne ne peut pas être négatif.');
     }
     const existing = await this.prisma.campagnePublicitaire.findUnique({
       where: { id: campaignId },
       select: { id: true, nom: true, statut: true },
     });
-    if (!existing) throw new NotFoundException('Advertisement campaign not found');
+    if (!existing) throw new NotFoundException('Campagne publicitaire introuvable.');
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.campagnePublicitaire.update({
         where: { id: campaignId },
@@ -246,7 +246,7 @@ export class AdminService {
         action: 'advertisement_campaign.updated',
         entityType: 'advertisement_campaign',
         entityId: campaignId,
-        description: `Advertisement campaign "${updated.nom}" updated`,
+        description: `Campagne publicitaire « ${updated.nom} » mise à jour`,
         reason,
         before: existing,
         after: { name: updated.nom, status: updated.statut },
@@ -294,7 +294,7 @@ export class AdminService {
         action: 'platform.emergency_controls_updated',
         entityType: 'platform_settings',
         entityId: 'global',
-        description: 'Platform emergency controls changed',
+        description: 'Paramètres d’urgence de la plateforme modifiés',
         reason,
         before: {
           storeRegistrationsEnabled: existing.inscriptions_magasins,
@@ -707,11 +707,11 @@ export class AdminService {
       },
       select: { id: true },
     });
-    if (!store) throw new NotFoundException('Active store not found');
+    if (!store) throw new NotFoundException('Boutique active introuvable.');
     let listingId: string | null = null;
     if (input.type === 'STORE_LISTING') {
       if (!input.listingId) {
-        throw new BadRequestException('listingId is required for listing clicks');
+        throw new BadRequestException('listingId est obligatoire pour les clics sur une annonce.');
       }
       const listing = await this.prisma.annonceMagasin.findFirst({
         where: {
@@ -722,10 +722,10 @@ export class AdminService {
         },
         select: { id: true },
       });
-      if (!listing) throw new NotFoundException('Active store listing not found');
+      if (!listing) throw new NotFoundException('Annonce active de la boutique introuvable.');
       listingId = listing.id;
     } else if (input.listingId) {
-      throw new BadRequestException('listingId is not valid for profile clicks');
+      throw new BadRequestException('listingId n’est pas valide pour les clics sur le profil.');
     }
     return this.prisma.clicMagasin.create({
       data: {
@@ -813,7 +813,7 @@ export class AdminService {
           user?.plateforme_abonnement?.plan.tokens_ia_mensuels ?? null;
         return {
           id: row.utilisateur_id,
-          name: user ? `${user.prenom} ${user.nom}` : 'Deleted user',
+          name: user ? `${user.prenom} ${user.nom}` : 'Utilisateur supprimé',
           email: user?.email ?? null,
           tokens,
           requests: row._count._all,
@@ -843,7 +843,7 @@ export class AdminService {
         action: 'subscription.plan_created',
         entityType: 'subscription_plan',
         entityId: created.id,
-        description: 'Subscription plan created',
+        description: 'Formule d’abonnement créée',
         reason,
         after: { code: created.code, name: created.nom },
       });
@@ -860,7 +860,7 @@ export class AdminService {
       where: { id: planId },
       select: { id: true, code: true, nom: true, actif: true },
     });
-    if (!existing) throw new NotFoundException('Subscription plan not found');
+    if (!existing) throw new NotFoundException('Formule d’abonnement introuvable.');
     const updated = await this.prisma.$transaction(async (tx) => {
       const result = await tx.planPlateforme.update({
         where: { id: planId },
@@ -871,7 +871,7 @@ export class AdminService {
         action: 'subscription.plan_updated',
         entityType: 'subscription_plan',
         entityId: planId,
-        description: 'Subscription plan settings changed',
+        description: 'Paramètres de la formule d’abonnement modifiés',
         reason,
         before: existing,
         after: {
@@ -925,7 +925,7 @@ export class AdminService {
           : { utilisateur_id: targetId },
       select: { id: true, plan: { select: { code: true, nom: true } } },
     });
-    if (!attribution) throw new NotFoundException('Plan assignment not found');
+    if (!attribution) throw new NotFoundException('Attribution de formule introuvable.');
     return this.prisma.$transaction(async (tx) => {
       await tx.attributionPlanPlateforme.delete({
         where: { id: attribution.id },
@@ -936,7 +936,7 @@ export class AdminService {
         action: 'subscription.plan_removed',
         entityType: targetType,
         entityId: targetId,
-        description: `Subscription plan ${attribution.plan.code} removed`,
+        description: `Formule d’abonnement ${attribution.plan.code} supprimée`,
         reason: auditReason,
         before: {
           planCode: attribution.plan.code,
@@ -959,19 +959,19 @@ export class AdminService {
       where: { id: planId, actif: true },
       select: { id: true, code: true, nom: true },
     });
-    if (!plan) throw new NotFoundException('Active subscription plan not found');
+    if (!plan) throw new NotFoundException('Formule d’abonnement active introuvable.');
     if (targetType === 'store') {
       const store = await this.prisma.magasin.findFirst({
         where: { id: targetId, supprime_le: null },
         select: { id: true, nom: true },
       });
-      if (!store) throw new NotFoundException('Store not found');
+      if (!store) throw new NotFoundException('Boutique introuvable.');
     } else {
       const user = await this.prisma.utilisateur.findFirst({
         where: { id: targetId, supprime_le: null },
         select: { id: true, prenom: true, nom: true },
       });
-      if (!user) throw new NotFoundException('User not found');
+      if (!user) throw new NotFoundException('Utilisateur introuvable.');
     }
     return this.prisma.$transaction(async (tx) => {
       const attribution = await tx.attributionPlanPlateforme.upsert({
@@ -994,7 +994,7 @@ export class AdminService {
         action: 'subscription.plan_assigned',
         entityType: targetType,
         entityId: targetId,
-        description: `Subscription plan ${plan.code} assigned`,
+        description: `Formule d’abonnement ${plan.code} attribuée`,
         reason: auditReason,
         after: { planId: plan.id, planCode: plan.code, planName: plan.nom },
       });
@@ -1010,13 +1010,13 @@ export class AdminService {
   ) {
     const auditReason = requiredAdminReason(reason);
     if (!Object.values(StatutMagasin).includes(status as StatutMagasin)) {
-      throw new BadRequestException('Unsupported store status');
+      throw new BadRequestException('Statut de boutique non pris en charge.');
     }
     const store = await this.prisma.magasin.findFirst({
       where: { id: storeId, supprime_le: null },
       select: { id: true, statut: true },
     });
-    if (!store) throw new NotFoundException('Store not found');
+    if (!store) throw new NotFoundException('Boutique introuvable.');
     const updated = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.magasin.update({
         where: { id: storeId },
@@ -1029,7 +1029,7 @@ export class AdminService {
         action: 'store.status_changed',
         entityType: 'store',
         entityId: storeId,
-        description: 'Store status changed by platform administrator',
+        description: 'Statut de la boutique modifié par un administrateur de la plateforme',
         reason: auditReason,
         before: { status: store.statut },
         after: { status: updated.statut },
@@ -1050,15 +1050,15 @@ export class AdminService {
   ) {
     const auditReason = requiredAdminReason(reason);
     if (!Object.values(StatutUtilisateur).includes(status as StatutUtilisateur)) {
-      throw new BadRequestException('Unsupported user status');
+      throw new BadRequestException('Statut utilisateur non pris en charge.');
     }
     const user = await this.prisma.utilisateur.findFirst({
       where: { id: userId, supprime_le: null },
       select: { id: true, statut: true },
     });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('Utilisateur introuvable.');
     if (actorId === userId && status !== StatutUtilisateur.ACTIVE) {
-      throw new ForbiddenException('You cannot disable your own administrator account');
+      throw new ForbiddenException('Vous ne pouvez pas désactiver votre propre compte administrateur.');
     }
     if (
       user.statut === StatutUtilisateur.ACTIVE &&
@@ -1083,7 +1083,7 @@ export class AdminService {
         activeAdministrators === 0
       ) {
         throw new ForbiddenException(
-          'The last active platform administrator cannot be disabled',
+          'Le dernier administrateur actif de la plateforme ne peut pas être désactivé.',
         );
       }
     }
@@ -1098,7 +1098,7 @@ export class AdminService {
         action: 'user.status_changed',
         entityType: 'user',
         entityId: userId,
-        description: 'User status changed by platform administrator',
+        description: 'Statut de l’utilisateur modifié par un administrateur de la plateforme',
         reason: auditReason,
         before: { status: user.statut },
         after: { status: updated.statut },
@@ -1168,7 +1168,7 @@ export class AdminService {
       where: { id: reviewId },
       select: { id: true, statut: true },
     });
-    if (!review) throw new NotFoundException('Product review not found');
+    if (!review) throw new NotFoundException('Avis sur le produit introuvable.');
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.avisProduit.update({
         where: { id: reviewId },
@@ -1180,7 +1180,7 @@ export class AdminService {
         action: 'review.moderated',
         entityType: 'product_review',
         entityId: reviewId,
-        description: 'Product review moderation status changed',
+        description: 'Statut de modération de l’avis sur le produit modifié',
         before: { status: review.statut },
         after: { status },
       });
@@ -1197,7 +1197,7 @@ export class AdminService {
       where: { id: reviewId },
       select: { id: true, magasin_id: true, statut: true },
     });
-    if (!review) throw new NotFoundException('Store review not found');
+    if (!review) throw new NotFoundException('Avis sur la boutique introuvable.');
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.avisMagasin.update({
         where: { id: reviewId },
@@ -1210,7 +1210,7 @@ export class AdminService {
         action: 'review.moderated',
         entityType: 'store_review',
         entityId: reviewId,
-        description: 'Store review moderation status changed',
+        description: 'Statut de modération de l’avis sur la boutique modifié',
         before: { status: review.statut },
         after: { status },
       });
@@ -1221,7 +1221,7 @@ export class AdminService {
 
 function validatePlan(input: unknown): Prisma.PlanPlateformeUncheckedCreateInput {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new BadRequestException('A JSON object is required');
+    throw new BadRequestException('Un objet JSON est obligatoire.');
   }
   const record = input as Record<string, unknown>;
   const code = requiredPlanString(record.code, 'code', 60).toLowerCase();
@@ -1236,18 +1236,18 @@ function validatePlan(input: unknown): Prisma.PlanPlateformeUncheckedCreateInput
       (module) => typeof module !== 'string' || !allowedModules.has(module),
     )
   ) {
-    throw new BadRequestException('modules contains an unsupported module');
+    throw new BadRequestException('modules contient un module non pris en charge.');
   }
   const limit = (field: string, mappedField: string) => {
     const value = record[field];
     if (value === null || value === undefined || value === '') return null;
     if (!Number.isInteger(value) || (value as number) < 0) {
-      throw new BadRequestException(`${field} must be a non-negative integer or null`);
+      throw new BadRequestException(`${field} doit être un entier positif ou nul, ou null`);
     }
     return { [mappedField]: value as number };
   };
   if (record.active !== undefined && typeof record.active !== 'boolean') {
-    throw new BadRequestException('active must be a boolean');
+    throw new BadRequestException('active doit être une valeur booléenne.');
   }
   return {
     code,
@@ -1273,7 +1273,7 @@ function requiredPlanString(
     value.length > maxLength
   ) {
     throw new BadRequestException(
-      `${field} must be a non-empty string of at most ${maxLength} characters`,
+      `${field} doit être une chaîne non vide de ${maxLength} caractères maximum`,
     );
   }
   return value.trim();
@@ -1286,7 +1286,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function requiredAdminReason(value: unknown): string {
   if (typeof value !== 'string' || value.trim().length < 3 || value.length > 1000) {
     throw new BadRequestException(
-      'A reason of 3 to 1000 characters is required for this administrative action',
+      'Un motif de 3 à 1 000 caractères est obligatoire pour cette action administrative.',
     );
   }
   return value.trim();
@@ -1302,13 +1302,13 @@ function validatedSchedule(
     startsAtDate &&
     Number.isNaN(startsAtDate.getTime())
   ) {
-    throw new BadRequestException('startsAt must be a valid date');
+    throw new BadRequestException('startsAt doit être une date valide.');
   }
   if (endsAtDate && Number.isNaN(endsAtDate.getTime())) {
-    throw new BadRequestException('endsAt must be a valid date');
+    throw new BadRequestException('endsAt doit être une date valide.');
   }
   if (startsAtDate && endsAtDate && endsAtDate < startsAtDate) {
-    throw new BadRequestException('endsAt must not be before startsAt');
+    throw new BadRequestException('endsAt ne peut pas précéder startsAt.');
   }
   return { startsAt: startsAtDate, endsAt: endsAtDate };
 }

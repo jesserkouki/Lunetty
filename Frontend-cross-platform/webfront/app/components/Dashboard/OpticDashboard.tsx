@@ -80,7 +80,7 @@ export default function OpticDashboard({
 
   const stats = [
     {
-      label: "Chiffre d'affaires Est.",
+      label: "Chiffre d’affaires estimé",
       icon: <TrendingUp className="w-5 h-5 text-amber-500" />,
       value: (
         <>
@@ -100,7 +100,7 @@ export default function OpticDashboard({
       ),
     },
     {
-      label: 'Références Active Stock',
+      label: 'Références actives en stock',
       icon: <Layers className="w-5 h-5 text-stone-400" />,
       value: inventory.length,
       hint: <span className={`text-xs mt-1 block ${muted}`}>Variantes modélisées 3D</span>,
@@ -154,7 +154,7 @@ export default function OpticDashboard({
       {/* Inventory */}
       <div className={`${card} p-6`}>
         <div className="mb-6">
-          <h2 className={`text-lg font-bold ${title}`}>Inventaire Stock & Modèles 3D Store</h2>
+          <h2 className={`text-lg font-bold ${title}`}>Inventaire, stock et modèles 3D</h2>
           <p className={`text-xs ${muted}`}>Gérez la disponibilité immédiate pour les essayages virtuels</p>
         </div>
 
@@ -167,7 +167,7 @@ export default function OpticDashboard({
             >
               <tr>
                 <th className="p-3.5">Produit / Marque</th>
-                <th className="p-3.5">SKU Ref</th>
+                <th className="p-3.5">Référence SKU</th>
                 <th className="p-3.5">Type</th>
                 <th className="p-3.5">Prix (TND)</th>
                 <th className="p-3.5">Statut Produit</th>

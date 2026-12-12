@@ -60,6 +60,7 @@ export default function CatalogProductCard({
             productId={product.id}
             product={product}
             dark={dark}
+            localOnly={product.storefrontProduct}
           />
         </div>
 

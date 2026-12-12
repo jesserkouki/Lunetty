@@ -1,10 +1,18 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { ExternalLink } from "lucide-react";
 import {
   IconCheck,
   IconEyeglasses,
 } from "../ui/Icons";
+import { getStoreHref } from "../../lib/marketplace";
+import BrandingImageEditor from "./BrandingImageEditor";
+
+type BrandingImageType = "logo" | "cover";
+
+const UNSAVED_CHANGES_MESSAGE = "Vous avez des modifications non enregistrées. Quitter cette page sans les enregistrer ?";
 
 interface OpticianStoreProps {
   storeData: unknown;
@@ -16,6 +24,7 @@ interface OpticianStoreProps {
 
 export function OpticianStore({
   storeData,
+  storeId,
   onUpdateStore,
   onUploadImage,
   onArchiveStore,
@@ -24,6 +33,10 @@ export function OpticianStore({
 
   const nom = String(store.nom || "");
   const slug = String(store.slug || "");
+  const publicStoreId = storeId || String(store.id || "");
+  const publicStoreHref = publicStoreId
+    ? getStoreHref({ id: publicStoreId, slug: slug || publicStoreId })
+    : null;
   const codeRne = String(store.code_enregistrement || "");
   const storeAddress = Array.isArray(store.adresses)
     ? (store.adresses[0] as Record<string, unknown> | undefined)
@@ -45,21 +58,85 @@ export function OpticianStore({
 
   const [submitting, setSubmitting] = useState(false);
   const [successNotice, setSuccessNotice] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState<"logo" | "cover" | null>(null);
+  const [uploadingImage, setUploadingImage] = useState<BrandingImageType | null>(null);
   const [uploadError, setUploadError] = useState("");
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [imageEdit, setImageEdit] = useState<{ type: BrandingImageType; file: File } | null>(null);
   const logoInput = useRef<HTMLInputElement>(null);
   const coverInput = useRef<HTMLInputElement>(null);
 
-  async function handleImageUpload(type: "logo" | "cover", file?: File) {
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const currentUrl = window.location.href;
+    const handlePopState = (event: PopStateEvent) => {
+      if (window.confirm(UNSAVED_CHANGES_MESSAGE)) return;
+      event.stopImmediatePropagation();
+      window.history.pushState(window.history.state, "", currentUrl);
+    };
+    const handleLinkClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!(event.target instanceof Element)) return;
+      const link = event.target.closest("a[href]");
+      if (!(link instanceof HTMLAnchorElement) || link.target === "_blank" || link.hasAttribute("download")) return;
+
+      const destination = new URL(link.href, window.location.href);
+      if (
+        destination.pathname === window.location.pathname &&
+        destination.search === window.location.search
+      ) return;
+      if (window.confirm(UNSAVED_CHANGES_MESSAGE)) return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const handleStoreChange = (event: Event) => {
+      const select = event.target;
+      if (
+        !(select instanceof HTMLSelectElement) ||
+        select.getAttribute("aria-label") !== "Boutique active" ||
+        window.confirm(UNSAVED_CHANGES_MESSAGE)
+      ) return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      select.value = storeId ?? "";
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("popstate", handlePopState, true);
+    document.addEventListener("click", handleLinkClick, true);
+    document.addEventListener("change", handleStoreChange, true);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("popstate", handlePopState, true);
+      document.removeEventListener("click", handleLinkClick, true);
+      document.removeEventListener("change", handleStoreChange, true);
+    };
+  }, [hasUnsavedChanges, storeId]);
+
+  function openImageEditor(type: BrandingImageType, file?: File) {
     if (!file) return;
+    setUploadError("");
+    setImageEdit({ type, file });
+  }
+
+  async function handleEditedImage(type: BrandingImageType, file: File) {
     setUploadingImage(type);
     setUploadError("");
     try {
       const url = await onUploadImage(type, file);
       if (type === "logo") setLogoUrl(url);
       else setCoverUrl(url);
-    } catch (error) {
-      setUploadError(error instanceof Error ? error.message : "Le téléversement a échoué.");
+      setHasUnsavedChanges(true);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Le téléversement a échoué.";
+      setUploadError(message);
+      throw new Error(message);
     } finally {
       setUploadingImage(null);
     }
@@ -80,6 +157,7 @@ export function OpticianStore({
         fuseau_horaire: timezone,
         devise,
       });
+      setHasUnsavedChanges(false);
       setSuccessNotice(true);
       setTimeout(() => setSuccessNotice(false), 4000);
     } finally {
@@ -91,6 +169,15 @@ export function OpticianStore({
     <div className="opt-store-page">
       {/* Visual Brand Preview Header Banner */}
       <div className="opt-brand-banner">
+        {publicStoreHref && (
+          <Link
+            href={publicStoreHref}
+            className="absolute right-4 top-4 z-[3] inline-flex min-h-11 items-center gap-2 rounded-full bg-[#f4efe5] px-4 text-sm font-semibold text-stone-900 shadow-md transition hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:right-6 sm:top-6"
+          >
+            <ExternalLink aria-hidden="true" className="h-4 w-4" />
+            Voir ma boutique
+          </Link>
+        )}
         {coverUrl ? (
           <div
             className="opt-banner-cover"
@@ -163,7 +250,10 @@ export function OpticianStore({
                 <span>Présentation de votre boutique</span>
                 <textarea
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    setHasUnsavedChanges(true);
+                  }}
                   placeholder="Décrivez votre magasin, vos services et ce qui le rend unique..."
                   rows={3}
                 />
@@ -181,11 +271,14 @@ export function OpticianStore({
             <div className="opt-card-body">
               <div className="opt-row-2">
                 <div className="field">
-                  <span>Email</span>
+                  <span>E-mail</span>
                   <input
                     type="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setHasUnsavedChanges(true);
+                    }}
                     placeholder="contact@optiquerepublique.tn"
                   />
                 </div>
@@ -194,7 +287,10 @@ export function OpticianStore({
                   <input
                     type="tel"
                     value={telephone}
-                    onChange={(e) => setTelephone(e.target.value)}
+                    onChange={(e) => {
+                      setTelephone(e.target.value);
+                      setHasUnsavedChanges(true);
+                    }}
                     placeholder="+216 71 000 000"
                   />
                 </div>
@@ -205,7 +301,10 @@ export function OpticianStore({
                 <input
                   type="url"
                   value={siteWeb}
-                  onChange={(e) => setSiteWeb(e.target.value)}
+                  onChange={(e) => {
+                    setSiteWeb(e.target.value);
+                    setHasUnsavedChanges(true);
+                  }}
                   placeholder="https://www.optiquerepublique.tn"
                 />
               </div>
@@ -229,7 +328,7 @@ export function OpticianStore({
                     accept="image/png,image/jpeg,image/webp,image/avif"
                     hidden
                     onChange={(e) => {
-                      void handleImageUpload("logo", e.target.files?.[0]);
+                      openImageEditor("logo", e.target.files?.[0]);
                       e.currentTarget.value = "";
                     }}
                     type="file"
@@ -251,7 +350,7 @@ export function OpticianStore({
                     accept="image/png,image/jpeg,image/webp,image/avif"
                     hidden
                     onChange={(e) => {
-                      void handleImageUpload("cover", e.target.files?.[0]);
+                      openImageEditor("cover", e.target.files?.[0]);
                       e.currentTarget.value = "";
                     }}
                     type="file"
@@ -280,7 +379,10 @@ export function OpticianStore({
               <div className="opt-row-2">
                 <div className="field">
                   <span>Devise principale</span>
-                  <select value={devise} onChange={(e) => setDevise(e.target.value)}>
+                  <select value={devise} onChange={(e) => {
+                    setDevise(e.target.value);
+                    setHasUnsavedChanges(true);
+                  }}>
                     <option value="TND">TND (Dinar Tunisien)</option>
                     <option value="EUR">EUR (€ Euro)</option>
                     <option value="USD">USD ($ Dollar US)</option>
@@ -290,7 +392,10 @@ export function OpticianStore({
                   <span>Fuseau horaire</span>
                   <input
                     value={timezone}
-                    onChange={(e) => setTimezone(e.target.value)}
+                    onChange={(e) => {
+                      setTimezone(e.target.value);
+                      setHasUnsavedChanges(true);
+                    }}
                     placeholder="Africa/Tunis"
                   />
                 </div>
@@ -313,6 +418,7 @@ export function OpticianStore({
               <button
                 className="button danger"
                 onClick={async () => {
+                  if (hasUnsavedChanges && !window.confirm(UNSAVED_CHANGES_MESSAGE)) return;
                   if (window.confirm("Fermer cette boutique ? Elle ne sera plus active ni visible dans votre espace de gestion. Ses données resteront conservées dans Lunetty.")) {
                     await onArchiveStore();
                   }
@@ -325,6 +431,14 @@ export function OpticianStore({
           </div>
         </div>
       </form>
+      {imageEdit && (
+        <BrandingImageEditor
+          type={imageEdit.type}
+          file={imageEdit.file}
+          onCancel={() => setImageEdit(null)}
+          onApply={(file) => handleEditedImage(imageEdit.type, file)}
+        />
+      )}
     </div>
   );
 }

@@ -20,6 +20,8 @@ export default function FrameDetailPage() {
   const reducedMotion = useReducedMotion();
   const { frames, stores, loading, error } = useMarketplaceData();
   const frame = findFrame(frames, id);
+  const productImages = frame?.media?.filter((item) => item.mimeType.startsWith("image/")) ?? [];
+  const productVideo = frame?.media?.find((item) => item.mimeType.startsWith("video/"));
   const viewerOwner = `detail:${frame?.id ?? id}`;
   const ownsViewer = useViewerCanvas(viewerOwner);
   const [readyViewer, setReadyViewer] = useState<string | null>(null);
@@ -83,24 +85,38 @@ export default function FrameDetailPage() {
           <span>{frame.name}</span>
         </nav>
         <div className="grid gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)] lg:gap-16">
-          <div className="relative min-h-[420px] overflow-hidden rounded-2xl bg-[#e8e0d3] sm:aspect-[5/4] dark:bg-[#211e19]">
-            <div className="absolute inset-y-[10%] inset-x-[12%]">
-              <Image
-                src={frame.image || "/images/frame-placeholder.svg"}
-                alt={frame.imageAlt}
-                fill
-                unoptimized
-                priority
-                sizes="(max-width: 1024px) 100vw, 58vw"
-                className={`object-contain drop-shadow-[0_22px_18px_rgba(0,0,0,0.35)] transition-opacity duration-500 ${readyViewer === viewerOwner && ownsViewer ? "opacity-0" : "opacity-100"}`}
-              />
+          <div>
+            <div className="relative min-h-[420px] overflow-hidden rounded-2xl bg-[#e8e0d3] sm:aspect-[5/4] dark:bg-[#211e19]">
+              <div className={`absolute ${frame.storefrontProduct ? "inset-0" : "inset-y-[10%] inset-x-[12%]"}`}>
+                <Image
+                  src={frame.image || "/images/frame-placeholder.svg"}
+                  alt={frame.imageAlt}
+                  fill
+                  unoptimized
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 58vw"
+                  className={`${frame.storefrontProduct ? "object-cover" : "object-contain drop-shadow-[0_22px_18px_rgba(0,0,0,0.35)]"} transition-opacity duration-500 ${readyViewer === viewerOwner && ownsViewer ? "opacity-0" : "opacity-100"}`}
+                />
+              </div>
+              {frame.modelUrl && ownsViewer && (
+                <LazyGlassesViewer3D
+                  url={frame.modelUrl}
+                  autoRotate={!reducedMotion}
+                  onReady={handleViewerReady}
+                />
+              )}
             </div>
-            {frame.modelUrl && ownsViewer && (
-              <LazyGlassesViewer3D
-                url={frame.modelUrl}
-                autoRotate={!reducedMotion}
-                onReady={handleViewerReady}
-              />
+            {productImages.length > 1 && (
+              <div className="mt-3 flex gap-2 overflow-x-auto">
+                {productImages.slice(1).map((image) => (
+                  <div key={image.id} className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-[#e8e0d3] dark:bg-[#211e19]">
+                    <Image src={image.url} alt={frame.imageAlt} fill unoptimized className="object-cover" />
+                  </div>
+                ))}
+              </div>
+            )}
+            {productVideo && (
+              <video className="mt-4 w-full rounded-2xl" controls preload="metadata" src={productVideo.url} />
             )}
           </div>
           <div className="flex flex-col justify-center">
@@ -108,12 +124,27 @@ export default function FrameDetailPage() {
             <h1 className="mt-3 font-serif text-5xl sm:text-6xl">{frame.name}</h1>
             {typeof frame.rating === "number" && <p className="mt-4 text-sm text-stone-600 dark:text-stone-300">★ {frame.rating.toFixed(1)} · Sélection partenaire</p>}
             <p className="mt-6 text-2xl font-semibold">{formatPrice(frame.price, frame.currency)}</p>
+            {frame.originalPrice !== undefined && frame.originalPrice > frame.price && (
+              <p className="mt-1 text-sm text-stone-500 line-through">
+                {formatPrice(frame.originalPrice, frame.currency)}
+              </p>
+            )}
             <p className="mt-5 max-w-xl text-base leading-7 text-stone-700 dark:text-stone-200">{frame.description}</p>
             <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-4 border-y border-stone-300 py-5 text-sm dark:border-white/10">
-              <div><dt className="text-stone-500 dark:text-stone-400">Forme</dt><dd className="mt-1 font-medium">{frame.shape}</dd></div>
-              <div><dt className="text-stone-500 dark:text-stone-400">Matière</dt><dd className="mt-1 font-medium">{frame.material}</dd></div>
-              <div><dt className="text-stone-500 dark:text-stone-400">Coloris</dt><dd className="mt-1 font-medium">{frame.color}</dd></div>
-              <div><dt className="text-stone-500 dark:text-stone-400">Style</dt><dd className="mt-1 font-medium">{frame.style}</dd></div>
+              {frame.storefrontProduct ? (
+                <>
+                  <div><dt className="text-stone-500 dark:text-stone-400">Catégorie</dt><dd className="mt-1 font-medium">{frame.category}</dd></div>
+                  <div><dt className="text-stone-500 dark:text-stone-400">État</dt><dd className="mt-1 font-medium">{frame.condition}</dd></div>
+                  {frame.color !== "Coloris à découvrir" && <div><dt className="text-stone-500 dark:text-stone-400">Couleur</dt><dd className="mt-1 font-medium">{frame.color}</dd></div>}
+                </>
+              ) : (
+                <>
+                  <div><dt className="text-stone-500 dark:text-stone-400">Forme</dt><dd className="mt-1 font-medium">{frame.shape}</dd></div>
+                  <div><dt className="text-stone-500 dark:text-stone-400">Matière</dt><dd className="mt-1 font-medium">{frame.material}</dd></div>
+                  <div><dt className="text-stone-500 dark:text-stone-400">Coloris</dt><dd className="mt-1 font-medium">{frame.color}</dd></div>
+                  <div><dt className="text-stone-500 dark:text-stone-400">Style</dt><dd className="mt-1 font-medium">{frame.style}</dd></div>
+                </>
+              )}
             </dl>
             {store && (
               <Link href={getStoreHref(store)} className="mt-8 flex items-center gap-4 border border-stone-300 bg-[#faf8f3] p-4 transition hover:border-accent dark:border-stone-700 dark:bg-[#211e19]">

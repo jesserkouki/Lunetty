@@ -83,7 +83,7 @@ export class AppointmentsService {
     const start = new Date(input.commence_le);
     const end = new Date(input.termine_le);
     if (start.getTime() <= Date.now() || end.getTime() <= start.getTime()) {
-      throw new BadRequestException('Appointment must have a future start and a later end');
+      throw new BadRequestException('Le rendez-vous doit commencer dans le futur et se terminer après son début.');
     }
     const store = await this.prisma.magasin.findFirst({
       where: {
@@ -93,7 +93,7 @@ export class AppointmentsService {
       },
       select: { id: true },
     });
-    if (!store) throw new NotFoundException('Active store not found');
+    if (!store) throw new NotFoundException('Boutique active introuvable.');
     return this.prisma.rendezVous.create({
       data: {
         utilisateur_id: userId,
@@ -112,13 +112,13 @@ export class AppointmentsService {
       where: { id: appointmentId, utilisateur_id: userId },
       select: { id: true, statut: true },
     });
-    if (!appointment) throw new NotFoundException('Appointment not found');
+    if (!appointment) throw new NotFoundException('Rendez-vous introuvable.');
     if (
       appointment.statut === StatutRendezVous.TERMINE ||
       appointment.statut === StatutRendezVous.ANNULE ||
       appointment.statut === StatutRendezVous.ABSENT
     ) {
-      throw new ConflictException('Appointment can no longer be cancelled');
+      throw new ConflictException('Ce rendez-vous ne peut plus être annulé.');
     }
     const updated = await this.prisma.rendezVous.update({
       where: { id: appointmentId },
@@ -142,7 +142,7 @@ export class AppointmentsService {
     const start = new Date(input.commence_le);
     const end = new Date(input.termine_le);
     if (start.getTime() <= Date.now() || end.getTime() <= start.getTime()) {
-      throw new BadRequestException('Appointment must have a future start and a later end');
+      throw new BadRequestException('Le rendez-vous doit commencer dans le futur et se terminer après son début.');
     }
     const result = await this.prisma.rendezVous.updateMany({
       where: {
@@ -167,8 +167,8 @@ export class AppointmentsService {
         where: { id: appointmentId, utilisateur_id: userId },
         select: { id: true },
       });
-      if (!exists) throw new NotFoundException('Appointment not found');
-      throw new ConflictException('Appointment can no longer be rescheduled');
+      if (!exists) throw new NotFoundException('Rendez-vous introuvable.');
+      throw new ConflictException('Ce rendez-vous ne peut plus être reprogrammé.');
     }
     await this.prisma.notification.deleteMany({
       where: {
@@ -201,7 +201,7 @@ export class AppointmentsService {
       },
       select: { id: true },
     });
-    if (!appointment) throw new NotFoundException('Appointment not found');
+    if (!appointment) throw new NotFoundException('Rendez-vous introuvable.');
     if (prescriptionId) {
       const prescription = await this.prisma.ordonnance.findFirst({
         where: {
@@ -210,7 +210,7 @@ export class AppointmentsService {
         },
         select: { id: true },
       });
-      if (!prescription) throw new NotFoundException('Prescription not found');
+      if (!prescription) throw new NotFoundException('Ordonnance introuvable.');
     }
     return this.prisma.rendezVous.update({
       where: { id: appointmentId },
@@ -234,7 +234,7 @@ export class AppointmentsService {
       select: { utilisateur_id: true, ordonnance_id: true },
     });
     if (!appointment?.ordonnance_id) {
-      throw new NotFoundException('Shared prescription not found');
+      throw new NotFoundException('Ordonnance partagée introuvable.');
     }
     return {
       clientId: appointment.utilisateur_id,
@@ -281,7 +281,7 @@ export class AppointmentsService {
       where: { id: appointmentId, magasin_id: storeId },
       select: { id: true, statut: true },
     });
-    if (!current) throw new NotFoundException('Appointment not found');
+    if (!current) throw new NotFoundException('Rendez-vous introuvable.');
     const allowed: Partial<Record<StatutRendezVous, StatutRendezVous[]>> = {
       [StatutRendezVous.DEMANDE]: [
         StatutRendezVous.CONFIRME,
@@ -300,7 +300,7 @@ export class AppointmentsService {
       ],
     };
     if (!allowed[current.statut]?.includes(next)) {
-      throw new ConflictException('Invalid appointment status transition');
+      throw new ConflictException('Transition de statut du rendez-vous invalide.');
     }
     const updated = await this.prisma.rendezVous.update({
       where: { id: appointmentId },

@@ -47,7 +47,7 @@ export class ClerkAuthService {
     const email = profile.email.trim().toLowerCase();
     if (!email || email.length > 255) {
       throw new ConflictException(
-        'The verified Clerk email is not supported by this application',
+        'L’adresse e-mail vérifiée par Clerk n’est pas prise en charge par cette application.',
       );
     }
 
@@ -83,7 +83,7 @@ export class ClerkAuthService {
           this.assertActive(emailUser);
           if (emailUser.clerk_user_id) {
             throw new ConflictException(
-              'This email is linked to a different Clerk identity',
+              'Cette adresse e-mail est associée à une autre identité Clerk.',
             );
           }
 
@@ -109,7 +109,7 @@ export class ClerkAuthService {
               });
             }
             throw new ConflictException(
-              'This email was linked to another identity; sign in again',
+              'Cette adresse e-mail a été associée à une autre identité. Veuillez vous reconnecter.',
             );
           }
 
@@ -153,7 +153,7 @@ export class ClerkAuthService {
           this.assertActive(linkedUser);
           if (linkedUser.email.toLowerCase() !== email) {
             throw new ConflictException(
-              'The Clerk email is already used by another application account',
+              'L’adresse e-mail Clerk est déjà utilisée par un autre compte de l’application.',
             );
           }
 
@@ -163,7 +163,7 @@ export class ClerkAuthService {
           });
         }
         throw new ConflictException(
-          'An account already exists for that email or Clerk identity',
+          'Un compte existe déjà pour cette adresse e-mail ou cette identité Clerk.',
         );
       }
       throw error;
@@ -177,7 +177,7 @@ export class ClerkAuthService {
     if (value === 'OPTICIAN' || value === 'OPTICIEN') {
       return RolePlateforme.OPTICIEN;
     }
-    throw new ConflictException('Unsupported account type');
+    throw new ConflictException('Type de compte non pris en charge.');
   }
 
   private assertActive(user: {
@@ -188,7 +188,7 @@ export class ClerkAuthService {
       user.statut !== StatutUtilisateur.ACTIVE ||
       user.supprime_le !== null
     ) {
-      throw new UnauthorizedException('Account is unavailable');
+      throw new UnauthorizedException('Ce compte est indisponible.');
     }
   }
 }

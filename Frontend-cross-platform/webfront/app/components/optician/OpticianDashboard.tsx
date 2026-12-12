@@ -8,6 +8,7 @@ import {
   getOrderStatusBadge,
   getMovementTypeBadge,
 } from "./formatters";
+import { describeActivity } from "./OpticianActivity";
 import {
   IconOrders,
   IconInventory,
@@ -252,7 +253,7 @@ export function OpticianDashboard({
                   const revHeight = Math.min(100, Math.max(8, (Number(point.revenue) / maxTrend) * 100));
                   const refHeight = point.refunds > 0 ? Math.min(60, Math.max(6, (Number(point.refunds) / maxTrend) * 100)) : 0;
                   return (
-                    <div key={point.day || idx} className="opt-trend-bar-group" title={`${point.day}: ${formatCurrency(point.revenue, point.currency)}`}>
+                    <div key={point.day || idx} className="opt-trend-bar-group" title={`Le ${point.day} : ${formatCurrency(point.revenue, point.currency)}`}>
                       <div className="opt-bar-container">
                         <div className="opt-bar-rev" style={{ height: `${revHeight}%` }} />
                         {refHeight > 0 && <div className="opt-bar-ref" style={{ height: `${refHeight}%` }} />}
@@ -393,7 +394,7 @@ export function OpticianDashboard({
                           <span className={`opt-status-pill ${badge.className}`}>{badge.label}</span>
                         </div>
                         <div className="opt-row-sub">
-                          <span>Stock: {String(mov.quantite_precedente ?? "—")} → {String(mov.quantite_suivante ?? "—")}</span>
+                          <span>Stock : {String(mov.quantite_precedente ?? "—")} → {String(mov.quantite_suivante ?? "—")}</span>
                           <span> • {formatDate(mov.cree_le)}</span>
                         </div>
                       </div>
@@ -440,7 +441,7 @@ export function OpticianDashboard({
                       <div className="opt-feed-dot" />
                       <div className="opt-feed-content">
                         <p className="opt-feed-text">
-                          <strong>{actorName}</strong>: {String(act.description || act.action)}
+                          <strong>{actorName}</strong> : {describeActivity(String(act.action ?? ""), act.description)}
                         </p>
                         <span className="opt-feed-time">{formatDate(act.cree_le)}</span>
                       </div>

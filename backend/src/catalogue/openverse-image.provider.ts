@@ -34,7 +34,7 @@ export class OpenverseImageProvider implements ExternalImageProvider {
     const payload = await fetchProviderJson(url, this.name);
     if (!isRecord(payload) || !Array.isArray(payload.results)) {
       throw new ServiceUnavailableException(
-        'Openverse image search returned an invalid response.',
+        'La recherche d’images Openverse a renvoyé une réponse invalide.',
       );
     }
 

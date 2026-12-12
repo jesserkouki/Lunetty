@@ -19,21 +19,21 @@ export async function fetchProviderJson(
     });
   } catch (error) {
     if (isTimeoutError(error)) {
-      throw new GatewayTimeoutException(`${providerName} image search timed out.`);
+      throw new GatewayTimeoutException(`La recherche d’images ${providerName} a expiré.`);
     }
     throw new ServiceUnavailableException(
-      `${providerName} image search is unavailable.`,
+      `La recherche d’images ${providerName} est indisponible.`,
     );
   }
 
   if (response.status === 429) {
     throw new ServiceUnavailableException(
-      `${providerName} image search is rate limited.`,
+      `La recherche d’images ${providerName} est limitée par le quota.`,
     );
   }
   if (!response.ok) {
     throw new ServiceUnavailableException(
-      `${providerName} image search returned an error.`,
+      `La recherche d’images ${providerName} a renvoyé une erreur.`,
     );
   }
 
@@ -42,15 +42,15 @@ export async function fetchProviderJson(
     body = await response.text();
   } catch (error) {
     if (isTimeoutError(error)) {
-      throw new GatewayTimeoutException(`${providerName} image search timed out.`);
+      throw new GatewayTimeoutException(`La recherche d’images ${providerName} a expiré.`);
     }
     throw new ServiceUnavailableException(
-      `${providerName} image search returned an invalid response.`,
+      `La recherche d’images ${providerName} a renvoyé une réponse invalide.`,
     );
   }
   if (Buffer.byteLength(body, 'utf8') > RESPONSE_LIMIT_BYTES) {
     throw new ServiceUnavailableException(
-      `${providerName} image search response exceeded the size limit.`,
+      `La réponse de la recherche d’images ${providerName} dépasse la taille maximale autorisée.`,
     );
   }
 
@@ -58,7 +58,7 @@ export async function fetchProviderJson(
     return JSON.parse(body) as unknown;
   } catch {
     throw new ServiceUnavailableException(
-      `${providerName} image search returned invalid JSON.`,
+      `La recherche d’images ${providerName} a renvoyé un JSON invalide.`,
     );
   }
 }

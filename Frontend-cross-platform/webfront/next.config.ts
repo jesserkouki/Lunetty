@@ -40,6 +40,7 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
     agentUpgrade: "security",
+    proxyClientMaxBodySize: "40mb",
   },
 
   cacheComponents: true,

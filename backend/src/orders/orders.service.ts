@@ -128,13 +128,13 @@ export class OrdersService {
         },
       },
     });
-    if (!variant) throw new NotFoundException('Active listing variant not found');
+    if (!variant) throw new NotFoundException('Variante d’annonce active introuvable.');
     const available = variant.stocks.reduce(
       (sum, stock) => sum + stock.quantite_disponible - stock.quantite_reservee,
       0,
     );
     if (available < input.quantite) {
-      throw new ConflictException('Requested quantity exceeds available stock');
+      throw new ConflictException('La quantité demandée dépasse le stock disponible.');
     }
 
     const cart = await this.getOrCreateActiveCart(userId);
@@ -166,7 +166,7 @@ export class OrdersService {
     const result = await this.prisma.articlePanier.deleteMany({
       where: { id: itemId, cart: { utilisateur_id: userId, statut: StatutPanier.ACTIVE } },
     });
-    if (!result.count) throw new NotFoundException('Cart item not found');
+    if (!result.count) throw new NotFoundException('Article du panier introuvable.');
     return { success: true };
   }
 
@@ -228,11 +228,11 @@ export class OrdersService {
       },
     });
     if (!cart || cart.articles.length === 0) {
-      throw new BadRequestException('The active cart is empty');
+      throw new BadRequestException('Le panier actif est vide.');
     }
     const storeId = cart.articles[0].variante_annonce.annonce.magasin_id;
     if (cart.articles.some((item) => item.variante_annonce.annonce.magasin_id !== storeId)) {
-      throw new BadRequestException('A cart order can contain products from only one store');
+      throw new BadRequestException('Une commande issue du panier ne peut contenir que des produits d’une seule boutique.');
     }
     for (const item of cart.articles) {
       const listing = item.variante_annonce;
@@ -246,12 +246,12 @@ export class OrdersService {
         listing.annonce.produit.supprime_le ||
         !listing.variante.est_actif
       ) {
-        throw new ConflictException('A cart item is no longer available');
+        throw new ConflictException('Un article du panier n’est plus disponible.');
       }
     }
     const currency = cart.articles[0].variante_annonce.devise;
     if (cart.articles.some((item) => item.variante_annonce.devise !== currency)) {
-      throw new ConflictException('Cart items use inconsistent currencies');
+      throw new ConflictException('Les articles du panier utilisent des devises différentes.');
     }
     const billingAddress = input.adresse_facturation_id
       ? await this.ownedAddress(userId, input.adresse_facturation_id)
@@ -328,7 +328,7 @@ export class OrdersService {
         action: 'order.created',
         entityType: 'order',
         entityId: order.id,
-        description: `Order ${orderNumber} created`,
+        description: `Commande ${orderNumber} créée`,
         after: {
           orderNumber,
           status: order.statut,
@@ -364,7 +364,7 @@ export class OrdersService {
       where: { id: orderId, utilisateur_id: userId },
       select: orderSelect,
     });
-    if (!order) throw new NotFoundException('Order not found');
+    if (!order) throw new NotFoundException('Commande introuvable.');
     return order;
   }
 
@@ -389,9 +389,9 @@ export class OrdersService {
         where: { id: orderId, utilisateur_id: userId },
         select: { id: true, statut: true, numero_commande: true },
       });
-      if (!order) throw new NotFoundException('Order not found');
+      if (!order) throw new NotFoundException('Commande introuvable.');
       if (order.statut !== StatutCommande.EN_ATTENTE_PAIEMENT) {
-        throw new ConflictException('Only unpaid orders can be cancelled by the customer');
+        throw new ConflictException('Le client ne peut annuler que les commandes impayées.');
       }
       await this.releaseOrderReservations(tx, order.numero_commande, userId);
       const updated = await tx.commande.update({
@@ -440,7 +440,7 @@ export class OrdersService {
         code_pays: true,
       },
     });
-    if (!address) throw new BadRequestException('Order address must belong to the authenticated user');
+    if (!address) throw new BadRequestException('L’adresse de commande doit appartenir à l’utilisateur authentifié.');
     return address;
   }
 
@@ -487,7 +487,7 @@ export class OrdersService {
         data: { quantite_reservee: { increment: reserve } },
       });
       if (updated.count !== 1) {
-        throw new ConflictException('Inventory changed during checkout; retry');
+        throw new ConflictException('Le stock a changé pendant la validation de la commande. Réessayez.');
       }
       await tx.mouvementStock.create({
         data: {
@@ -506,7 +506,7 @@ export class OrdersService {
       remaining -= reserve;
       if (remaining === 0) break;
     }
-    if (remaining > 0) throw new ConflictException('Insufficient stock to place order');
+    if (remaining > 0) throw new ConflictException('Le stock est insuffisant pour passer la commande.');
   }
 
   private async releaseOrderReservations(
@@ -531,7 +531,7 @@ export class OrdersService {
         },
       });
       if (!stock || stock.quantite_reservee < movement.quantite) {
-        throw new ConflictException('Order reservation is inconsistent; contact support');
+        throw new ConflictException('La réservation de la commande est incohérente. Contactez l’assistance.');
       }
       const updated = await tx.stock.updateMany({
         where: {
@@ -542,7 +542,7 @@ export class OrdersService {
         data: { quantite_reservee: { decrement: movement.quantite } },
       });
       if (updated.count !== 1) {
-        throw new ConflictException('Order reservation changed concurrently; retry');
+        throw new ConflictException('La réservation de la commande a été modifiée entre-temps. Réessayez.');
       }
       await tx.mouvementStock.create({
         data: {
@@ -566,6 +566,6 @@ export class OrdersService {
       where: { id: orderId, utilisateur_id: userId },
       select: { id: true },
     });
-    if (!order) throw new NotFoundException('Order not found');
+    if (!order) throw new NotFoundException('Commande introuvable.');
   }
 }

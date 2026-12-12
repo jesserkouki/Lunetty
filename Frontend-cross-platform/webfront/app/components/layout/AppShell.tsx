@@ -20,9 +20,7 @@ import {
   IconCustomers,
   IconMembers,
   IconProfile,
-  IconTransactions,
   IconActivity,
-  IconSettings,
   IconEyeglasses,
   IconPlus,
   IconSparkles,
@@ -43,7 +41,6 @@ const opticianNavGroups = [
     title: "VENTES & SERVICE",
     links: [
       { href: "orders", label: "Commandes", icon: IconOrders },
-      { href: "appointments", label: "Rendez-vous", icon: IconAppointments },
       { href: "customers", label: "Clients", icon: IconCustomers },
     ],
   },
@@ -66,9 +63,7 @@ const opticianNavGroups = [
   {
     title: "ADMINISTRATION",
     links: [
-      { href: "transactions", label: "Transactions", icon: IconTransactions },
       { href: "activity", label: "Journal d'audit", icon: IconActivity },
-      { href: "settings", label: "Configuration", icon: IconSettings },
     ],
   },
 ];

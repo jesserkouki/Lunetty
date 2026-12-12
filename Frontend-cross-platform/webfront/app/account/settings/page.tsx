@@ -909,7 +909,7 @@ export default function AccountSettingsPage() {
           <div className="mt-5 grid gap-6 sm:grid-cols-2">
             <label className={`text-sm font-semibold ${muted}`}>Langue préférée
               <select value={profile.langue_preferee ?? "fr"} onChange={(event) => void changeLanguage(event.target.value)} className={`${inputStyle} mt-1.5`}>
-                <option value="fr">Français</option><option value="en">English</option><option value="ar">العربية</option>
+                <option value="fr">Français</option><option value="en">Anglais</option><option value="ar">العربية</option>
               </select>
             </label>
             <div>

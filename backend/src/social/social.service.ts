@@ -103,7 +103,7 @@ export class SocialService {
           : {}),
       },
     });
-    if (!result.count) throw new NotFoundException('Publication not found');
+    if (!result.count) throw new NotFoundException('Publication introuvable.');
     return this.prisma.publication.findUniqueOrThrow({
       where: { id: postId },
       select: postSelect,
@@ -115,7 +115,7 @@ export class SocialService {
       where: { id: postId, auteur_id: userId, supprime_le: null },
       data: { supprime_le: new Date(), est_publie: false },
     });
-    if (!result.count) throw new NotFoundException('Publication not found');
+    if (!result.count) throw new NotFoundException('Publication introuvable.');
     return { success: true };
   }
 
@@ -154,7 +154,7 @@ export class SocialService {
         },
         select: { id: true },
       });
-      if (!parent) throw new NotFoundException('Parent comment not found');
+      if (!parent) throw new NotFoundException('Commentaire parent introuvable.');
     }
     return this.prisma.commentairePublication.create({
       data: {
@@ -172,7 +172,7 @@ export class SocialService {
       where: { id: commentId, utilisateur_id: userId, supprime_le: null },
       data: { supprime_le: new Date(), contenu: '[deleted]' },
     });
-    if (!result.count) throw new NotFoundException('Comment not found');
+    if (!result.count) throw new NotFoundException('Commentaire introuvable.');
     return { success: true };
   }
 
@@ -184,7 +184,7 @@ export class SocialService {
         select: { id: true, publication_id: true, cree_le: true },
       });
     } catch (error) {
-      if (isUniqueConflict(error)) throw new ConflictException('Publication already liked');
+      if (isUniqueConflict(error)) throw new ConflictException('Cette publication a déjà été aimée.');
       throw error;
     }
   }
@@ -193,7 +193,7 @@ export class SocialService {
     const result = await this.prisma.aimePublication.deleteMany({
       where: { publication_id: postId, utilisateur_id: userId },
     });
-    if (!result.count) throw new NotFoundException('Like not found');
+    if (!result.count) throw new NotFoundException('Mention J’aime introuvable.');
     return { success: true };
   }
 
@@ -209,7 +209,7 @@ export class SocialService {
         select: { id: true, publication_id: true, legende: true, cree_le: true },
       });
     } catch (error) {
-      if (isUniqueConflict(error)) throw new ConflictException('Publication already reposted');
+      if (isUniqueConflict(error)) throw new ConflictException('Cette publication a déjà été repartagée.');
       throw error;
     }
   }
@@ -218,7 +218,7 @@ export class SocialService {
     const result = await this.prisma.partagePublication.deleteMany({
       where: { publication_id: postId, utilisateur_id: userId },
     });
-    if (!result.count) throw new NotFoundException('Repost not found');
+    if (!result.count) throw new NotFoundException('Republication introuvable.');
     return { success: true };
   }
 
@@ -227,14 +227,14 @@ export class SocialService {
       where: { id: storeId, statut: StatutMagasin.ACTIVE, supprime_le: null },
       select: { id: true },
     });
-    if (!store) throw new NotFoundException('Active store not found');
+    if (!store) throw new NotFoundException('Boutique active introuvable.');
     try {
       return await this.prisma.abonnementMagasin.create({
         data: { utilisateur_id: userId, magasin_id: storeId },
         select: { id: true, magasin_id: true, cree_le: true },
       });
     } catch (error) {
-      if (isUniqueConflict(error)) throw new ConflictException('Already following this store');
+      if (isUniqueConflict(error)) throw new ConflictException('Vous suivez déjà cette boutique.');
       throw error;
     }
   }
@@ -243,7 +243,7 @@ export class SocialService {
     const result = await this.prisma.abonnementMagasin.deleteMany({
       where: { utilisateur_id: userId, magasin_id: storeId },
     });
-    if (!result.count) throw new NotFoundException('Store follow not found');
+    if (!result.count) throw new NotFoundException('Abonnement à la boutique introuvable.');
     return { success: true };
   }
 
@@ -261,7 +261,7 @@ export class SocialService {
       },
       select: { id: true },
     });
-    if (!post) throw new NotFoundException('Public publication not found');
+    if (!post) throw new NotFoundException('Publication publique introuvable.');
   }
 
   private async requireStorePostingPermission(userId: string, storeId: string) {
@@ -276,7 +276,7 @@ export class SocialService {
       },
       select: { id: true },
     });
-    if (!membership) throw new ForbiddenException('Store publishing permission is required');
+    if (!membership) throw new ForbiddenException('L’autorisation de publier pour cette boutique est obligatoire.');
   }
 }
 

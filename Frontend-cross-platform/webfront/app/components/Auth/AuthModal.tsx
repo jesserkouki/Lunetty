@@ -173,7 +173,7 @@ export default function AuthModal({
   }, [closeIfIdle, open]);
 
   const displayError = (reason: unknown, fallback: string) => {
-    setError(reason instanceof ApiError || reason instanceof Error ? reason.message : fallback);
+    setError(reason instanceof ApiError ? reason.message : fallback);
   };
 
   const handleLogin = async ({ email, password, remember }: LoginPayload) => {

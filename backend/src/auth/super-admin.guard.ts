@@ -12,7 +12,7 @@ export class SuperAdminGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     if (request.user?.role !== RolePlateforme.SUPER_ADMIN) {
-      throw new ForbiddenException('Super-admin access is required');
+      throw new ForbiddenException('Un accès super-administrateur est obligatoire.');
     }
     return true;
   }

@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Heart, Search } from "lucide-react";
+import { Heart, LogOut, Search, Settings, ShieldCheck, Store, UserRound } from "lucide-react";
 import AuthModal from "../Auth/AuthModal";
 import Logo from "../ui/Logo";
 import { useAuth as useAppAuth } from "@/lib/auth-context";
 import { useAuth as usePortalAuth } from "@/contexts/AuthContext";
 import type { AccountType, AuthUser } from "@/lib/auth";
+import { getStoreHref } from "@/app/lib/marketplace";
+import { employeeService } from "@/services/employee.service";
 import { useReducedMotion } from "@/lib/motion/useReducedMotion";
 
 const LINKS = [
@@ -23,6 +26,14 @@ const SHOP_LINKS = [
   { href: "/lunettes", label: "Rechercher des montures", Icon: Search },
   { href: "/client/favorites", label: "Mes favoris", Icon: Heart },
 ];
+
+type StorefrontLookup = {
+  userId: string;
+  requestedStoreId: string;
+  attempt: number;
+  href?: string;
+  error?: string;
+};
 
 const noopSubscribe = () => () => {};
 const getHydratedSnapshot = () => true;
@@ -38,11 +49,17 @@ export default function Header() {
   const router = useRouter();
   const pathname = usePathname();
   const { user, status, signIn } = useAppAuth();
-  const { logout } = usePortalAuth();
+  const { logout, storeId } = usePortalAuth();
   const [hidden, setHidden] = useState(false);
   const [open, setOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [storefrontLookup, setStorefrontLookup] = useState<StorefrontLookup | null>(null);
+  const [storefrontAttempt, setStorefrontAttempt] = useState(0);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const userId = user?.id;
+  const accountType = user?.accountType;
 
   // Le header se masque en descendant, réapparaît en remontant.
   useEffect(() => {
@@ -73,6 +90,71 @@ export default function Header() {
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      const clickedInside = Object.values(userMenuRefs.current).some((element) =>
+        element?.contains(target),
+      );
+      if (!clickedInside) {
+        setUserMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setUserMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [userMenuOpen]);
+
+  useEffect(() => {
+    if (!userId || accountType !== "OPTICIAN" || storeId) return;
+    let active = true;
+    employeeService
+      .me()
+      .then(({ stores }) => {
+        if (!active) return;
+        const membership = stores[0];
+        if (!membership) {
+          setStorefrontLookup({
+            userId,
+            requestedStoreId: storeId,
+            attempt: storefrontAttempt,
+            error: "Aucune boutique n’est associée à ce compte.",
+          });
+          return;
+        }
+        setStorefrontLookup({
+          userId,
+          requestedStoreId: storeId,
+          attempt: storefrontAttempt,
+          href: getStoreHref({
+            id: membership.storeId,
+            slug: membership.store.slug,
+          }),
+        });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setStorefrontLookup({
+          userId,
+          requestedStoreId: storeId,
+          attempt: storefrontAttempt,
+          error: error instanceof Error
+            ? error.message
+            : "Impossible de charger la boutique publique.",
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [accountType, storeId, storefrontAttempt, userId]);
+
   const duration = reduced ? 0 : 0.6;
   const openAuth = (mode: "login" | "signup") => {
     setAuthMode(mode);
@@ -93,8 +175,146 @@ export default function Header() {
   const handleLogout = () => {
     logout();
     setOpen(false);
+    setUserMenuOpen(false);
   };
-  const renderAccountActions = () => (
+
+  const accountMenuItems =
+    user?.role === "ADMIN" || user?.role === "SUPER_ADMIN"
+      ? [{ href: "/admin", label: "Administration", Icon: ShieldCheck }]
+      : user?.accountType === "OPTICIAN"
+        ? [
+            { href: "/optician/profile", label: "Profil professionnel", Icon: UserRound },
+            { href: "/client/favorites", label: "Mes favoris", Icon: Heart },
+          ]
+        : [
+            { href: "/client/favorites", label: "Mes favoris", Icon: Heart },
+            { href: "/account/settings", label: "Profil et paramètres", Icon: Settings },
+          ];
+  const currentStorefrontLookup =
+    storefrontLookup !== null &&
+    storefrontLookup.userId === userId &&
+    storefrontLookup.requestedStoreId === storeId &&
+    storefrontLookup.attempt === storefrontAttempt
+      ? storefrontLookup
+      : null;
+  const storefrontHref = storeId
+    ? getStoreHref({ id: storeId, slug: storeId })
+    : currentStorefrontLookup?.href;
+
+  const renderProfileMenu = (menuVariant: string) => {
+    if (!user) return null;
+    const menuId = `account-menu-${menuVariant}`;
+    const accountTypeLabel =
+      user.role === "ADMIN" || user.role === "SUPER_ADMIN"
+        ? "Administration"
+        : user.accountType === "OPTICIAN"
+          ? "Compte professionnel"
+          : "Compte client";
+
+    return (
+      <div
+        className="relative"
+        ref={(element) => {
+          userMenuRefs.current[menuVariant] = element;
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setUserMenuOpen((value) => !value)}
+          aria-label="Ouvrir le menu du compte"
+          aria-expanded={userMenuOpen}
+          aria-controls={menuId}
+          title={`Compte de ${user.name}`}
+          className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-full border border-foreground/30 bg-[#f7f3eb] text-sm font-semibold text-[#8b6a36] transition-colors hover:border-[#8b6a36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          {user.url_image_profil ? (
+            <Image
+              src={user.url_image_profil}
+              alt=""
+              width={44}
+              height={44}
+              unoptimized
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            user.prenom.trim().charAt(0).toUpperCase() || "?"
+          )}
+        </button>
+        <nav
+          id={menuId}
+          aria-label="Menu du compte"
+          hidden={!userMenuOpen}
+          className="absolute right-0 top-full z-[60] mt-2 w-72 border border-black/10 bg-white p-2 text-[#241f19] shadow-xl"
+        >
+          <div className="border-b border-black/10 px-3 py-3">
+            <p className="truncate text-sm font-semibold">{user.name || "Mon compte"}</p>
+            <p className="truncate text-xs text-foreground/60">{user.email}</p>
+            <p className="mt-1 text-[10px] font-semibold tracking-[0.12em] text-[#8b6a36] uppercase">
+              {accountTypeLabel}
+            </p>
+          </div>
+          <div className="py-1">
+            {user.accountType === "OPTICIAN" && (
+              storefrontHref ? (
+                <Link
+                  href={storefrontHref}
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    setOpen(false);
+                  }}
+                  className="flex min-h-11 items-center gap-3 px-3 text-sm transition-colors hover:bg-[#f7f3eb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  <Store aria-hidden="true" className="h-4 w-4 text-[#8b6a36]" />
+                  Ma boutique
+                </Link>
+              ) : currentStorefrontLookup?.error ? (
+                <div className="px-3 py-2 text-sm" role="alert">
+                  <p>{currentStorefrontLookup.error}</p>
+                  <button
+                    type="button"
+                    onClick={() => setStorefrontAttempt((attempt) => attempt + 1)}
+                    className="mt-1 font-semibold text-[#8b6a36] underline underline-offset-2"
+                  >
+                    Réessayer
+                  </button>
+                </div>
+              ) : (
+                <p className="px-3 py-3 text-sm text-foreground/60" role="status">
+                  Chargement de votre boutique…
+                </p>
+              )
+            )}
+            {accountMenuItems.map(({ href, label, Icon }) => (
+              <Link
+                key={href}
+                href={href}
+                onClick={() => {
+                  setUserMenuOpen(false);
+                  setOpen(false);
+                }}
+                className="flex min-h-11 items-center gap-3 px-3 text-sm transition-colors hover:bg-[#f7f3eb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <Icon aria-hidden="true" className="h-4 w-4 text-[#8b6a36]" />
+                {label}
+              </Link>
+            ))}
+          </div>
+          <div className="border-t border-black/10 pt-1">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex min-h-11 w-full items-center gap-3 px-3 text-left text-sm text-red-700 transition-colors hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-700"
+            >
+              <LogOut aria-hidden="true" className="h-4 w-4" />
+              Se déconnecter
+            </button>
+          </div>
+        </nav>
+      </div>
+    );
+  };
+
+  const renderAccountActions = (menuVariant: string) => (
     <div className="flex flex-col items-stretch gap-3 border-t border-line pt-5 lg:flex-row lg:items-center lg:gap-3 lg:border-0 lg:pt-0">
       {!isHydrated ? (
         <span aria-hidden="true" className="h-9 w-40" />
@@ -128,13 +348,7 @@ export default function Header() {
               Espace pro
             </Link>
           )}
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
-          >
-            Déconnexion
-          </button>
+          {menuVariant === "desktop" && renderProfileMenu(menuVariant)}
         </>
       ) : (
         <>
@@ -214,28 +428,31 @@ export default function Header() {
                 </Link>
               ))}
             </nav>
-            <div>{renderAccountActions()}</div>
+            <div>{renderAccountActions("desktop")}</div>
           </div>
 
-          <button
-            type="button"
-            className="relative z-50 flex h-11 w-11 flex-col items-center justify-center gap-[7px] lg:hidden"
-            aria-expanded={open}
-            aria-controls="menu-mobile"
-            aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
-            onClick={() => setOpen((v) => !v)}
-          >
-            <span
-              className={`h-px w-7 bg-foreground transition-transform duration-500 ease-lux ${
-                open ? "translate-y-[4px] rotate-45" : ""
-              }`}
-            />
-            <span
-              className={`h-px w-7 bg-foreground transition-transform duration-500 ease-lux ${
-                open ? "-translate-y-[4px] -rotate-45" : ""
-              }`}
-            />
-          </button>
+          <div className="relative z-50 flex items-center gap-2 lg:hidden">
+            {status === "authenticated" && user && renderProfileMenu("mobile")}
+            <button
+              type="button"
+              className="relative z-50 flex h-11 w-11 flex-col items-center justify-center gap-[7px]"
+              aria-expanded={open}
+              aria-controls="menu-mobile"
+              aria-label={open ? "Fermer le menu" : "Ouvrir le menu"}
+              onClick={() => setOpen((v) => !v)}
+            >
+              <span
+                className={`h-px w-7 bg-foreground transition-transform duration-500 ease-lux ${
+                  open ? "translate-y-[4px] rotate-45" : ""
+                }`}
+              />
+              <span
+                className={`h-px w-7 bg-foreground transition-transform duration-500 ease-lux ${
+                  open ? "-translate-y-[4px] -rotate-45" : ""
+                }`}
+              />
+            </button>
+          </div>
         </div>
       </motion.header>
 
@@ -292,7 +509,7 @@ export default function Header() {
                   </Link>
                 ))}
               </nav>
-              {renderAccountActions()}
+              {renderAccountActions("mobile")}
             </div>
           </motion.div>
         )}

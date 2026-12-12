@@ -27,6 +27,10 @@ export type Frame = {
   sponsored: boolean;
   rating?: number;
   listingVariantId?: string;
+  storefrontProduct?: boolean;
+  condition?: string;
+  originalPrice?: number;
+  media?: { id: string; mimeType: string; url: string; order: number }[];
 };
 
 export type FrameColorOption = {

@@ -57,29 +57,29 @@ export type AdminSection =
   | "sharedCatalogue";
 
 const MODULES = [
-  ["dashboard", "Dashboard"],
-  ["inventory", "Inventory"],
-  ["orders", "Orders"],
-  ["customers", "Customers"],
-  ["employees", "Employees"],
+  ["dashboard", "Tableau de bord"],
+  ["inventory", "Inventaire"],
+  ["orders", "Commandes"],
+  ["customers", "Clients"],
+  ["employees", "Employés"],
   ["transactions", "Transactions"],
-  ["shop", "Shop"],
-  ["activity", "Activity history"],
-  ["appointments", "Appointments"],
+  ["shop", "Boutique"],
+  ["activity", "Historique d’activité"],
+  ["appointments", "Rendez-vous"],
 ] as const;
 
 const STORE_STATUSES = [
-  ["ACTIVE", "Active"],
-  ["BROUILLON", "Draft"],
-  ["EN_PAUSE", "Paused"],
-  ["SUSPENDU", "Suspended"],
-  ["FERME", "Closed"],
+  ["ACTIVE", "Actif"],
+  ["BROUILLON", "Brouillon"],
+  ["EN_PAUSE", "En pause"],
+  ["SUSPENDU", "Suspendu"],
+  ["FERME", "Fermé"],
 ] as const;
 const USER_STATUSES = [
-  ["ACTIVE", "Active"],
-  ["EN_ATTENTE_VERIFICATION", "Pending verification"],
-  ["SUSPENDU", "Suspended"],
-  ["DESACTIVE", "Deactivated"],
+  ["ACTIVE", "Actif"],
+  ["EN_ATTENTE_VERIFICATION", "En attente de vérification"],
+  ["SUSPENDU", "Suspendu"],
+  ["DESACTIVE", "Désactivé"],
 ] as const;
 const adStatuses = ["DRAFT", "SCHEDULED", "ACTIVE", "PAUSED", "EXPIRED", "ARCHIVED"];
 
@@ -88,17 +88,17 @@ const navigation: Array<{
   label: string;
   icon: typeof LayoutDashboard;
 }> = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "shops", label: "Shops", icon: Store },
-  { id: "people", label: "People", icon: Users },
-  { id: "orders", label: "Orders", icon: ClipboardList },
-  { id: "activity", label: "Audit journal", icon: Activity },
-  { id: "usage", label: "Clicks & AI", icon: BarChart3 },
-  { id: "plans", label: "Subscriptions", icon: ShieldCheck },
-  { id: "advertisements", label: "Advertisements", icon: Megaphone },
-  { id: "campaigns", label: "Ad campaigns", icon: BarChart3 },
-  { id: "controls", label: "Emergency controls", icon: Settings2 },
-  { id: "sharedCatalogue", label: "Shared catalogue", icon: Glasses },
+  { id: "overview", label: "Vue d’ensemble", icon: LayoutDashboard },
+  { id: "shops", label: "Boutiques", icon: Store },
+  { id: "people", label: "Personnes", icon: Users },
+  { id: "orders", label: "Commandes", icon: ClipboardList },
+  { id: "activity", label: "Journal d’audit", icon: Activity },
+  { id: "usage", label: "Clics et IA", icon: BarChart3 },
+  { id: "plans", label: "Abonnements", icon: ShieldCheck },
+  { id: "advertisements", label: "Publicités", icon: Megaphone },
+  { id: "campaigns", label: "Campagnes publicitaires", icon: BarChart3 },
+  { id: "controls", label: "Contrôles d’urgence", icon: Settings2 },
+  { id: "sharedCatalogue", label: "Catalogue partagé", icon: Glasses },
 ];
 
 type PlanDraft = {
@@ -259,7 +259,7 @@ export function AdminWorkspace({
       setError(
         requestError instanceof ApiError
           ? requestError.message
-          : "Unable to load admin data. Please retry.",
+          : "Impossible de charger les données administratives. Veuillez réessayer.",
       );
     } finally {
       setLoading(false);
@@ -278,7 +278,7 @@ export function AdminWorkspace({
           setError(
             requestError instanceof ApiError
               ? requestError.message
-              : "Unable to load admin data. Please retry.",
+              : "Impossible de charger les données administratives. Veuillez réessayer.",
           );
         })
         .finally(() => setLoading(false));
@@ -294,13 +294,13 @@ export function AdminWorkspace({
     setError(
       reason instanceof ApiError
         ? reason.message
-        : "The action could not be completed.",
+        : "L’action n’a pas pu être effectuée.",
     );
     setNotice("");
   };
 
   const runAction = async (action: (reason: string) => Promise<unknown>, message: string) => {
-    const reason = window.prompt("Provide a reason for this administrative action:");
+    const reason = window.prompt("Indiquez le motif de cette action administrative :");
     if (!reason?.trim()) return;
     setSaving(true);
     setError("");
@@ -331,7 +331,7 @@ export function AdminWorkspace({
       reason: planDraft.reason.trim(),
     };
     if (payload.reason.length < 3) {
-      setError("Enter a reason of at least 3 characters for this plan change.");
+      setError("Saisissez un motif d’au moins 3 caractères pour cette modification d’abonnement.");
       return;
     }
     setSaving(true);
@@ -344,7 +344,7 @@ export function AdminWorkspace({
         await adminService.createPlan(payload);
       }
       setPlanDraft(null);
-      setNotice(planDraft.id ? "Plan updated." : "Plan created.");
+      setNotice(planDraft.id ? "Abonnement mis à jour." : "Abonnement créé.");
       await loadData();
     } catch (reason) {
       showError(reason);
@@ -372,7 +372,7 @@ export function AdminWorkspace({
       reason: draft.reason.trim(),
     };
     if (payload.reason.length < 3) {
-      setError("Enter a reason of at least 3 characters for this ad change.");
+      setError("Saisissez un motif d’au moins 3 caractères pour cette modification de publicité.");
       return;
     }
     setSaving(true);
@@ -381,7 +381,7 @@ export function AdminWorkspace({
       if (draft.id) await adminService.updateAdvertisement(draft.id, payload);
       else await adminService.createAdvertisement(payload);
       setAdvertisementDraft(null);
-      setNotice(draft.id ? "Advertisement updated." : "Advertisement created.");
+      setNotice(draft.id ? "Publicité mise à jour." : "Publicité créée.");
       await loadData();
     } catch (reason) {
       showError(reason);
@@ -406,7 +406,7 @@ export function AdminWorkspace({
       reason: draft.reason.trim(),
     };
     if (payload.reason.length < 3) {
-      setError("Enter a reason of at least 3 characters for this campaign change.");
+      setError("Saisissez un motif d’au moins 3 caractères pour cette modification de campagne.");
       return;
     }
     setSaving(true);
@@ -415,7 +415,7 @@ export function AdminWorkspace({
       if (draft.id) await adminService.updateCampaign(draft.id, payload);
       else await adminService.createCampaign(payload);
       setCampaignDraft(null);
-      setNotice(draft.id ? "Campaign updated." : "Campaign created.");
+      setNotice(draft.id ? "Campagne mise à jour." : "Campagne créée.");
       await loadData();
     } catch (reason) {
       showError(reason);
@@ -427,7 +427,7 @@ export function AdminWorkspace({
   const saveControls = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!controls || controlsReason.trim().length < 3) {
-      setError("Enter a reason of at least 3 characters for emergency-control changes.");
+      setError("Saisissez un motif d’au moins 3 caractères pour toute modification des contrôles d’urgence.");
       return;
     }
     setSaving(true);
@@ -439,7 +439,7 @@ export function AdminWorkspace({
         reason: controlsReason.trim(),
       });
       setControlsReason("");
-      setNotice("Emergency controls updated.");
+      setNotice("Contrôles d’urgence mis à jour.");
       await loadData();
     } catch (reason) {
       showError(reason);
@@ -454,8 +454,8 @@ export function AdminWorkspace({
   if (!user || status !== "authenticated") {
     return (
       <AdminGate
-        title="Sign in required"
-        detail="Sign in with an administrator account to open the platform console."
+        title="Connexion requise"
+        detail="Connectez-vous avec un compte administrateur pour ouvrir la console de la plateforme."
       />
     );
   }
@@ -467,8 +467,8 @@ export function AdminWorkspace({
   ) {
     return (
       <AdminGate
-        title="Administrator access only"
-        detail="This workspace is available only to platform administrators."
+        title="Accès réservé aux administrateurs"
+        detail="Cet espace est réservé aux administrateurs de la plateforme."
       />
     );
   }
@@ -478,7 +478,7 @@ export function AdminWorkspace({
     ? navigation
     : navigation.filter((item) => item.id === "sharedCatalogue");
   const pageTitle =
-    navigation.find((item) => item.id === activeSection)?.label ?? "Overview";
+    navigation.find((item) => item.id === activeSection)?.label ?? "Vue d’ensemble";
 
   return (
     <div className="admin-shell">
@@ -490,8 +490,8 @@ export function AdminWorkspace({
             <small>{isSuperAdminUser ? "SUPER ADMIN" : "ADMIN"}</small>
           </span>
         </Link>
-        <div className="admin-sidebar-label">WORKSPACE</div>
-        <nav className="admin-nav" aria-label="Admin sections">
+        <div className="admin-sidebar-label">ESPACE DE TRAVAIL</div>
+        <nav className="admin-nav" aria-label="Sections d’administration">
           {visibleNavigation.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -509,9 +509,9 @@ export function AdminWorkspace({
           <span className="admin-avatar">{user.prenom?.slice(0, 1) ?? "A"}</span>
           <span className="admin-sidebar-user-copy">
             <strong>{user.prenom} {user.nom}</strong>
-            <small>{isSuperAdminUser ? "Super administrator" : "Administrator"}</small>
+            <small>{isSuperAdminUser ? "Super-administrateur" : "Administrateur"}</small>
           </span>
-          <button type="button" className="admin-logout" onClick={signOut} title="Sign out">
+          <button type="button" className="admin-logout" onClick={signOut} title="Se déconnecter">
             <X size={16} />
           </button>
         </div>
@@ -528,12 +528,12 @@ export function AdminWorkspace({
               <form className="admin-search" onSubmit={submitSearch}>
                 <Search size={16} aria-hidden="true" />
                 <input
-                  aria-label="Search shops, people, or orders"
-                  placeholder="Search platform"
+                  aria-label="Rechercher des boutiques, des personnes ou des commandes"
+                  placeholder="Rechercher sur la plateforme"
                   value={searchText}
                   onChange={(event) => setSearchText(event.target.value)}
                 />
-                <button type="submit">Search</button>
+                <button type="submit">Rechercher</button>
               </form>
             )}
             <span className="admin-role-pill"><ShieldCheck size={14} /> {isSuperAdminUser ? "SUPER ADMIN" : "ADMIN"}</span>
@@ -543,11 +543,11 @@ export function AdminWorkspace({
         {activeSection !== "sharedCatalogue" && (error || notice) && (
           <div className={`admin-message ${error ? "is-error" : "is-success"}`} role="status">
             <span>{error || notice}</span>
-            {error && <button type="button" onClick={() => void loadData()}>Retry</button>}
+            {error && <button type="button" onClick={() => void loadData()}>Réessayer</button>}
           </div>
         )}
 
-        {activeSection !== "sharedCatalogue" && loading && <div className="admin-loading-line"><LoaderCircle size={15} /> Refreshing data…</div>}
+        {activeSection !== "sharedCatalogue" && loading && <div className="admin-loading-line"><LoaderCircle size={15} /> Actualisation des données…</div>}
 
         {activeSection === "sharedCatalogue" && <AdminSharedCatalogue />}
         {activeSection === "overview" && overview && (
@@ -574,13 +574,13 @@ export function AdminWorkspace({
                   planId
                   ? adminService.assignStorePlan(storeId, planId, reason)
                   : adminService.removeStorePlan(storeId, reason),
-                "Shop subscription updated.",
+                "Abonnement de la boutique mis à jour.",
               )
             }
             onChangeStatus={(storeId, nextStatus) =>
               void runAction(
               (reason) => adminService.updateStoreStatus(storeId, nextStatus, reason),
-                "Shop status updated.",
+                "Statut de la boutique mis à jour.",
               )
             }
             onViewActivity={(id) => {
@@ -604,13 +604,13 @@ export function AdminWorkspace({
                   planId
                     ? adminService.assignUserPlan(id, planId, reason)
                     : adminService.removeUserPlan(id, reason),
-                "User subscription updated.",
+                "Abonnement de l’utilisateur mis à jour.",
               )
             }
             onChangeStatus={(id, nextStatus) =>
               void runAction(
                 (reason) => adminService.updateUserStatus(id, nextStatus, reason),
-                "User status updated.",
+                "Statut de l’utilisateur mis à jour.",
               )
             }
             onViewActivity={(id) => {
@@ -660,7 +660,7 @@ export function AdminWorkspace({
                     active: !plan.actif,
                     reason,
                   }),
-                `Plan ${plan.actif ? "disabled" : "enabled"}.`,
+                `Abonnement ${plan.actif ? "désactivé" : "activé"}.`,
               )
             }
           />
@@ -764,21 +764,21 @@ function OverviewSection({
 }) {
   const cards = [
     { label: "Clients", value: overview.clients, icon: Users, tone: "gold" },
-    { label: "Opticians", value: overview.opticians, icon: Store, tone: "blue" },
-    { label: "Shops", value: overview.stores, icon: Building2, tone: "violet" },
-    { label: "Employees", value: overview.employees, icon: ShieldCheck, tone: "green" },
-    { label: "Orders", value: overview.orders, icon: ClipboardList, tone: "orange" },
-    { label: "Clicks", value: overview.clicks, icon: MousePointerClick, tone: "pink" },
-    { label: "AI tokens this month", value: overview.aiTokensThisMonth, icon: Sparkles, tone: "purple" },
-    { label: "Audit events", value: overview.auditEvents, icon: Activity, tone: "slate" },
+    { label: "Opticiens", value: overview.opticians, icon: Store, tone: "blue" },
+    { label: "Boutiques", value: overview.stores, icon: Building2, tone: "violet" },
+    { label: "Employés", value: overview.employees, icon: ShieldCheck, tone: "green" },
+    { label: "Commandes", value: overview.orders, icon: ClipboardList, tone: "orange" },
+    { label: "Clics", value: overview.clicks, icon: MousePointerClick, tone: "pink" },
+    { label: "Jetons IA ce mois-ci", value: overview.aiTokensThisMonth, icon: Sparkles, tone: "purple" },
+    { label: "Événements d’audit", value: overview.auditEvents, icon: Activity, tone: "slate" },
   ];
   return (
     <div className="admin-content">
       <div className="admin-welcome">
         <div>
-          <span className="admin-eyebrow">PLATFORM OVERVIEW</span>
-          <h2>One view across your optical network.</h2>
-          <p>Monitor shops, teams, customer activity, orders, and subscription usage.</p>
+          <span className="admin-eyebrow">APERÇU DE LA PLATEFORME</span>
+          <h2>Une vue globale de votre réseau optique.</h2>
+          <p>Suivez les boutiques, les équipes, l’activité des clients, les commandes et l’utilisation des abonnements.</p>
         </div>
         <div className="admin-welcome-icon"><BarChart3 size={27} /></div>
       </div>
@@ -793,22 +793,22 @@ function OverviewSection({
       </div>
       <section className="admin-panel">
         <div className="admin-panel-heading">
-          <div><h3>Recently added shops</h3><p>Latest active platform accounts</p></div>
-          <button className="admin-text-button" type="button" onClick={() => onNavigate("shops")}>View all <Eye size={14} /></button>
+          <div><h3>Boutiques récemment ajoutées</h3><p>Derniers comptes actifs de la plateforme</p></div>
+          <button className="admin-text-button" type="button" onClick={() => onNavigate("shops")}>Tout afficher <Eye size={14} /></button>
         </div>
-        {stores.length === 0 ? <EmptyState text="No shops have been created yet." /> : (
+        {stores.length === 0 ? <EmptyState text="Aucune boutique n’a encore été créée." /> : (
           <div className="admin-table-wrap">
             <table className="admin-table">
-              <thead><tr><th>Shop</th><th>Owner</th><th>Team</th><th>Orders</th><th>Plan</th><th>Status</th><th /></tr></thead>
+              <thead><tr><th>Boutique</th><th>Propriétaire</th><th>Équipe</th><th>Commandes</th><th>Abonnement</th><th>Statut</th><th /></tr></thead>
               <tbody>{stores.map((shop) => (
                 <tr key={shop.id}>
                   <td><strong>{shop.nom}</strong><small>/{shop.slug}</small></td>
                   <td>{shop.owner?.prenom ?? "—"} {shop.owner?.nom ?? ""}</td>
                   <td>{formatNumber(shop.employees)}</td>
                   <td>{formatNumber(shop.orders)}</td>
-                  <td>{shop.plan?.nom ?? <span className="admin-muted">No plan</span>}</td>
+                  <td>{shop.plan?.nom ?? <span className="admin-muted">Aucun abonnement</span>}</td>
                   <td><StatusBadge value={shop.statut} /></td>
-                  <td><button className="admin-icon-button" type="button" title="View shop activity" onClick={() => onViewShop(shop.id)}><Activity size={15} /></button></td>
+                  <td><button className="admin-icon-button" type="button" title="Voir l’activité de la boutique" onClick={() => onViewShop(shop.id)}><Activity size={15} /></button></td>
                 </tr>
               ))}</tbody>
             </table>
@@ -836,12 +836,12 @@ function ShopsSection({
 }) {
   return (
     <div className="admin-content">
-      <SectionIntro title="Shop directory" detail={`${stores.length} shops in this view. Select a plan or update a shop’s platform status.`} />
+      <SectionIntro title="Répertoire des boutiques" detail={`${stores.length} boutiques dans cette vue. Sélectionnez un abonnement ou modifiez le statut de plateforme d’une boutique.`} />
       <div className="admin-panel">
-        {stores.length === 0 ? <EmptyState text="No shops match your search." /> : (
+        {stores.length === 0 ? <EmptyState text="Aucune boutique ne correspond à votre recherche." /> : (
           <div className="admin-table-wrap">
             <table className="admin-table admin-wide-table">
-              <thead><tr><th>Shop & owner</th><th>Team</th><th>Listings</th><th>Orders</th><th>Clicks</th><th>AI tokens</th><th>Subscription</th><th>Status</th><th>Journal</th></tr></thead>
+              <thead><tr><th>Boutique et propriétaire</th><th>Équipe</th><th>Annonces</th><th>Commandes</th><th>Clics</th><th>Jetons IA</th><th>Abonnement</th><th>Statut</th><th>Journal</th></tr></thead>
               <tbody>{stores.map((shop) => (
                 <tr key={shop.id}>
                   <td><strong>{shop.nom}</strong><small>{shop.owner?.email ?? shop.email ?? shop.slug}</small></td>
@@ -852,17 +852,17 @@ function ShopsSection({
                   <td>{formatNumber(shop.aiTokens)}</td>
                   <td>
                     <select
-                      aria-label={`Subscription plan for ${shop.nom}`}
+                      aria-label={`Abonnement de ${shop.nom}`}
                       value={shop.plan?.id ?? ""}
                       disabled={saving}
                       onChange={(event) => onAssignPlan(shop.id, event.target.value)}
                     >
-                      <option value="">No plan assigned</option>
+                      <option value="">Aucun abonnement attribué</option>
                       {plans.filter((plan) => plan.actif).map((plan) => <option value={plan.id} key={plan.id}>{plan.nom}</option>)}
                     </select>
                   </td>
-                  <td><select aria-label={`Status for ${shop.nom}`} value={shop.statut} disabled={saving} onChange={(event) => onChangeStatus(shop.id, event.target.value)}>{STORE_STATUSES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></td>
-                  <td><button className="admin-icon-button" type="button" title="Shop audit journal" onClick={() => onViewActivity(shop.id)}><Activity size={15} /></button></td>
+                  <td><select aria-label={`Statut de ${shop.nom}`} value={shop.statut} disabled={saving} onChange={(event) => onChangeStatus(shop.id, event.target.value)}>{STORE_STATUSES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></td>
+                  <td><button className="admin-icon-button" type="button" title="Journal d’audit de la boutique" onClick={() => onViewActivity(shop.id)}><Activity size={15} /></button></td>
                 </tr>
               ))}</tbody>
             </table>
@@ -894,42 +894,42 @@ function PeopleSection({
 }) {
   return (
     <div className="admin-content">
-      <SectionIntro title="People & access" detail="Review client and optician accounts, shop memberships, status, plans, and AI usage." />
+      <SectionIntro title="Personnes et accès" detail="Consultez les comptes clients et opticiens, les appartenances aux boutiques, les statuts, les abonnements et l’utilisation de l’IA." />
       <div className="admin-filter-row">
-        <label className="admin-field-label">Account type
+        <label className="admin-field-label">Type de compte
           <select value={kind} onChange={(event) => onChangeKind(event.target.value)}>
-            <option value="">All people</option>
+            <option value="">Toutes les personnes</option>
             <option value="clients">Clients</option>
-            <option value="opticians">Opticians</option>
-            <option value="employees">Employees</option>
+            <option value="opticians">Opticiens</option>
+            <option value="employees">Employés</option>
           </select>
         </label>
       </div>
       <div className="admin-panel">
-        {users.length === 0 ? <EmptyState text="No people match the selected filters." /> : (
+        {users.length === 0 ? <EmptyState text="Aucune personne ne correspond aux filtres sélectionnés." /> : (
           <div className="admin-table-wrap">
             <table className="admin-table admin-wide-table">
-              <thead><tr><th>Person</th><th>Account</th><th>Shop memberships</th><th>Orders</th><th>AI tokens</th><th>Subscription</th><th>Status</th><th>Journal</th></tr></thead>
+              <thead><tr><th>Personne</th><th>Compte</th><th>Appartenances aux boutiques</th><th>Commandes</th><th>Jetons IA</th><th>Abonnement</th><th>Statut</th><th>Journal</th></tr></thead>
               <tbody>{users.map((person) => (
                 <tr key={person.id}>
                   <td><strong>{person.prenom} {person.nom}</strong><small>{person.email}</small></td>
-                  <td>{person.profil_opticien ? "Optician" : person.profil_client ? "Client" : "Platform account"}</td>
+                  <td>{person.profil_opticien ? "Opticien" : person.profil_client ? "Client" : "Compte plateforme"}</td>
                   <td>{person.adhesions.length ? person.adhesions.map((membership) => `${membership.magasin.nom} · ${membership.role}`).join(", ") : "—"}</td>
                   <td>{formatNumber(person.orders)}</td>
                   <td>{formatNumber(person.aiTokens)}</td>
                   <td>
                     <select
-                      aria-label={`Subscription plan for ${person.prenom} ${person.nom}`}
+                      aria-label={`Abonnement de ${person.prenom} ${person.nom}`}
                       value={person.plan?.id ?? ""}
                       disabled={saving}
                       onChange={(event) => onAssignPlan(person.id, event.target.value)}
                     >
-                      <option value="">No plan assigned</option>
+                      <option value="">Aucun abonnement attribué</option>
                       {plans.filter((plan) => plan.actif).map((plan) => <option value={plan.id} key={plan.id}>{plan.nom}</option>)}
                     </select>
                   </td>
-                  <td><select aria-label={`Status for ${person.email}`} value={person.statut} disabled={saving} onChange={(event) => onChangeStatus(person.id, event.target.value)}>{USER_STATUSES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></td>
-                  <td><button className="admin-icon-button" type="button" title="User audit journal" onClick={() => onViewActivity(person.id)}><Activity size={15} /></button></td>
+                  <td><select aria-label={`Statut de ${person.email}`} value={person.statut} disabled={saving} onChange={(event) => onChangeStatus(person.id, event.target.value)}>{USER_STATUSES.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></td>
+                  <td><button className="admin-icon-button" type="button" title="Journal d’audit de l’utilisateur" onClick={() => onViewActivity(person.id)}><Activity size={15} /></button></td>
                 </tr>
               ))}</tbody>
             </table>
@@ -943,12 +943,12 @@ function PeopleSection({
 function OrdersSection({ orders }: { orders: AdminOrder[] }) {
   return (
     <div className="admin-content">
-      <SectionIntro title="Platform orders" detail="Cross-shop order visibility with customer, shop, total, and current status." />
+      <SectionIntro title="Commandes de la plateforme" detail="Vue globale des commandes avec client, boutique, total et statut actuel." />
       <div className="admin-panel">
-        {orders.length === 0 ? <EmptyState text="No orders match your search." /> : (
+        {orders.length === 0 ? <EmptyState text="Aucune commande ne correspond à votre recherche." /> : (
           <div className="admin-table-wrap">
             <table className="admin-table">
-              <thead><tr><th>Order</th><th>Shop</th><th>Customer</th><th>Total</th><th>Status</th><th>Created</th></tr></thead>
+              <thead><tr><th>Commande</th><th>Boutique</th><th>Client</th><th>Total</th><th>Statut</th><th>Créée le</th></tr></thead>
               <tbody>{orders.map((order) => (
                 <tr key={order.id}>
                   <td><strong>#{order.numero_commande}</strong></td>
@@ -988,25 +988,25 @@ function ActivitySection({
 }) {
   return (
     <div className="admin-content">
-      <SectionIntro title="Audit journal" detail="Immutable audit history across shops and platform-managed accounts." />
+      <SectionIntro title="Journal d’audit" detail="Historique d’audit immuable sur les boutiques et les comptes gérés par la plateforme." />
       <form className="admin-journal-filter" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
         <div className="admin-journal-fields">
-          <label>Shop ID<input value={storeFilter} onChange={(event) => onStoreFilterChange(event.target.value)} placeholder="Filter by shop" /></label>
-          <label>User ID<input value={userFilter} onChange={(event) => onUserFilterChange(event.target.value)} placeholder="Filter actions by or about user" /></label>
-          <label>Entity ID<input value={entityFilter} onChange={(event) => onEntityFilterChange(event.target.value)} placeholder="Filter by entity" /></label>
-          <button className="admin-button admin-button-dark" type="submit"><Search size={15} /> Filter journal</button>
+          <label>Identifiant boutique<input value={storeFilter} onChange={(event) => onStoreFilterChange(event.target.value)} placeholder="Filtrer par boutique" /></label>
+          <label>Identifiant utilisateur<input value={userFilter} onChange={(event) => onUserFilterChange(event.target.value)} placeholder="Filtrer les actions liées à l’utilisateur" /></label>
+          <label>Identifiant d’entité<input value={entityFilter} onChange={(event) => onEntityFilterChange(event.target.value)} placeholder="Filtrer par entité" /></label>
+          <button className="admin-button admin-button-dark" type="submit"><Search size={15} /> Filtrer le journal</button>
         </div>
       </form>
       <div className="admin-panel">
-        {audit.length === 0 ? <EmptyState text="No audit events match this filter." /> : (
+        {audit.length === 0 ? <EmptyState text="Aucun événement d’audit ne correspond à ce filtre." /> : (
           <div className="admin-audit-list">
             {audit.map((event) => (
               <article className="admin-audit-row" key={event.id}>
                 <span className="admin-audit-icon"><Activity size={16} /></span>
                 <div className="admin-audit-copy">
                   <div><strong>{event.description || event.action}</strong><span className="admin-audit-action">{event.action}</span></div>
-                  <p>{event.acteur_identite || "System"} · {event.type_entite}{event.entite_id ? ` · ${event.entite_id}` : ""}{event.magasin_id ? ` · shop ${event.magasin_id}` : ""}</p>
-                  {event.raison && <p>Reason: {event.raison}</p>}
+                  <p>{event.acteur_identite || "Système"} · {event.type_entite}{event.entite_id ? ` · ${event.entite_id}` : ""}{event.magasin_id ? ` · boutique ${event.magasin_id}` : ""}</p>
+                  {event.raison && <p>Motif : {event.raison}</p>}
                 </div>
                 <time>{formatDate(event.cree_le)}</time>
               </article>
@@ -1027,30 +1027,30 @@ function UsageSection({
 }) {
   return (
     <div className="admin-content">
-      <SectionIntro title="Clicks & AI usage" detail="Monthly AI token usage is reported from provider responses; over-limit usage is flagged, not blocked." />
+      <SectionIntro title="Clics et utilisation de l’IA" detail="La consommation mensuelle de jetons IA provient des réponses du fournisseur ; les dépassements sont signalés, sans blocage." />
       <div className="admin-usage-cards">
-        <div className="admin-usage-summary"><MousePointerClick size={20} /><span>Total recorded clicks</span><strong>{formatNumber(clicks.reduce((sum, item) => sum + item.profileClicks + item.listingClicks, 0))}</strong><small>Shop profiles + product listings</small></div>
-        <div className="admin-usage-summary"><Sparkles size={20} /><span>AI tokens this month</span>        <strong>{formatNumber([...(usage?.stores ?? []), ...(usage?.users ?? [])].reduce((sum, item) => sum + item.tokens, 0))}</strong><small>{usage?.month ? `Since ${formatDate(usage.month)}` : "No usage recorded"}</small></div>
+        <div className="admin-usage-summary"><MousePointerClick size={20} /><span>Nombre total de clics enregistrés</span><strong>{formatNumber(clicks.reduce((sum, item) => sum + item.profileClicks + item.listingClicks, 0))}</strong><small>Profils de boutiques et fiches produits</small></div>
+        <div className="admin-usage-summary"><Sparkles size={20} /><span>Jetons IA ce mois-ci</span>        <strong>{formatNumber([...(usage?.stores ?? []), ...(usage?.users ?? [])].reduce((sum, item) => sum + item.tokens, 0))}</strong><small>{usage?.month ? `Depuis ${formatDate(usage.month)}` : "Aucune utilisation enregistrée"}</small></div>
       </div>
       <div className="admin-two-column">
         <section className="admin-panel">
-          <div className="admin-panel-heading"><div><h3>Shop clicks</h3><p>Profile and listing activity</p></div></div>
-          {clicks.length === 0 ? <EmptyState text="No click events have been recorded yet." /> : (
-            <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Shop</th><th>Profile</th><th>Listings</th><th>Total</th></tr></thead><tbody>
-              {clicks.map((row) => <tr key={row.magasin_id}><td><strong>{row.store?.nom ?? "Deleted shop"}</strong><small>{row.store?.slug ?? row.magasin_id}</small></td><td>{formatNumber(row.profileClicks)}</td><td>{formatNumber(row.listingClicks)}</td><td>{formatNumber(row.profileClicks + row.listingClicks)}</td></tr>)}
+          <div className="admin-panel-heading"><div><h3>Clics sur les boutiques</h3><p>Activité des profils et des fiches</p></div></div>
+          {clicks.length === 0 ? <EmptyState text="Aucun clic n’a encore été enregistré." /> : (
+            <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Boutique</th><th>Profil</th><th>Fiches</th><th>Total</th></tr></thead><tbody>
+              {clicks.map((row) => <tr key={row.magasin_id}><td><strong>{row.store?.nom ?? "Boutique supprimée"}</strong><small>{row.store?.slug ?? row.magasin_id}</small></td><td>{formatNumber(row.profileClicks)}</td><td>{formatNumber(row.listingClicks)}</td><td>{formatNumber(row.profileClicks + row.listingClicks)}</td></tr>)}
             </tbody></table></div>
           )}
         </section>
         <section className="admin-panel">
-          <div className="admin-panel-heading"><div><h3>AI usage by shop</h3><p>Allowance warnings do not block requests</p></div></div>
-          {!usage?.stores.length ? <EmptyState text="No provider token usage is available for this month." /> : (
+          <div className="admin-panel-heading"><div><h3>Utilisation de l’IA par boutique</h3><p>Les avertissements de quota ne bloquent pas les requêtes</p></div></div>
+          {!usage?.stores.length ? <EmptyState text="Aucune consommation de jetons du fournisseur n’est disponible pour ce mois." /> : (
             <div className="admin-usage-list">{usage.stores.map((row) => <UsageRow key={row.id ?? row.name} name={row.name} tokens={row.tokens} requests={row.requests} limit={row.limit} overLimit={row.overLimit} />)}</div>
           )}
         </section>
       </div>
       <section className="admin-panel">
-        <div className="admin-panel-heading"><div><h3>AI usage by user</h3><p>Includes the account that initiated a shop AI request; no client-side AI calls currently exist.</p></div></div>
-        {!usage?.users.length ? <EmptyState text="No per-user AI usage is available for this month." /> : (
+        <div className="admin-panel-heading"><div><h3>Utilisation de l’IA par utilisateur</h3><p>Inclut le compte à l’origine d’une demande IA de boutique ; aucun appel IA côté client n’est actuellement effectué.</p></div></div>
+        {!usage?.users.length ? <EmptyState text="Aucune utilisation IA individuelle n’est disponible pour ce mois." /> : (
           <div className="admin-usage-list">{usage.users.map((row) => <UsageRow key={row.id ?? row.name} name={row.name} detail={row.email ?? undefined} tokens={row.tokens} requests={row.requests} limit={row.limit} overLimit={row.overLimit} />)}</div>
         )}
       </section>
@@ -1076,9 +1076,9 @@ function UsageRow({
   const percentage = limit ? Math.min(100, Math.round((tokens / limit) * 100)) : 0;
   return (
     <div className={`admin-usage-row ${overLimit ? "is-over-limit" : ""}`}>
-      <div className="admin-usage-row-head"><span><strong>{name}</strong>{detail && <small>{detail}</small>}</span><span>{formatNumber(tokens)} tokens / {requests} requests</span></div>
+      <div className="admin-usage-row-head"><span><strong>{name}</strong>{detail && <small>{detail}</small>}</span><span>{formatNumber(tokens)} jetons / {requests} demandes</span></div>
       <div className="admin-progress-track"><span style={{ width: `${percentage}%` }} /></div>
-      <div className="admin-usage-row-foot"><span>{limit === null ? "No monthly limit set" : `${formatNumber(limit)} token limit`}</span>{overLimit && <strong>Over limit · warning only</strong>}</div>
+      <div className="admin-usage-row-foot"><span>{limit === null ? "Aucune limite mensuelle définie" : `${formatNumber(limit)} jetons maximum`}</span>{overLimit && <strong>Dépassement · avertissement uniquement</strong>}</div>
     </div>
   );
 }
@@ -1097,33 +1097,33 @@ function PlansSection({
   return (
     <div className="admin-content">
       <div className="admin-section-intro">
-        <div><span className="admin-eyebrow">ACCESS & LIMITS</span><h2>Subscription plans</h2><p>Create tiers, choose enabled shop modules, and set employee, listing, and monthly AI token limits.</p></div>
-        <button className="admin-button admin-button-dark" type="button" onClick={onCreate}><Plus size={16} /> New plan</button>
+        <div><span className="admin-eyebrow">ACCÈS ET LIMITES</span><h2>Abonnements</h2><p>Créez des niveaux, choisissez les modules activés et définissez les limites d’employés, d’annonces et de jetons IA mensuels.</p></div>
+        <button className="admin-button admin-button-dark" type="button" onClick={onCreate}><Plus size={16} /> Nouvel abonnement</button>
       </div>
       {plans.length === 0 ? (
-        <div className="admin-panel"><EmptyState text="Create a plan to start assigning subscription access to shops and users." /></div>
+        <div className="admin-panel"><EmptyState text="Créez un abonnement pour commencer à attribuer des accès aux boutiques et aux utilisateurs." /></div>
       ) : (
         <div className="admin-plan-grid">
           {plans.map((plan) => (
             <article className={`admin-plan-card ${!plan.actif ? "is-disabled" : ""}`} key={plan.id}>
-              <div className="admin-plan-card-top"><span className="admin-plan-symbol"><ShieldCheck size={19} /></span><span className={`admin-plan-status ${plan.actif ? "is-active" : ""}`}>{plan.actif ? "ACTIVE" : "DISABLED"}</span></div>
-              <h3>{plan.nom}</h3><p>{plan.description || "No description"}</p>
-              <div className="admin-plan-code">{plan.code} · {plan._count.attributions} assignments</div>
+              <div className="admin-plan-card-top"><span className="admin-plan-symbol"><ShieldCheck size={19} /></span><span className={`admin-plan-status ${plan.actif ? "is-active" : ""}`}>{plan.actif ? "ACTIF" : "DÉSACTIVÉ"}</span></div>
+              <h3>{plan.nom}</h3><p>{plan.description || "Sans description"}</p>
+              <div className="admin-plan-code">{plan.code} · {plan._count.attributions} attributions</div>
               <div className="admin-plan-limits">
-                <span><Users size={15} /> {plan.max_employes ?? "Unlimited"} employees</span>
-                <span><Package size={15} /> {plan.max_annonces ?? "Unlimited"} listings</span>
-                <span><Sparkles size={15} /> {plan.tokens_ia_mensuels === null ? "No AI cap" : `${formatNumber(plan.tokens_ia_mensuels)} monthly tokens`}</span>
+                <span><Users size={15} /> {plan.max_employes ?? "Illimité"} employés</span>
+                <span><Package size={15} /> {plan.max_annonces ?? "Illimité"} annonces</span>
+                <span><Sparkles size={15} /> {plan.tokens_ia_mensuels === null ? "Sans plafond IA" : `${formatNumber(plan.tokens_ia_mensuels)} jetons mensuels`}</span>
               </div>
               <div className="admin-module-tags">{plan.modules.map((module) => <span key={module}>{module}</span>)}</div>
               <div className="admin-plan-actions">
-                <button className="admin-button admin-button-light" type="button" onClick={() => onEdit(plan)}><Pencil size={14} /> Edit plan</button>
-                <button className="admin-button admin-button-quiet" type="button" onClick={() => onToggle(plan)}>{plan.actif ? "Disable" : "Enable"}</button>
+                <button className="admin-button admin-button-light" type="button" onClick={() => onEdit(plan)}><Pencil size={14} /> Modifier l’abonnement</button>
+                <button className="admin-button admin-button-quiet" type="button" onClick={() => onToggle(plan)}>{plan.actif ? "Désactiver" : "Activer"}</button>
               </div>
             </article>
           ))}
         </div>
       )}
-      <div className="admin-note"><ShieldCheck size={16} /><span>Shop module access and employee/listing caps are enforced by the API when a plan is assigned. AI quotas currently warn only, as requested.</span></div>
+      <div className="admin-note"><ShieldCheck size={16} /><span>Les accès aux modules et les plafonds d’employés/d’annonces sont appliqués par l’API lors de l’attribution d’un abonnement. Les quotas IA restent uniquement informatifs.</span></div>
     </div>
   );
 }
@@ -1144,34 +1144,34 @@ function AdvertisementsSection({
       <div className="admin-section-intro">
         <div>
           <span className="admin-eyebrow">MARKETING</span>
-          <h2>Advertisements</h2>
-          <p>Manage ad creatives and schedules. This admin-only module does not publish ads to customer pages.</p>
+          <h2>Publicités</h2>
+          <p>Gérez les créations publicitaires et leurs calendriers. Ce module réservé aux administrateurs ne publie pas de publicités sur les pages clients.</p>
         </div>
-        <button className="admin-button admin-button-dark" type="button" onClick={onCreate}><Plus size={16} /> New advertisement</button>
+        <button className="admin-button admin-button-dark" type="button" onClick={onCreate}><Plus size={16} /> Nouvelle publicité</button>
       </div>
       <div className="admin-panel">
-        {advertisements.length === 0 ? <EmptyState text="No advertisements have been created." /> : (
+        {advertisements.length === 0 ? <EmptyState text="Aucune publicité n’a été créée." /> : (
           <div className="admin-table-wrap">
             <table className="admin-table admin-wide-table">
-              <thead><tr><th>Advertisement</th><th>Campaign</th><th>Advertiser</th><th>Status</th><th>Schedule</th><th>Impressions</th><th>Clicks / CTR</th><th /></tr></thead>
+              <thead><tr><th>Publicité</th><th>Campagne</th><th>Annonceur</th><th>Statut</th><th>Calendrier</th><th>Impressions</th><th>Clics / taux</th><th /></tr></thead>
               <tbody>{advertisements.map((ad) => (
                 <tr key={ad.id}>
                   <td><strong>{ad.titre}</strong><small>{humanize(ad.type)}</small></td>
                   <td>{ad.campagne?.nom ?? "—"}</td>
                   <td>{ad.annonceur}</td>
                   <td><StatusBadge value={ad.statut} /></td>
-                  <td>{ad.date_debut ? formatDate(ad.date_debut) : "Unscheduled"}<small>{ad.date_fin ? `Until ${formatDate(ad.date_fin)}` : "No end date"}</small></td>
+                  <td>{ad.date_debut ? formatDate(ad.date_debut) : "Non programmée"}<small>{ad.date_fin ? `Jusqu’au ${formatDate(ad.date_fin)}` : "Sans date de fin"}</small></td>
                   <td>{formatNumber(ad.impressions)}</td>
                   <td>{formatNumber(ad.clicks)} / {ad.clickThroughRate === null ? "—" : `${ad.clickThroughRate}%`}</td>
-                  <td><button className="admin-button admin-button-light" type="button" onClick={() => onEdit(ad)}><Pencil size={14} /> Edit / archive</button></td>
+                  <td><button className="admin-button admin-button-light" type="button" onClick={() => onEdit(ad)}><Pencil size={14} /> Modifier / archiver</button></td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
         )}
       </div>
-      <div className="admin-note"><Megaphone size={16} /><span>Impressions and clicks come only from recorded event rows. No tracking endpoint or client-facing ad placement is enabled.</span></div>
-      {campaigns.length === 0 && <p className="admin-muted">Create an ad campaign first if you want to associate creatives with campaign records.</p>}
+      <div className="admin-note"><Megaphone size={16} /><span>Les impressions et les clics proviennent uniquement des événements enregistrés. Aucun point de suivi ni emplacement publicitaire côté client n’est activé.</span></div>
+      {campaigns.length === 0 && <p className="admin-muted">Créez d’abord une campagne publicitaire si vous souhaitez associer des créations à des campagnes.</p>}
     </div>
   );
 }
@@ -1188,23 +1188,23 @@ function CampaignsSection({
   return (
     <div className="admin-content">
       <div className="admin-section-intro">
-        <div><span className="admin-eyebrow">MARKETING</span><h2>Advertisement campaigns</h2><p>Set audience, location, budget, campaign schedule, and administrative notes.</p></div>
-        <button className="admin-button admin-button-dark" type="button" onClick={onCreate}><Plus size={16} /> New campaign</button>
+        <div><span className="admin-eyebrow">MARKETING</span><h2>Campagnes publicitaires</h2><p>Définissez l’audience, la zone géographique, le budget, le calendrier et les notes administratives.</p></div>
+        <button className="admin-button admin-button-dark" type="button" onClick={onCreate}><Plus size={16} /> Nouvelle campagne</button>
       </div>
       <div className="admin-panel">
-        {campaigns.length === 0 ? <EmptyState text="No advertisement campaigns have been created." /> : (
+        {campaigns.length === 0 ? <EmptyState text="Aucune campagne publicitaire n’a été créée." /> : (
           <div className="admin-table-wrap">
             <table className="admin-table admin-wide-table">
-              <thead><tr><th>Campaign</th><th>Status</th><th>Target</th><th>Schedule</th><th>Budget</th><th>Creatives</th><th /></tr></thead>
+              <thead><tr><th>Campagne</th><th>Statut</th><th>Cible</th><th>Calendrier</th><th>Budget</th><th>Créations</th><th /></tr></thead>
               <tbody>{campaigns.map((campaign) => (
                 <tr key={campaign.id}>
                   <td><strong>{campaign.nom}</strong></td>
                   <td><StatusBadge value={campaign.statut} /></td>
-                  <td>{campaign.public_cible ?? "Any audience"}<small>{campaign.lieu_cible ?? "Any location"}</small></td>
-                  <td>{campaign.date_debut ? formatDate(campaign.date_debut) : "Unscheduled"}<small>{campaign.date_fin ? `Until ${formatDate(campaign.date_fin)}` : "No end date"}</small></td>
+                  <td>{campaign.public_cible ?? "Toute audience"}<small>{campaign.lieu_cible ?? "Toutes zones"}</small></td>
+                  <td>{campaign.date_debut ? formatDate(campaign.date_debut) : "Non programmée"}<small>{campaign.date_fin ? `Jusqu’au ${formatDate(campaign.date_fin)}` : "Sans date de fin"}</small></td>
                   <td>{campaign.budget === null ? "—" : formatMoney(campaign.budget, "TND")}</td>
                   <td>{formatNumber(campaign._count.publicites)}</td>
-                  <td><button className="admin-button admin-button-light" type="button" onClick={() => onEdit(campaign)}><Pencil size={14} /> Edit</button></td>
+                  <td><button className="admin-button admin-button-light" type="button" onClick={() => onEdit(campaign)}><Pencil size={14} /> Modifier</button></td>
                 </tr>
               ))}</tbody>
             </table>
@@ -1232,19 +1232,19 @@ function PlatformControlsSection({
 }) {
   return (
     <div className="admin-content">
-      <SectionIntro title="Emergency controls" detail="Pause selected platform operations during incidents. Changes are audited with the administrator and reason." />
+      <SectionIntro title="Contrôles d’urgence" detail="Interrompez certaines opérations de la plateforme en cas d’incident. Les modifications sont auditées avec l’administrateur et le motif." />
       <form className="admin-panel admin-controls-form" onSubmit={onSubmit}>
         <label className="admin-checkbox-row">
           <input type="checkbox" checked={controls.inscriptions_magasins} onChange={(event) => onChange({ inscriptions_magasins: event.target.checked })} />
-          <span><strong>Allow new shop registrations</strong><small>When disabled, new shop creation is rejected by the backend.</small></span>
+          <span><strong>Autoriser les nouvelles inscriptions de boutiques</strong><small>Lorsqu’elle est désactivée, la création d’une nouvelle boutique est refusée par le serveur.</small></span>
         </label>
         <label className="admin-checkbox-row">
           <input type="checkbox" checked={controls.publicites_activees} onChange={(event) => onChange({ publicites_activees: event.target.checked })} />
-          <span><strong>Advertisements enabled</strong><small>Stored platform-wide switch for future ad delivery; customer-side ad rendering is not implemented.</small></span>
+          <span><strong>Publicités activées</strong><small>Interrupteur global destiné à une diffusion publicitaire future ; l’affichage côté client n’est pas implémenté.</small></span>
         </label>
-        <label>Reason for this control change<textarea required minLength={3} maxLength={1000} value={reason} onChange={(event) => onReasonChange(event.target.value)} rows={3} /></label>
-        <div className="admin-controls-meta">Last changed {formatDate(controls.modifie_le)}</div>
-        <button className="admin-button admin-button-dark" type="submit" disabled={saving}>{saving ? "Saving…" : "Save emergency controls"}</button>
+        <label>Motif de cette modification<textarea required minLength={3} maxLength={1000} value={reason} onChange={(event) => onReasonChange(event.target.value)} rows={3} /></label>
+        <div className="admin-controls-meta">Dernière modification {formatDate(controls.modifie_le)}</div>
+        <button className="admin-button admin-button-dark" type="submit" disabled={saving}>{saving ? "Enregistrement…" : "Enregistrer les contrôles d’urgence"}</button>
       </form>
     </div>
   );
@@ -1269,22 +1269,22 @@ function AdvertisementModal({
   return (
     <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <form className="admin-plan-modal" onSubmit={onSubmit}>
-        <div className="admin-modal-heading"><div><span className="admin-eyebrow">MARKETING</span><h2>{draft.id ? "Edit advertisement" : "Create advertisement"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close dialog"><X size={18} /></button></div>
+        <div className="admin-modal-heading"><div><span className="admin-eyebrow">MARKETING</span><h2>{draft.id ? "Modifier la publicité" : "Créer une publicité"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Fermer la boîte de dialogue"><X size={18} /></button></div>
         <div className="admin-form-grid">
-          <label>Title<input required maxLength={160} value={draft.title} onChange={(event) => update({ title: event.target.value })} /></label>
-          <label>Advertiser<input required maxLength={160} value={draft.advertiser} onChange={(event) => update({ advertiser: event.target.value })} /></label>
-          <label>Type<select value={draft.type} onChange={(event) => update({ type: event.target.value })}><option value="BANNER">Banner</option><option value="SPONSORED_LISTING">Sponsored listing</option><option value="PROMOTION">Promotion</option></select></label>
-          <label>Status<select value={draft.status} onChange={(event) => update({ status: event.target.value })}>{adStatuses.map((status) => <option key={status} value={status}>{humanize(status)}</option>)}</select></label>
-          <label>Campaign<select value={draft.campaignId} onChange={(event) => update({ campaignId: event.target.value })}><option value="">No campaign</option>{campaigns.map((campaign) => <option key={campaign.id} value={campaign.id}>{campaign.nom}</option>)}</select></label>
-          <label>Image URL<input type="url" value={draft.imageUrl} onChange={(event) => update({ imageUrl: event.target.value })} placeholder="https://" /></label>
-          <label className="admin-span-two">Destination URL<input required type="url" value={draft.destinationUrl} onChange={(event) => update({ destinationUrl: event.target.value })} placeholder="https://" /></label>
-          <label>Starts at<input type="datetime-local" value={draft.startsAt} onChange={(event) => update({ startsAt: event.target.value })} /></label>
-          <label>Ends at<input type="datetime-local" value={draft.endsAt} onChange={(event) => update({ endsAt: event.target.value })} /></label>
+          <label>Titre<input required maxLength={160} value={draft.title} onChange={(event) => update({ title: event.target.value })} /></label>
+          <label>Annonceur<input required maxLength={160} value={draft.advertiser} onChange={(event) => update({ advertiser: event.target.value })} /></label>
+          <label>Type<select value={draft.type} onChange={(event) => update({ type: event.target.value })}><option value="BANNER">Bandeau</option><option value="SPONSORED_LISTING">Annonce sponsorisée</option><option value="PROMOTION">Promotion</option></select></label>
+          <label>Statut<select value={draft.status} onChange={(event) => update({ status: event.target.value })}>{adStatuses.map((status) => <option key={status} value={status}>{humanize(status)}</option>)}</select></label>
+          <label>Campagne<select value={draft.campaignId} onChange={(event) => update({ campaignId: event.target.value })}><option value="">Aucune campagne</option>{campaigns.map((campaign) => <option key={campaign.id} value={campaign.id}>{campaign.nom}</option>)}</select></label>
+          <label>Lien vers l’image<input type="url" value={draft.imageUrl} onChange={(event) => update({ imageUrl: event.target.value })} placeholder="https://" /></label>
+          <label className="admin-span-two">Lien de destination<input required type="url" value={draft.destinationUrl} onChange={(event) => update({ destinationUrl: event.target.value })} placeholder="https://" /></label>
+          <label>Début<input type="datetime-local" value={draft.startsAt} onChange={(event) => update({ startsAt: event.target.value })} /></label>
+          <label>Fin<input type="datetime-local" value={draft.endsAt} onChange={(event) => update({ endsAt: event.target.value })} /></label>
           <label className="admin-span-two">Description<textarea rows={2} value={draft.description} onChange={(event) => update({ description: event.target.value })} /></label>
-          <label className="admin-span-two">Internal notes<textarea rows={2} value={draft.internalNotes} onChange={(event) => update({ internalNotes: event.target.value })} /></label>
-          <label className="admin-span-two">Reason for this change<textarea required minLength={3} maxLength={1000} rows={2} value={draft.reason} onChange={(event) => update({ reason: event.target.value })} /></label>
+          <label className="admin-span-two">Notes internes<textarea rows={2} value={draft.internalNotes} onChange={(event) => update({ internalNotes: event.target.value })} /></label>
+          <label className="admin-span-two">Motif de cette modification<textarea required minLength={3} maxLength={1000} rows={2} value={draft.reason} onChange={(event) => update({ reason: event.target.value })} /></label>
         </div>
-        <div className="admin-modal-actions"><button type="button" className="admin-button admin-button-light" onClick={onClose}>Cancel</button><button type="submit" className="admin-button admin-button-dark" disabled={saving}>{saving ? "Saving…" : draft.id ? "Save advertisement" : "Create advertisement"}</button></div>
+        <div className="admin-modal-actions"><button type="button" className="admin-button admin-button-light" onClick={onClose}>Annuler</button><button type="submit" className="admin-button admin-button-dark" disabled={saving}>{saving ? "Enregistrement…" : draft.id ? "Enregistrer la publicité" : "Créer la publicité"}</button></div>
       </form>
     </div>
   );
@@ -1307,19 +1307,19 @@ function CampaignModal({
   return (
     <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <form className="admin-plan-modal" onSubmit={onSubmit}>
-        <div className="admin-modal-heading"><div><span className="admin-eyebrow">MARKETING</span><h2>{draft.id ? "Edit campaign" : "Create campaign"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close dialog"><X size={18} /></button></div>
+        <div className="admin-modal-heading"><div><span className="admin-eyebrow">MARKETING</span><h2>{draft.id ? "Modifier la campagne" : "Créer la campagne"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Fermer la boîte de dialogue"><X size={18} /></button></div>
         <div className="admin-form-grid">
-          <label className="admin-span-two">Campaign name<input required maxLength={160} value={draft.name} onChange={(event) => update({ name: event.target.value })} /></label>
-          <label>Status<select value={draft.status} onChange={(event) => update({ status: event.target.value })}>{adStatuses.map((status) => <option key={status} value={status}>{humanize(status)}</option>)}</select></label>
-          <label>Target audience<input maxLength={80} value={draft.targetAudience} onChange={(event) => update({ targetAudience: event.target.value })} /></label>
-          <label>Target location<input maxLength={160} value={draft.targetLocation} onChange={(event) => update({ targetLocation: event.target.value })} /></label>
+          <label className="admin-span-two">Nom de la campagne<input required maxLength={160} value={draft.name} onChange={(event) => update({ name: event.target.value })} /></label>
+          <label>Statut<select value={draft.status} onChange={(event) => update({ status: event.target.value })}>{adStatuses.map((status) => <option key={status} value={status}>{humanize(status)}</option>)}</select></label>
+          <label>Audience cible<input maxLength={80} value={draft.targetAudience} onChange={(event) => update({ targetAudience: event.target.value })} /></label>
+          <label>Zone cible<input maxLength={160} value={draft.targetLocation} onChange={(event) => update({ targetLocation: event.target.value })} /></label>
           <label>Budget (TND)<input type="number" min="0" step="0.001" value={draft.budget} onChange={(event) => update({ budget: event.target.value })} /></label>
-          <label>Starts at<input type="datetime-local" value={draft.startsAt} onChange={(event) => update({ startsAt: event.target.value })} /></label>
-          <label>Ends at<input type="datetime-local" value={draft.endsAt} onChange={(event) => update({ endsAt: event.target.value })} /></label>
-          <label className="admin-span-two">Internal notes<textarea rows={3} value={draft.internalNotes} onChange={(event) => update({ internalNotes: event.target.value })} /></label>
-          <label className="admin-span-two">Reason for this change<textarea required minLength={3} maxLength={1000} rows={2} value={draft.reason} onChange={(event) => update({ reason: event.target.value })} /></label>
+          <label>Début<input type="datetime-local" value={draft.startsAt} onChange={(event) => update({ startsAt: event.target.value })} /></label>
+          <label>Fin<input type="datetime-local" value={draft.endsAt} onChange={(event) => update({ endsAt: event.target.value })} /></label>
+          <label className="admin-span-two">Notes internes<textarea rows={3} value={draft.internalNotes} onChange={(event) => update({ internalNotes: event.target.value })} /></label>
+          <label className="admin-span-two">Motif de cette modification<textarea required minLength={3} maxLength={1000} rows={2} value={draft.reason} onChange={(event) => update({ reason: event.target.value })} /></label>
         </div>
-        <div className="admin-modal-actions"><button type="button" className="admin-button admin-button-light" onClick={onClose}>Cancel</button><button type="submit" className="admin-button admin-button-dark" disabled={saving}>{saving ? "Saving…" : draft.id ? "Save campaign" : "Create campaign"}</button></div>
+        <div className="admin-modal-actions"><button type="button" className="admin-button admin-button-light" onClick={onClose}>Annuler</button><button type="submit" className="admin-button admin-button-dark" disabled={saving}>{saving ? "Enregistrement…" : draft.id ? "Enregistrer la campagne" : "Créer la campagne"}</button></div>
       </form>
     </div>
   );
@@ -1342,28 +1342,28 @@ function PlanModal({
   return (
     <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <form className="admin-plan-modal" onSubmit={onSubmit}>
-        <div className="admin-modal-heading"><div><span className="admin-eyebrow">{draft.id ? "EDIT SUBSCRIPTION" : "NEW SUBSCRIPTION"}</span><h2>{draft.id ? "Update plan" : "Create plan"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Close dialog"><X size={18} /></button></div>
+        <div className="admin-modal-heading"><div><span className="admin-eyebrow">{draft.id ? "MODIFIER L’ABONNEMENT" : "NOUVEL ABONNEMENT"}</span><h2>{draft.id ? "Modifier l’abonnement" : "Créer l’abonnement"}</h2></div><button type="button" className="admin-icon-button" onClick={onClose} aria-label="Fermer la boîte de dialogue"><X size={18} /></button></div>
         <div className="admin-form-grid">
-          <label>Plan name<input required value={draft.name} onChange={(event) => update({ name: event.target.value })} placeholder="Starter" /></label>
-          <label>Plan code<input required pattern="[A-Za-z0-9_-]+" value={draft.code} onChange={(event) => update({ code: event.target.value.toLowerCase() })} placeholder="starter" disabled={Boolean(draft.id)} /></label>
+          <label>Nom de l’abonnement<input required value={draft.name} onChange={(event) => update({ name: event.target.value })} placeholder="Essentiel" /></label>
+          <label>Code de l’abonnement<input required pattern="[A-Za-z0-9_-]+" value={draft.code} onChange={(event) => update({ code: event.target.value.toLowerCase() })} placeholder="essentiel" disabled={Boolean(draft.id)} /></label>
           <label className="admin-span-two">Description<textarea value={draft.description} onChange={(event) => update({ description: event.target.value })} rows={2} /></label>
-          <label>Max employees<input type="number" min="0" value={draft.maxEmployees} onChange={(event) => update({ maxEmployees: event.target.value })} placeholder="Unlimited" /></label>
-          <label>Max listings<input type="number" min="0" value={draft.maxListings} onChange={(event) => update({ maxListings: event.target.value })} placeholder="Unlimited" /></label>
-          <label className="admin-span-two">Monthly AI tokens<input type="number" min="0" value={draft.monthlyAiTokens} onChange={(event) => update({ monthlyAiTokens: event.target.value })} placeholder="No limit" /></label>
-          <label className="admin-span-two">Reason for this plan change<textarea required minLength={3} maxLength={1000} rows={2} value={draft.reason} onChange={(event) => update({ reason: event.target.value })} /></label>
+          <label>Nombre maximum d’employés<input type="number" min="0" value={draft.maxEmployees} onChange={(event) => update({ maxEmployees: event.target.value })} placeholder="Illimité" /></label>
+          <label>Annonces maximum<input type="number" min="0" value={draft.maxListings} onChange={(event) => update({ maxListings: event.target.value })} placeholder="Illimité" /></label>
+          <label className="admin-span-two">Jetons IA mensuels<input type="number" min="0" value={draft.monthlyAiTokens} onChange={(event) => update({ monthlyAiTokens: event.target.value })} placeholder="Sans limite" /></label>
+          <label className="admin-span-two">Motif de cette modification d’abonnement<textarea required minLength={3} maxLength={1000} rows={2} value={draft.reason} onChange={(event) => update({ reason: event.target.value })} /></label>
         </div>
-        <fieldset className="admin-module-fieldset"><legend>Shop modules included</legend><div className="admin-module-options">
+        <fieldset className="admin-module-fieldset"><legend>Modules de boutique inclus</legend><div className="admin-module-options">
           {MODULES.map(([code, label]) => <label key={code}><input type="checkbox" checked={draft.modules.includes(code)} onChange={(event) => update({ modules: event.target.checked ? [...draft.modules, code] : draft.modules.filter((value) => value !== code) })} /><span>{label}</span></label>)}
         </div></fieldset>
-        <label className="admin-checkbox-row"><input type="checkbox" checked={draft.active} onChange={(event) => update({ active: event.target.checked })} /> Plan is active and assignable</label>
-        <div className="admin-modal-actions"><button type="button" className="admin-button admin-button-light" onClick={onClose}>Cancel</button><button type="submit" className="admin-button admin-button-dark" disabled={saving}>{saving ? "Saving…" : "Save plan"}</button></div>
+        <label className="admin-checkbox-row"><input type="checkbox" checked={draft.active} onChange={(event) => update({ active: event.target.checked })} /> Abonnement actif et attribuable</label>
+        <div className="admin-modal-actions"><button type="button" className="admin-button admin-button-light" onClick={onClose}>Annuler</button><button type="submit" className="admin-button admin-button-dark" disabled={saving}>{saving ? "Enregistrement…" : "Enregistrer l’abonnement"}</button></div>
       </form>
     </div>
   );
 }
 
 function SectionIntro({ title, detail }: { title: string; detail: string }) {
-  return <div className="admin-section-intro"><div><span className="admin-eyebrow">PLATFORM DIRECTORY</span><h2>{title}</h2><p>{detail}</p></div></div>;
+  return <div className="admin-section-intro"><div><span className="admin-eyebrow">RÉPERTOIRE DE LA PLATEFORME</span><h2>{title}</h2><p>{detail}</p></div></div>;
 }
 
 function StatusBadge({ value }: { value: string }) {
@@ -1375,11 +1375,11 @@ function EmptyState({ text }: { text: string }) {
 }
 
 function AdminLoading() {
-  return <div className="admin-gate"><LoaderCircle size={24} className="admin-spin" /><span>Loading administrator session…</span></div>;
+  return <div className="admin-gate"><LoaderCircle size={24} className="admin-spin" /><span>Chargement de la session administrateur…</span></div>;
 }
 
 function AdminGate({ title, detail }: { title: string; detail: string }) {
-  return <div className="admin-gate"><span className="admin-gate-icon"><ShieldCheck size={23} /></span><h1>{title}</h1><p>{detail}</p><Link href="/">Return to Lunetty</Link></div>;
+  return <div className="admin-gate"><span className="admin-gate-icon"><ShieldCheck size={23} /></span><h1>{title}</h1><p>{detail}</p><Link href="/">Retourner sur Lunetty</Link></div>;
 }
 
 function isSuperAdmin(role: string | undefined) {
@@ -1409,7 +1409,21 @@ function formatDate(value: string) {
 }
 
 function humanize(value: string) {
-  return value.toLowerCase().replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  const translations: Record<string, string> = {
+    DRAFT: "Brouillon",
+    SCHEDULED: "Programmé",
+    ACTIVE: "Actif",
+    PAUSED: "En pause",
+    EXPIRED: "Expiré",
+    ARCHIVED: "Archivé",
+    BROUILLON: "Brouillon",
+    EN_PAUSE: "En pause",
+    SUSPENDU: "Suspendu",
+    FERME: "Fermé",
+    EN_ATTENTE_VERIFICATION: "En attente de vérification",
+    DESACTIVE: "Désactivé",
+  };
+  return translations[value] ?? value.toLowerCase().replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function toPlanDraft(plan: AdminPlan): PlanDraft {

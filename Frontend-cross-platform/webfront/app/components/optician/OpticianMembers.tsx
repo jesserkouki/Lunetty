@@ -97,7 +97,7 @@ export function OpticianMembers({
     setError("");
     setLoadingCatalog(true);
     try {
-      if (!storeId) throw new Error("Select a store first.");
+      if (!storeId) throw new Error("Sélectionnez d’abord une boutique.");
       const result = await employeeService.catalog(storeId);
       setCatalog(result);
       setPresets(result.presets);

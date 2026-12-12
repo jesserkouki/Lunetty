@@ -368,7 +368,7 @@ export class AnalyticsService {
     let start = query.from;
     if (query.range === 'custom') {
       if (!query.from || !query.to) {
-        throw new BadRequestException('Custom dashboard ranges require from and to dates');
+        throw new BadRequestException('Les périodes personnalisées du tableau de bord nécessitent les dates from et to.');
       }
     } else if (!start) {
       start = new Date(now);
@@ -385,8 +385,8 @@ export class AnalyticsService {
       }
       else start.setUTCDate(start.getUTCDate() - 30);
     }
-    if (!start) throw new BadRequestException('A dashboard start date is required');
-    if (start > end) throw new BadRequestException('The start date must be before the end date');
+    if (!start) throw new BadRequestException('La date de début du tableau de bord est obligatoire.');
+    if (start > end) throw new BadRequestException('La date de début doit précéder la date de fin.');
     return { from: start, to: end };
   }
 

@@ -97,7 +97,7 @@ export class InventoryService {
       where: { id: storeId, supprime_le: null },
       select: { devise: true },
     });
-    if (!store) throw new NotFoundException('Store not found');
+    if (!store) throw new NotFoundException('Boutique introuvable.');
     const where: Prisma.StockWhereInput = {
       location: { magasin_id: storeId },
       ...(locationId ? { emplacement_id: locationId } : {}),
@@ -160,7 +160,7 @@ export class InventoryService {
       },
       select: { devise: true },
     });
-    if (!store) throw new NotFoundException('Store not found');
+    if (!store) throw new NotFoundException('Boutique introuvable.');
 
     const where: Prisma.StockWhereInput = {
       type_article: TypeArticleStock.MONTURE,
@@ -273,7 +273,7 @@ export class InventoryService {
         input.frameImageUploadId)
     ) {
       throw new BadRequestException(
-        'Catalogue image selection is only available for frames.',
+        'La sélection d’images du catalogue est réservée aux montures.',
       );
     }
 
@@ -292,7 +292,7 @@ export class InventoryService {
     );
     if (hasCatalogueSelection && input.frameImageUploadId) {
       throw new BadRequestException(
-        'Select either a catalogue image or an uploaded frame image.',
+        'Sélectionnez une image du catalogue ou une image de monture téléversée.',
       );
     }
     if (
@@ -300,7 +300,7 @@ export class InventoryService {
       (!input.catalogueProductId || !input.catalogueImageId)
     ) {
       throw new BadRequestException(
-        'A catalogue product and verified image are required for image selection.',
+        'Un produit du catalogue et une image vérifiée sont obligatoires pour sélectionner une image.',
       );
     }
 
@@ -356,10 +356,10 @@ export class InventoryService {
       );
     }
     if (input.catalogueProductId && !catalogueProduct) {
-      throw new BadRequestException('The catalogue product is unavailable.');
+      throw new BadRequestException('Le produit du catalogue est indisponible.');
     }
     if (input.catalogueVariantId && !catalogueVariant) {
-      throw new BadRequestException('The catalogue variant is unavailable.');
+      throw new BadRequestException('La variante du catalogue est indisponible.');
     }
     if (
       catalogueVariant &&
@@ -367,7 +367,7 @@ export class InventoryService {
       catalogueVariant.catalogueProductId !== input.catalogueProductId
     ) {
       throw new BadRequestException(
-        'The catalogue variant does not belong to the catalogue product.',
+        'La variante n’appartient pas au produit du catalogue.',
       );
     }
     const resolvedCatalogueProductId =
@@ -395,7 +395,7 @@ export class InventoryService {
       });
       if (!image) {
         throw new BadRequestException(
-          'The selected catalogue image is unavailable or does not match the selected variant.',
+          'L’image du catalogue sélectionnée est indisponible ou ne correspond pas à la variante choisie.',
         );
       }
     }
@@ -410,7 +410,7 @@ export class InventoryService {
       });
       if (!frameImage) {
         throw new BadRequestException(
-          'The uploaded frame image is unavailable for this store.',
+          'L’image de monture téléversée n’est pas disponible pour cette boutique.',
         );
       }
     }
@@ -486,7 +486,7 @@ export class InventoryService {
           action: 'inventory.stock_created',
           entityType: 'stock',
           entityId: stock.id,
-          description: 'Inventory record created',
+          description: 'Enregistrement de stock créé',
           before: { quantityOnHand: 0, quantityReserved: 0 },
           after: {
             quantityOnHand: stock.quantite_disponible,
@@ -506,7 +506,7 @@ export class InventoryService {
         );
         if (existing) return existing;
         throw new ConflictException(
-          'This stock creation request was already used by another shop.',
+          'Cette demande de création de stock a déjà été utilisée par une autre boutique.',
         );
       }
       if (isUniqueConflict(error) && input.storeListingVariantId) {
@@ -558,7 +558,7 @@ export class InventoryService {
       },
     });
     if (!stock) {
-      throw new NotFoundException('Inventory record not found');
+      throw new NotFoundException('Enregistrement de stock introuvable.');
     }
     return stock;
   }
@@ -586,35 +586,35 @@ export class InventoryService {
         frameImageUploadId: true,
       },
     });
-    if (!current) throw new NotFoundException('Inventory record not found');
+    if (!current) throw new NotFoundException('Enregistrement de stock introuvable.');
     if (Object.keys(input).length === 0) {
-      throw new BadRequestException('At least one stock field is required');
+      throw new BadRequestException('Au moins un champ du stock doit être renseigné.');
     }
     if (
       input.prix_vente !== undefined &&
       !isValidSellingPrice(input.prix_vente)
     ) {
       throw new BadRequestException(
-        'The selling price must be a positive amount with up to three decimal places.',
+        'Le prix de vente doit être positif et comporter au maximum trois décimales.',
       );
     }
     if (input.est_publie === true) {
       if (current.type_article !== TypeArticleStock.MONTURE) {
         throw new BadRequestException(
-          'Only frame stock items can be published to the public shop.',
+          'Seuls les stocks de montures peuvent être publiés dans la boutique publique.',
         );
       }
       const price = input.prix_vente ?? current.prix_vente?.toNumber();
       if (price === undefined || !isValidSellingPrice(price)) {
         throw new BadRequestException(
-          'Set a valid selling price before publishing this frame.',
+          'Définissez un prix de vente valide avant de publier cette monture.',
         );
       }
     }
 
     if (input.catalogueProductId === null && input.catalogueVariantId === undefined) {
       throw new BadRequestException(
-        'Clear the catalogue variant before clearing its product.',
+        'Supprimez la variante du catalogue avant de supprimer le produit associé.',
       );
     }
     let resolvedCatalogueProductId =
@@ -641,14 +641,14 @@ export class InventoryService {
         select: { id: true, catalogueProductId: true },
       });
       if (!variant) {
-        throw new BadRequestException('The catalogue variant is unavailable.');
+        throw new BadRequestException('La variante du catalogue est indisponible.');
       }
       if (
         resolvedCatalogueProductId !== null &&
         resolvedCatalogueProductId !== variant.catalogueProductId
       ) {
         throw new BadRequestException(
-          'The catalogue variant does not belong to the catalogue product.',
+          'La variante n’appartient pas au produit du catalogue.',
         );
       }
       resolvedCatalogueProductId =
@@ -664,7 +664,7 @@ export class InventoryService {
         select: { id: true },
       });
       if (!product) {
-        throw new BadRequestException('The catalogue product is unavailable.');
+        throw new BadRequestException('Le produit du catalogue est indisponible.');
       }
     }
 
@@ -683,7 +683,7 @@ export class InventoryService {
       resolvedFrameImageUploadId
     ) {
       throw new BadRequestException(
-        'Select either a catalogue image or an uploaded frame image.',
+        'Sélectionnez une image du catalogue ou une image de monture téléversée.',
       );
     }
 
@@ -695,7 +695,7 @@ export class InventoryService {
       (resolvedCatalogueImageId || resolvedFrameImageUploadId)
     ) {
       throw new BadRequestException(
-        'Catalogue image selection is only available for frames.',
+        'La sélection d’images du catalogue est réservée aux montures.',
       );
     }
     if (
@@ -706,7 +706,7 @@ export class InventoryService {
     ) {
       if (!resolvedCatalogueProductId) {
         throw new BadRequestException(
-          'A catalogue product is required for a catalogue image.',
+          'Un produit du catalogue est obligatoire pour utiliser une image du catalogue.',
         );
       }
       const image = await this.prisma.catalogueProductImage.findFirst({
@@ -728,7 +728,7 @@ export class InventoryService {
       });
       if (!image) {
         throw new BadRequestException(
-          'The selected catalogue image is unavailable or does not match the selected variant.',
+          'L’image du catalogue sélectionnée est indisponible ou ne correspond pas à la variante choisie.',
         );
       }
     }
@@ -743,7 +743,7 @@ export class InventoryService {
       });
       if (!image) {
         throw new BadRequestException(
-          'The uploaded frame image is unavailable for this store.',
+          'L’image de monture téléversée n’est pas disponible pour cette boutique.',
         );
       }
     }
@@ -789,7 +789,7 @@ export class InventoryService {
       });
       if (updated.count !== 1) {
         throw new ConflictException(
-          'Inventory changed concurrently; reload and retry',
+          'Le stock a été modifié entre-temps. Rechargez la page et réessayez.',
         );
       }
       await this.audit.record(tx, {
@@ -805,12 +805,12 @@ export class InventoryService {
         entityType: 'stock',
         entityId: stockId,
         description: imageChanged
-          ? 'Inventory frame image updated'
+          ? 'Image de la monture en stock mise à jour'
           : input.prix_vente !== undefined
-            ? 'Inventory selling price changed'
+            ? 'Prix de vente du stock modifié'
             : input.est_publie !== undefined
-              ? 'Inventory frame publication changed'
-              : 'Inventory reorder threshold changed',
+              ? 'Publication de la monture en stock modifiée'
+              : 'Seuil de réapprovisionnement du stock modifié',
         before: {
           reorderThreshold: current.seuil_reapprovisionnement,
           catalogueImageId: current.catalogueImageId,
@@ -834,7 +834,7 @@ export class InventoryService {
       return updated;
     });
     if (result.count === 0)
-      throw new NotFoundException('Inventory record not found');
+      throw new NotFoundException('Enregistrement de stock introuvable.');
     return this.find(userId, storeId, stockId);
   }
 
@@ -850,7 +850,7 @@ export class InventoryService {
       select: { id: true },
     });
     if (!stock) {
-      throw new NotFoundException('Inventory record not found');
+      throw new NotFoundException('Enregistrement de stock introuvable.');
     }
     const where = { stock_id: stockId };
     const [data, total] = await this.prisma.$transaction([
@@ -895,16 +895,16 @@ export class InventoryService {
         input.destination_stock_id === stockId
       ) {
         throw new BadRequestException(
-          'Transfers require a different destination stock',
+          'Le stock de destination d’un transfert doit être différent du stock source.',
         );
       }
       if (input.type !== TypeMouvementStock.TRANSFERT_SORTANT) {
         throw new BadRequestException(
-          'Use TRANSFERT_SORTANT to create a paired transfer',
+          'Utilisez TRANSFERT_SORTANT pour créer un transfert associé.',
         );
       }
       if (input.quantite < 1) {
-        throw new BadRequestException('Transfer quantity must be positive');
+        throw new BadRequestException('La quantité transférée doit être positive.');
       }
       return this.transfer(
         userId,
@@ -915,10 +915,10 @@ export class InventoryService {
       );
     }
     if (input.type !== TypeMouvementStock.AJUSTEMENT && input.quantite < 1) {
-      throw new BadRequestException('Movement quantity must be positive');
+      throw new BadRequestException('La quantité du mouvement doit être positive.');
     }
     if (input.type === TypeMouvementStock.AJUSTEMENT && !input.note?.trim()) {
-      throw new BadRequestException('Inventory adjustments require a reason');
+      throw new BadRequestException('Un motif est obligatoire pour ajuster le stock.');
     }
     if (
       ![
@@ -931,7 +931,7 @@ export class InventoryService {
         TypeMouvementStock.LIBERE,
       ].includes(input.type)
     ) {
-      throw new BadRequestException('Unsupported stock movement type');
+      throw new BadRequestException('Type de mouvement de stock non pris en charge.');
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -944,28 +944,28 @@ export class InventoryService {
         },
       });
       if (!current) {
-        throw new NotFoundException('Inventory record not found');
+        throw new NotFoundException('Enregistrement de stock introuvable.');
       }
       if (
         expectedQuantityOnHand !== undefined &&
         current.quantite_disponible !== expectedQuantityOnHand
       ) {
         throw new ConflictException(
-          'Inventory changed since the proposal was prepared; reload and retry',
+          'Le stock a changé depuis la préparation de la proposition. Rechargez la page et réessayez.',
         );
       }
 
       const available = current.quantite_disponible - current.quantite_reservee;
       const delta = movementDelta(input.type, input.quantite);
       if (delta < 0 && available < Math.abs(delta)) {
-        throw new ConflictException('Insufficient unreserved inventory');
+        throw new ConflictException('Le stock non réservé est insuffisant.');
       }
       if (
         input.type === TypeMouvementStock.RESERVE &&
         available < input.quantite
       ) {
         throw new ConflictException(
-          'Insufficient available inventory to reserve',
+          'Le stock disponible est insuffisant pour effectuer la réservation.',
         );
       }
       if (
@@ -973,7 +973,7 @@ export class InventoryService {
         current.quantite_reservee < input.quantite
       ) {
         throw new ConflictException(
-          'Cannot release more than the reserved quantity',
+          'La quantité libérée ne peut pas dépasser la quantité réservée.',
         );
       }
 
@@ -996,7 +996,7 @@ export class InventoryService {
       });
       if (updateCount.count !== 1) {
         throw new ConflictException(
-          'Inventory changed concurrently; retry the operation',
+          'Le stock a été modifié entre-temps. Réessayez l’opération.',
         );
       }
 
@@ -1031,7 +1031,7 @@ export class InventoryService {
         action: `inventory.${input.type.toLowerCase()}`,
         entityType: 'stock',
         entityId: stockId,
-        description: `Stock ${input.type.toLowerCase()} movement recorded`,
+        description: `Mouvement de stock ${input.type.toLowerCase()} enregistré`,
         before: {
           quantityOnHand: current.quantite_disponible,
           quantityReserved: current.quantite_reservee,
@@ -1084,7 +1084,7 @@ export class InventoryService {
       ]);
       if (!source || !destination) {
         throw new NotFoundException(
-          'Source or destination inventory was not found',
+          'Stock source ou destination introuvable.',
         );
       }
       if (
@@ -1092,7 +1092,7 @@ export class InventoryService {
         input.quantite
       ) {
         throw new ConflictException(
-          'Insufficient unreserved inventory to transfer',
+          'Le stock non réservé est insuffisant pour effectuer le transfert.',
         );
       }
       const sourceUpdate = await tx.stock.updateMany({
@@ -1106,7 +1106,7 @@ export class InventoryService {
       });
       if (sourceUpdate.count !== 1) {
         throw new ConflictException(
-          'Insufficient unreserved inventory to transfer',
+          'Le stock non réservé est insuffisant pour effectuer le transfert.',
         );
       }
       const destinationUpdate = await tx.stock.updateMany({
@@ -1120,7 +1120,7 @@ export class InventoryService {
       });
       if (destinationUpdate.count !== 1) {
         throw new ConflictException(
-          'Destination inventory changed; retry the transfer',
+          'Le stock de destination a été modifié. Réessayez le transfert.',
         );
       }
 
@@ -1175,7 +1175,7 @@ export class InventoryService {
           action: 'inventory.transfer_out',
           entityType: 'stock',
           entityId: sourceStockId,
-          description: 'Stock transferred to another store location',
+          description: 'Stock transféré vers un autre emplacement de la boutique',
           before: {
             quantityOnHand: source.quantite_disponible,
             quantityReserved: source.quantite_reservee,
@@ -1193,7 +1193,7 @@ export class InventoryService {
           action: 'inventory.transfer_in',
           entityType: 'stock',
           entityId: destinationStockId,
-          description: 'Stock received from another store location',
+          description: 'Stock reçu depuis un autre emplacement de la boutique',
           before: {
             quantityOnHand: destination.quantite_disponible,
             quantityReserved: destination.quantite_reservee,
@@ -1261,7 +1261,7 @@ function isUniqueConflict(error: unknown): boolean {
 function validateStockItem(input: CreateStockDto): void {
   if (!isValidSellingPrice(input.prix_vente)) {
     throw new BadRequestException(
-      'The selling price must be a positive amount with up to three decimal places.',
+      'Le prix de vente doit être positif et comporter au maximum trois décimales.',
     );
   }
 

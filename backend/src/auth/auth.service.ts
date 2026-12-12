@@ -40,7 +40,7 @@ export class AuthService {
 
   async register(input: unknown) {
     if (!isRecord(input)) {
-      throw new BadRequestException('A JSON object is required');
+      throw new BadRequestException('Un objet JSON est obligatoire.');
     }
     const prenom = requiredString(input.prenom, 'prenom', 100);
     const nom = requiredString(input.nom, 'nom', 100);
@@ -48,10 +48,10 @@ export class AuthService {
     const password = requiredString(input.password, 'password', 1024);
     const role = this.registrationRole(input.accountType);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      throw new BadRequestException('A valid email address is required');
+      throw new BadRequestException('Une adresse e-mail valide est obligatoire.');
     }
     if (password.length < 12) {
-      throw new BadRequestException('Password must be at least 12 characters');
+      throw new BadRequestException('Le mot de passe doit comporter au moins 12 caractères.');
     }
 
     try {
@@ -76,7 +76,7 @@ export class AuthService {
         error.code === 'P2002'
       ) {
         throw new ConflictException(
-          'An account already exists for that email or username',
+          'Un compte existe déjà pour cette adresse e-mail ou ce nom d’utilisateur.',
         );
       }
       throw error;
@@ -85,7 +85,7 @@ export class AuthService {
 
   async login(input: unknown) {
     if (!isRecord(input)) {
-      throw new BadRequestException('A JSON object is required');
+      throw new BadRequestException('Un objet JSON est obligatoire.');
     }
     const email = requiredString(input.email, 'email', 255).toLowerCase();
     const password = requiredString(input.password, 'password', 1024);
@@ -97,10 +97,10 @@ export class AuthService {
       !user ||
       !(await this.passwordHasher.verify(password, user.empreinte_mot_de_passe))
     ) {
-      throw new UnauthorizedException('Invalid email or password');
+      throw new UnauthorizedException('Adresse e-mail ou mot de passe invalide.');
     }
     if (user.statut !== StatutUtilisateur.ACTIVE) {
-      throw new UnauthorizedException('This account is not active');
+      throw new UnauthorizedException('Ce compte n’est pas actif.');
     }
 
     await this.prisma.utilisateur.update({
@@ -115,7 +115,7 @@ export class AuthService {
 
   async changePassword(id: string, input: unknown) {
     if (!isRecord(input)) {
-      throw new BadRequestException('A JSON object is required');
+      throw new BadRequestException('Un objet JSON est obligatoire.');
     }
     const currentPassword = requiredString(
       input.currentPassword,
@@ -124,7 +124,7 @@ export class AuthService {
     );
     const newPassword = requiredString(input.newPassword, 'newPassword', 1024);
     if (newPassword.length < 12) {
-      throw new BadRequestException('Password must be at least 12 characters');
+      throw new BadRequestException('Le mot de passe doit comporter au moins 12 caractères.');
     }
 
     const user = await this.prisma.utilisateur.findFirst({
@@ -138,13 +138,13 @@ export class AuthService {
         user.empreinte_mot_de_passe,
       ))
     ) {
-      throw new UnauthorizedException('Current password is incorrect');
+      throw new UnauthorizedException('Le mot de passe actuel est incorrect.');
     }
     if (
       await this.passwordHasher.verify(newPassword, user.empreinte_mot_de_passe)
     ) {
       throw new BadRequestException(
-        'New password must be different from the temporary password',
+        'Le nouveau mot de passe doit être différent du mot de passe temporaire.',
       );
     }
 
@@ -164,7 +164,7 @@ export class AuthService {
       select: userSelect,
     });
     if (!user) {
-      throw new UnauthorizedException('Account is unavailable');
+      throw new UnauthorizedException('Ce compte est indisponible.');
     }
     return user;
   }
@@ -182,7 +182,7 @@ export class AuthService {
       },
     });
     if (!user) {
-      throw new UnauthorizedException('Account is unavailable');
+      throw new UnauthorizedException('Ce compte est indisponible.');
     }
     return {
       accountType:
@@ -199,12 +199,12 @@ export class AuthService {
     if (value === 'OPTICIAN' || value === 'OPTICIEN') {
       return RolePlateforme.OPTICIEN;
     }
-    throw new BadRequestException('accountType must be CLIENT or OPTICIAN');
+    throw new BadRequestException('accountType doit être CLIENT ou OPTICIAN.');
   }
 
   async updateProfile(id: string, input: unknown) {
     if (!isRecord(input)) {
-      throw new BadRequestException('A JSON object is required');
+      throw new BadRequestException('Un objet JSON est obligatoire.');
     }
     const allowedFields = [
       'prenom',
@@ -220,14 +220,14 @@ export class AuthService {
       if (Object.hasOwn(input, field)) {
         const value = input[field];
         if (value !== null && typeof value !== 'string') {
-          throw new BadRequestException(`${field} must be a string`);
+          throw new BadRequestException(`${field} doit être une chaîne de caractères`);
         }
         Object.assign(data, { [field]: value });
       }
     }
     if (Object.keys(data).length === 0) {
       throw new BadRequestException(
-        'No supported profile fields were provided',
+        'Aucun champ de profil pris en charge n’a été fourni.',
       );
     }
 
@@ -241,7 +241,7 @@ export class AuthService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException('That username is already in use');
+        throw new ConflictException('Ce nom d’utilisateur est déjà utilisé.');
       }
       throw error;
     }
@@ -254,7 +254,7 @@ export class AuthService {
       data: { supprime_le: new Date(), statut: StatutUtilisateur.DESACTIVE },
     });
     if (result.count === 0) {
-      throw new UnauthorizedException('Account is unavailable');
+      throw new UnauthorizedException('Ce compte est indisponible.');
     }
     return { success: true };
   }
@@ -275,7 +275,7 @@ function requiredString(
     value.length > maximumLength
   ) {
     throw new BadRequestException(
-      `${field} must be a non-empty string of at most ${maximumLength} characters`,
+      `${field} doit être une chaîne non vide de ${maximumLength} caractères maximum`,
     );
   }
   return value.trim();

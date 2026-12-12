@@ -34,7 +34,7 @@ export class SerpApiImageProvider implements ExternalImageProvider {
   ): Promise<ExternalImageRecord[]> {
     if (!this.isConfigured()) {
       throw new ServiceUnavailableException(
-        'SerpApi image search is not configured.',
+        'La recherche d’images SerpApi n’est pas configurée.',
       );
     }
 
@@ -52,7 +52,7 @@ export class SerpApiImageProvider implements ExternalImageProvider {
       !Array.isArray(payload.images_results)
     ) {
       throw new ServiceUnavailableException(
-        'SerpApi image search returned an invalid response.',
+        'La recherche d’images SerpApi a renvoyé une réponse invalide.',
       );
     }
 

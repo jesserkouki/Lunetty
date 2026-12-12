@@ -22,7 +22,7 @@ export class PlatformRolesGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     if (!roles.includes(request.user?.role)) {
-      throw new ForbiddenException('Insufficient platform role');
+      throw new ForbiddenException('Le rôle attribué sur la plateforme est insuffisant.');
     }
     return true;
   }

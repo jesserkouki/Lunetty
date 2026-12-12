@@ -137,7 +137,7 @@ export function OpticianOrders({
                         </div>
                         <div className="opt-item-info">
                           <div className="opt-item-name">{String(art.titre_produit || art.nom || "Monture / Verres")}</div>
-                          <div className="opt-item-sku">SKU: {String(art.reference_variante || "—")} • Qté: {qty}</div>
+                          <div className="opt-item-sku">Réf. SKU : {String(art.reference_variante || "—")} • Qté : {qty}</div>
                         </div>
                         <div className="opt-item-price">
                           <div className="opt-item-total">{formatCurrency(price * qty, currency)}</div>
@@ -415,7 +415,7 @@ export function OpticianOrders({
                 <textarea
                   value={targetNote}
                   onChange={(e) => setTargetNote(e.target.value)}
-                  placeholder="Ex: Verres montés et contrôlés, monture prête pour essayage client."
+                  placeholder="Ex. : verres montés et contrôlés, monture prête à être essayée."
                   rows={2}
                 />
               </div>
