@@ -193,17 +193,23 @@ export default function Header() {
 
           <div className="hidden items-center gap-3 lg:flex xl:gap-5">
             <nav aria-label="Actions boutique" className="flex items-center gap-3">
-              {SHOP_LINKS.map(({ href, label, Icon }) => (
-                <Link
-                  key={href}
-                  href={href}
-                  aria-label={label}
-                  title={label}
-                  className="grid h-10 w-10 place-items-center text-foreground transition-opacity hover:opacity-65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                >
-                  <Icon aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
-                </Link>
-              ))}
+              {isHydrated
+                ? SHOP_LINKS.map(({ href, label, Icon }) => (
+                    <Link
+                      key={href}
+                      href={href}
+                      aria-label={label}
+                      title={label}
+                      className="grid h-10 w-10 place-items-center text-foreground transition-opacity hover:opacity-65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    >
+                      <Icon aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
+                    </Link>
+                  ))
+                : SHOP_LINKS.map(({ href, Icon }) => (
+                    <span key={href} aria-hidden="true" className="grid h-10 w-10 place-items-center text-foreground">
+                      <Icon aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
+                    </span>
+                  ))}
             </nav>
             <div>{renderAccountActions()}</div>
           </div>
