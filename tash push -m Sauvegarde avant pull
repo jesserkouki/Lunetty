@@ -1,0 +1,121 @@
+warning: in the working copy of '.github/workflows/ci-cd.yml', CRLF will be replaced by LF the next time Git touches it
+[1mdiff --git a/.github/workflows/ci-cd.yml b/.github/workflows/ci-cd.yml[m
+[1mindex 659b246..4186ede 100644[m
+[1m--- a/.github/workflows/ci-cd.yml[m
+[1m+++ b/.github/workflows/ci-cd.yml[m
+[36m@@ -3,9 +3,9 @@[m [mname: CI/CD[m
+ on:[m
+   push:[m
+ [m
+[31m-    branches: [Mehdi][m
+[32m+[m[32m    branches: [kouki][m
+   pull_request:[m
+[31m-    branches: [Mehdi][m
+[32m+[m[32m    branches: [kouki][m
+ [m
+ [m
+ concurrency:[m
+[1mdiff --git a/backend/prisma/README.md b/backend/prisma/README.md[m
+[1mindex dfea434..021c562 100644[m
+[1m--- a/backend/prisma/README.md[m
+[1m+++ b/backend/prisma/README.md[m
+[36m@@ -18,10 +18,11 @@[m [mthe temporary database it creates.[m
+ [m
+ ## Existing databases: one-time history rebaseline[m
+ [m
+[31m-The old first three migrations are replaced by[m
+[31m-`20261115120000_pre_clerk_baseline`. For an existing database with the old[m
+[31m-history, first take a `pg_dump` backup outside the repository. Then run the[m
+[31m-combined history update once; it also applies the timestamp renames:[m
+[32m+[m[32mThe old initialization migrations are replaced by[m
+[32m+[m[32m`20261115120000_pre_clerk_baseline`. For an existing database with either the[m
+[32m+[m[32mfirst two legacy migrations or the standalone `20261114105114_init` migration,[m
+[32m+[m[32mfirst take a `pg_dump` backup outside the repository. Then run the combined[m
+[32m+[m[32mhistory update once; it also applies the timestamp renames:[m
+ [m
+ ```powershell[m
+ $dbUser = (docker compose exec -T backend node -p "new URL(process.env.DATABASE_URL).username").Trim()[m
+[36m@@ -35,6 +36,15 @@[m [mas `scripts/rename-migrations.sql`; use the combined script above for a database[m
+ with the old baseline, not both scripts separately. Afterward, run[m
+ `prisma migrate deploy`, `prisma migrate status`, and the Prisma schema diff.[m
+ [m
+[32m+[m[32mSome older databases may already contain schema changes from migrations that[m
+[32m+[m[32mare absent from `_prisma_migrations` (for example, changes previously applied[m
+[32m+[m[32mwith `db push`). Before deploying, compare the live database with[m
+[32m+[m[32m`schema.prisma` and inspect each pending migration's full SQL. Use[m
+[32m+[m[32m`prisma migrate resolve --applied <migration>` only when all of that[m
+[32m+[m[32mmigration's effects are already present; Prisma's schema diff does not detect[m
+[32m+[m[32mcustom functions or triggers, so verify those separately. Do not mark a[m
+[32m+[m[32mmigration applied just to bypass a duplicate-object error.[m
+[32m+[m
+ The three archived migrations are in `_archived_migrations/` for reference.[m
+ They must not be copied back under `migrations/`.[m
+ [m
+[1mdiff --git a/backend/prisma/scripts/rebaseline-existing-db.sql b/backend/prisma/scripts/rebaseline-existing-db.sql[m
+[1mindex c962a6c..01154dc 100644[m
+[1m--- a/backend/prisma/scripts/rebaseline-existing-db.sql[m
+[1m+++ b/backend/prisma/scripts/rebaseline-existing-db.sql[m
+[36m@@ -4,18 +4,40 @@[m [mBEGIN;[m
+ [m
+ DO $$[m
+ BEGIN[m
+[31m-  IF NOT EXISTS ([m
+[31m-    SELECT 1 FROM "_prisma_migrations"[m
+[31m-    WHERE "migration_name" = '20261108224358_init'[m
+[31m-      AND "finished_at" IS NOT NULL[m
+[31m-      AND "rolled_back_at" IS NULL[m
+[31m-  ) OR NOT EXISTS ([m
+[31m-    SELECT 1 FROM "_prisma_migrations"[m
+[31m-    WHERE "migration_name" = '20261109013937_traduire_noms_francais'[m
+[31m-      AND "finished_at" IS NOT NULL[m
+[31m-      AND "rolled_back_at" IS NULL[m
+[32m+[m[32m  IF NOT ([m
+[32m+[m[32m    ([m
+[32m+[m[32m      EXISTS ([m
+[32m+[m[32m        SELECT 1 FROM "_prisma_migrations"[m
+[32m+[m[32m        WHERE "migration_name" = '20261108224358_init'[m
+[32m+[m[32m          AND "finished_at" IS NOT NULL[m
+[32m+[m[32m          AND "rolled_back_at" IS NULL[m
+[32m+[m[32m      )[m
+[32m+[m[32m      AND EXISTS ([m
+[32m+[m[32m        SELECT 1 FROM "_prisma_migrations"[m
+[32m+[m[32m        WHERE "migration_name" = '20261109013937_traduire_noms_francais'[m
+[32m+[m[32m          AND "finished_at" IS NOT NULL[m
+[32m+[m[32m          AND "rolled_back_at" IS NULL[m
+[32m+[m[32m      )[m
+[32m+[m[32m    )[m
+[32m+[m[32m    OR ([m
+[32m+[m[32m      EXISTS ([m
+[32m+[m[32m        SELECT 1 FROM "_prisma_migrations"[m
+[32m+[m[32m        WHERE "migration_name" = '20261114105114_init'[m
+[32m+[m[32m          AND "finished_at" IS NOT NULL[m
+[32m+[m[32m          AND "rolled_back_at" IS NULL[m
+[32m+[m[32m      )[m
+[32m+[m[32m      AND NOT EXISTS ([m
+[32m+[m[32m        SELECT 1 FROM "_prisma_migrations"[m
+[32m+[m[32m        WHERE "migration_name" IN ([m
+[32m+[m[32m          '20261108224358_init',[m
+[32m+[m[32m          '20261109013937_traduire_noms_francais'[m
+[32m+[m[32m        )[m
+[32m+[m[32m          AND "finished_at" IS NOT NULL[m
+[32m+[m[32m          AND "rolled_back_at" IS NULL[m
+[32m+[m[32m      )[m
+[32m+[m[32m    )[m
+   ) THEN[m
+[31m-    RAISE EXCEPTION 'Expected the first two legacy migrations to be successfully applied';[m
+[32m+[m[32m    RAISE EXCEPTION 'Expected a successfully applied legacy migration history';[m
+   END IF;[m
+ END[m
+ $$;[m
+[36m@@ -63,6 +85,11 @@[m [mWHERE "migration_name" IN ([m
+   '20261114105114_init'[m
+ );[m
+ [m
+[32m+[m[32mDELETE FROM "_prisma_migrations"[m
+[32m+[m[32mWHERE "migration_name" = '20261115120000_pre_clerk_baseline'[m
+[32m+[m[32m  AND "finished_at" IS NULL[m
+[32m+[m[32m  AND "rolled_back_at" IS NULL;[m
+[32m+[m
+ INSERT INTO "_prisma_migrations" ([m
+   "id",[m
+   "checksum",[m

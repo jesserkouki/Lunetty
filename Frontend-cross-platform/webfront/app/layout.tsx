@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
-import localFont from "next/font/local";
-import { Cinzel, Jost } from "next/font/google";
+import { Cinzel, Inter } from "next/font/google";
 import "./globals.css";
 import "./workspace.css";
 import SmoothScroll from "./motion/SmoothScroll";
@@ -13,30 +12,11 @@ import { FavoritesProvider } from "@/contexts/FavoritesContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { ClerkProvider } from "@clerk/nextjs";
 
-const serif = localFont({
-  src: [
-    { path: "./fonts/cormorant-garamond-latin-300-normal.woff2", weight: "300", style: "normal" },
-    { path: "./fonts/cormorant-garamond-latin-300-italic.woff2", weight: "300", style: "italic" },
-    { path: "./fonts/cormorant-garamond-latin-400-normal.woff2", weight: "400", style: "normal" },
-    { path: "./fonts/cormorant-garamond-latin-400-italic.woff2", weight: "400", style: "italic" },
-    { path: "./fonts/cormorant-garamond-latin-500-normal.woff2", weight: "500", style: "normal" },
-  ],
-  variable: "--font-cormorant",
-  display: "swap",
-});
-
-const sans = localFont({
-  src: "./fonts/inter-latin-wght-normal.woff2",
-  variable: "--font-inter",
-  weight: "100 900",
-  display: "swap",
-});
-
-const jost = Jost({
+const inter = Inter({
   subsets: ["latin"],
-  weight: ["400", "500", "700", "800"],
-  variable: "--font-jost",
   display: "swap",
+  variable: "--font-inter",
+  weight: ["300", "400", "500", "600", "700"],
 });
 
 const logoFont = Cinzel({
@@ -75,10 +55,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="fr"
-      className={`${serif.variable} ${sans.variable} ${jost.variable} ${logoFont.variable} h-full antialiased`}
+      className={`${inter.variable} ${logoFont.variable} font-sans h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <ClerkProvider>
+        <ClerkProvider
+          appearance={{ variables: { fontFamily: "var(--font-sans)" } }}
+        >
           <AuthProvider>
             <ThemeProvider>
               <FavoritesProvider>

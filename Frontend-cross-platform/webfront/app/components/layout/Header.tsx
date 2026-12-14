@@ -484,7 +484,7 @@ export default function Header() {
                       href={l.href}
                       onClick={() => setOpen(false)}
                       aria-current={pathname === "/" && l.href === "/" ? "page" : undefined}
-                      className={`font-serif text-5xl font-light ${
+                      className={`font-sans text-5xl font-light ${
                         pathname === "/" && l.href === "/"
                           ? "is-active underline decoration-[#b08d57] decoration-1 underline-offset-8"
                           : ""

@@ -116,7 +116,7 @@ export function StorefrontProductEditDialog({
         <p className="text-xs font-bold uppercase tracking-[0.2em] text-lunetty-gold-dark">
           Gestion du produit
         </p>
-        <h2 className="mt-2 font-serif text-3xl font-semibold">
+        <h2 className="mt-2 font-sans text-3xl font-semibold">
           Modifier le produit
         </h2>
         <div className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -265,7 +265,7 @@ export function StorefrontProductDeleteDialog({
       <p className="text-xs font-bold uppercase tracking-[0.2em] text-red-700">
         Suppression du produit
       </p>
-      <h2 className="mt-2 font-serif text-3xl font-semibold">
+      <h2 className="mt-2 font-sans text-3xl font-semibold">
         Supprimer ce produit ?
       </h2>
       <p className="mt-4 text-sm leading-6 text-lunetty-muted">

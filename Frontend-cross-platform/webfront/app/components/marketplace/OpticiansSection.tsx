@@ -60,7 +60,7 @@ function StorePreview({ store }: { store: Optician }) {
   return (
     <div className="optician-map-preview mt-4 flex flex-col gap-3 rounded-2xl border border-stone-300 bg-[#f9f6f0] p-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/10 dark:bg-[#211e19]">
       <div className="min-w-0">
-        <p className="font-serif text-2xl italic text-stone-900 dark:text-[#f5f0e7]">{store.name}</p>
+        <p className="font-sans text-2xl italic text-stone-900 dark:text-[#f5f0e7]">{store.name}</p>
         <p className="mt-1 flex items-center gap-1.5 text-sm text-stone-700 dark:text-stone-200">
           <MapPin aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
           {[store.address, store.district, store.city].filter(Boolean).join(", ")}
@@ -169,7 +169,7 @@ export default function OpticiansSection({ stores, frames, loading, error }: Pro
       <div className="mb-7 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="mb-3 text-xs font-semibold uppercase tracking-[0.22em] text-accent">À proximité</p>
-          <h2 className="font-serif text-4xl text-stone-900 dark:text-[#f5f0e7] sm:text-5xl">
+          <h2 className="font-sans text-4xl text-stone-900 dark:text-[#f5f0e7] sm:text-5xl">
             Opticiens près de chez vous
           </h2>
           <p className="mt-3 max-w-2xl text-base leading-7 text-stone-700 dark:text-stone-200">

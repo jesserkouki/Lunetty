@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { RefreshCw } from "lucide-react";
 import { useAuth, type Portal } from "../../../contexts/AuthContext";
 import { AppShell } from "../layout/AppShell";
 import { DataView, Notice, Panel } from "../ui/DataView";
@@ -117,6 +118,17 @@ export function WorkspacePage({
   const [editAddressId, setEditAddressId] = useState("");
   const [dashboardRange, setDashboardRange] = useState("30d");
   const [dashboardCustomRange, setDashboardCustomRange] = useState({ from: "", to: "" });
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const todayLabel = useMemo(
+    () =>
+      new Intl.DateTimeFormat("fr-FR", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(new Date()),
+    [],
+  );
   const [backofficeFilters, setBackofficeFilters] = useState({
     search: "",
     status: "",
@@ -234,18 +246,51 @@ export function WorkspacePage({
         switch (section) {
           case "dashboard": {
             if (!storeId) break;
-            const [dashboard, store] = await Promise.allSettled([
+            const [
+              dashboard,
+              store,
+              locations,
+              listings,
+              awaitingPaymentOrders,
+              confirmedOrders,
+            ] = await Promise.allSettled([
               storesService.dashboard(storeId, {
-                range: dashboardRange,
-                ...(dashboardRange === "custom" ? dashboardCustomRange : {}),
+                range: dashboardRange === "90d" ? "custom" : dashboardRange,
+                ...(dashboardRange === "90d" ? dashboardCustomRange : {}),
               }),
               storesService.manage(storeId),
+              storesService.locations(storeId),
+              storesService.managedListings(storeId),
+              backofficeService.orders(storeId, 1, { status: "EN_ATTENTE_PAIEMENT" }),
+              backofficeService.orders(storeId, 1, { status: "CONFIRME" }),
             ]);
+            const pendingOrdersCount =
+              awaitingPaymentOrders.status === "fulfilled" &&
+              confirmedOrders.status === "fulfilled"
+                ? awaitingPaymentOrders.value.meta.total + confirmedOrders.value.meta.total
+                : null;
             setData({
               dashboard: dashboard.status === "fulfilled" ? dashboard.value : null,
               dashboardError: dashboard.status === "rejected" ? messageOf(dashboard.reason) : "",
               store: store.status === "fulfilled" ? store.value : null,
               storeError: store.status === "rejected" ? messageOf(store.reason) : "",
+              locations: locations.status === "fulfilled" ? locations.value : null,
+              locationsError: locations.status === "rejected" ? messageOf(locations.reason) : "",
+              listings: listings.status === "fulfilled" ? listings.value : null,
+              listingsError: listings.status === "rejected" ? messageOf(listings.reason) : "",
+              pendingOrdersCount,
+              pendingOrdersError:
+                awaitingPaymentOrders.status === "rejected" ||
+                confirmedOrders.status === "rejected"
+                  ? [
+                      awaitingPaymentOrders.status === "rejected"
+                        ? messageOf(awaitingPaymentOrders.reason)
+                        : "",
+                      confirmedOrders.status === "rejected"
+                        ? messageOf(confirmedOrders.reason)
+                        : "",
+                    ].filter(Boolean).join(" ")
+                  : "",
             });
             break;
           }
@@ -356,6 +401,7 @@ export function WorkspacePage({
             break;
         }
       }
+      setLastUpdatedAt(new Date());
     } catch (reason) {
       setError(messageOf(reason));
     } finally {
@@ -448,6 +494,11 @@ export function WorkspacePage({
   );
   const pagedValue = getPaginatedValue(portal, section, data, Boolean(resourceId));
   const pagination = getPagination(pagedValue);
+  const pendingOrderValue = Number(data.pendingOrdersCount ?? 0);
+  const pendingOrderCount =
+    Number.isFinite(pendingOrderValue) && pendingOrderValue > 0
+      ? pendingOrderValue
+      : 0;
 
   if (auth.loading || !auth.user) {
     return <main className="center-page"><p>Vérification de votre compte…</p></main>;
@@ -464,25 +515,41 @@ export function WorkspacePage({
   }
 
   return (
-    <AppShell portal={portal}>
+    <AppShell portal={portal} pendingOrderCount={pendingOrderCount}>
       <header className="page-header">
         <div>
           <p className="eyebrow">{isClientPortal ? "Espace client" : "Espace Opticien Pro"}</p>
           <h1>{title}</h1>
+          {portal === "optician" && todayLabel && (
+            <p className="opt-page-date">{todayLabel}</p>
+          )}
         </div>
         <div className="header-actions">
-          <button className="button secondary" onClick={() => {
-            setPending(true);
-            setError("");
-            setVersion((previous) => previous + 1);
-          }} type="button">
-            Rafraîchir
+          <button
+            aria-label="Actualiser les données"
+            className="opt-icon-button opt-refresh-button"
+            disabled={pending}
+            onClick={() => {
+              setPending(true);
+              setError("");
+              setVersion((previous) => previous + 1);
+            }}
+            title="Actualiser les données"
+            type="button"
+          >
+            <RefreshCw aria-hidden="true" className={pending ? "is-spinning" : ""} size={16} />
+            <span>
+              Dernière mise à jour :{" "}
+              {lastUpdatedAt
+                ? lastUpdatedAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+                : "—"}
+            </span>
           </button>
         </div>
       </header>
       {error && <Notice kind="error">{error}</Notice>}
       {notice && <Notice kind="success">{notice}</Notice>}
-      {pending && <p className="muted" role="status">Chargement des données…</p>}
+      {pending && section !== "dashboard" && <p className="muted" role="status">Chargement des données…</p>}
       {pagination && pagination.totalPages > 1 && (
         <nav className="pagination" aria-label="Pagination">
           <button
@@ -895,16 +962,20 @@ export function WorkspacePage({
         return (
           <OpticianDashboard
             data={data}
+            isLoading={pending}
             range={dashboardRange}
             onRangeChange={(newRange) => {
+              if (newRange === "90d") {
+                const end = new Date();
+                const start = new Date(end);
+                start.setUTCDate(start.getUTCDate() - 89);
+                setDashboardCustomRange({
+                  from: start.toISOString().slice(0, 10),
+                  to: end.toISOString().slice(0, 10),
+                });
+              }
               setDashboardRange(newRange);
               setPending(true);
-            }}
-            customRange={dashboardCustomRange}
-            onCustomRangeChange={setDashboardCustomRange}
-            onApplyCustomRange={() => {
-              setPending(true);
-              setVersion((previous) => previous + 1);
             }}
           />
         );

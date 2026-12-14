@@ -258,7 +258,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
             <span className="text-xs font-semibold uppercase tracking-[0.28em] text-lunetty-gold-strong">
               Espace client
             </span>
-            <h1 className="mt-2 font-serif text-4xl font-medium tracking-tight text-lunetty-ink sm:text-5xl">
+            <h1 className="mt-2 font-sans text-4xl font-medium tracking-tight text-lunetty-ink sm:text-5xl">
               Bonjour, {profile?.prenom ?? user.prenom}
             </h1>
             <p className="mt-2 max-w-xl text-base leading-7 text-lunetty-muted">
@@ -353,7 +353,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
             <div className="mb-6 flex items-start justify-between gap-4">
               <div>
                 <span className="text-xs font-semibold uppercase tracking-[0.2em] text-lunetty-gold-strong">Votre agenda</span>
-                <h2 className={`mt-2 font-serif text-3xl ${title}`}>Mes réservations</h2>
+                <h2 className={`mt-2 font-sans text-3xl ${title}`}>Mes réservations</h2>
                 <p className={`mt-1 text-sm ${muted}`}>Vos rendez-vous et montures gardées en boutique.</p>
               </div>
               <Calendar aria-hidden="true" className="mt-2 hidden h-6 w-6 text-lunetty-gold-strong sm:block" />
@@ -387,7 +387,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
                 <span className="grid h-16 w-16 place-items-center rounded-full bg-lunetty-gold/15 text-lunetty-gold-strong">
                   <Glasses aria-hidden="true" className="h-9 w-9" />
                 </span>
-                <h3 className={`mt-4 font-serif text-2xl ${title}`}>
+                <h3 className={`mt-4 font-sans text-2xl ${title}`}>
                   {activeReservationTab === "upcoming" ? "Votre prochaine découverte commence ici." : "Votre historique est encore vide."}
                 </h3>
                 <p className={`mt-2 max-w-md text-sm leading-6 ${muted}`}>
@@ -485,7 +485,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
                     {profile?.url_image_profil ? (
                       <img src={profile.url_image_profil} alt={`Photo de profil de ${profileName}`} className="h-full w-full object-cover" />
                     ) : (
-                      <span className="font-serif text-2xl text-lunetty-gold-strong">{profileName.trim().charAt(0).toUpperCase() || "?"}</span>
+                      <span className="font-sans text-2xl text-lunetty-gold-strong">{profileName.trim().charAt(0).toUpperCase() || "?"}</span>
                     )}
                   </div>
                   <div className="min-w-0">
@@ -546,7 +546,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
           <div className="flex items-end justify-between gap-4">
             <div>
               <span className="text-xs font-semibold uppercase tracking-[0.2em] text-lunetty-gold-strong">Votre sélection</span>
-              <h2 className={`mt-1 font-serif text-3xl ${title}`}>Mes favoris</h2>
+              <h2 className={`mt-1 font-sans text-3xl ${title}`}>Mes favoris</h2>
               <p className={`mt-1 text-sm ${muted}`}>Vos montures préférées, toujours à portée de main.</p>
             </div>
             <button type="button" onClick={() => onNavigate("favorites")} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-lunetty-gold-strong hover:underline">
@@ -566,7 +566,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
           ) : (
             <div className={`${card} flex flex-col items-center px-6 py-10 text-center`}>
               <span className="grid h-14 w-14 place-items-center rounded-full bg-lunetty-gold/15 text-lunetty-gold-strong"><Heart aria-hidden="true" className="h-7 w-7" /></span>
-              <h3 className={`mt-4 font-serif text-2xl ${title}`}>Une monture vous plaît ? Gardez-la ici.</h3>
+              <h3 className={`mt-4 font-sans text-2xl ${title}`}>Une monture vous plaît ? Gardez-la ici.</h3>
               <p className={`mt-2 text-sm ${muted}`}>Touchez le cœur d’un modèle pour le retrouver dans votre sélection.</p>
               <button type="button" onClick={() => onNavigate("catalog")} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-lunetty-cream">
                 Découvrir la collection <ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -579,7 +579,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
           <div className="mb-5 flex items-end justify-between gap-4">
             <div>
               <span className="text-xs font-semibold uppercase tracking-[0.2em] text-lunetty-gold-strong">Votre historique</span>
-              <h2 className={`mt-1 font-serif text-3xl ${title}`}>Derniers essais 3D</h2>
+              <h2 className={`mt-1 font-sans text-3xl ${title}`}>Derniers essais 3D</h2>
               <p className={`mt-1 text-sm ${muted}`}>Retrouvez vos dernières sessions d’essayage.</p>
             </div>
             <Sparkles aria-hidden="true" className="hidden h-6 w-6 text-lunetty-gold-strong sm:block" />
@@ -680,7 +680,7 @@ function ConfirmationDialog({
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="cancel-title" className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4">
       <div className={`w-full max-w-md rounded-[1.5rem] border border-lunetty-line bg-lunetty-surface p-6 shadow-2xl ${dark ? "dark" : ""}`}>
-        <h2 id="cancel-title" className="font-serif text-2xl font-medium text-lunetty-ink">{title}</h2>
+        <h2 id="cancel-title" className="font-sans text-2xl font-medium text-lunetty-ink">{title}</h2>
         <p className="mt-2 text-sm text-lunetty-muted">{message}</p>
         {error && <p role="alert" className="mt-3 text-sm text-lunetty-danger">{error}</p>}
         <div className="mt-6 flex justify-end gap-2">

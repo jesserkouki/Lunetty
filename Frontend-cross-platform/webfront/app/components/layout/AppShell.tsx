@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState, useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { LogOut } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { ArrowUpRight, Bell, LogOut, Search } from "lucide-react";
 import { useAuth, type Portal } from "../../../contexts/AuthContext";
 import {
   employeeService,
@@ -103,17 +103,23 @@ export function AppShell({
   employeeLinks = [],
   employeeStores = [],
   onEmployeeStoreChange,
+  pendingOrderCount = 0,
 }: {
   portal: Portal;
   children: ReactNode;
   employeeLinks?: { href: string; label: string }[];
   employeeStores?: EmployeeStore[];
   onEmployeeStoreChange?: (storeId: string) => void;
+  pendingOrderCount?: number;
 }) {
   const { user, logout, storeId, setStoreId } = useAuth();
   const pathname = usePathname();
+  const router = useRouter();
   const [chatbotOpen, setChatbotOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState("");
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const globalSearchRef = useRef<HTMLInputElement>(null);
   const isMobile = useSyncExternalStore(
     subscribeToSidebarBreakpoint,
     getSidebarBreakpointSnapshot,
@@ -160,6 +166,37 @@ export function AppShell({
   const activeStore = availableStores.find(
     (membership) => membership.storeId === storeId,
   );
+  const searchItems = opticianNavGroups.flatMap((group) =>
+    group.links.map((link) => ({
+      ...link,
+      target: `/optician/${link.href}`,
+    })),
+  );
+  const searchMatches = searchItems
+    .filter((item) =>
+      item.label.toLocaleLowerCase("fr").includes(globalSearch.trim().toLocaleLowerCase("fr")),
+    )
+    .slice(0, 6);
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setGlobalSearchOpen(true);
+        window.requestAnimationFrame(() => globalSearchRef.current?.focus());
+      }
+      if (event.key === "Escape") setGlobalSearchOpen(false);
+    };
+
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, []);
+
+  const openSearchResult = (target: string) => {
+    router.push(target);
+    setGlobalSearch("");
+    setGlobalSearchOpen(false);
+  };
 
   return (
     <div className={`app-shell opt-shell${portal === "optician" ? " optician-portal" : ""}${isSidebarCollapsed ? " sidebar-collapsed" : " sidebar-expanded"}`}>
@@ -266,7 +303,11 @@ export function AppShell({
                       className={`opt-nav-link ${isActive ? "active" : ""}`}
                       href={target}
                       aria-current={isActive ? "page" : undefined}
-                      aria-label={link.label}
+                      aria-label={
+                        link.href === "orders" && pendingOrderCount > 0
+                          ? `${link.label}, ${pendingOrderCount} commandes à préparer`
+                          : link.label
+                      }
                       title={link.label}
                       onClick={() => {
                         if (isMobile) setSidebarCollapsed(false);
@@ -274,6 +315,14 @@ export function AppShell({
                     >
                       <Icon className="opt-nav-icon" height={18} width={18} />
                       <span className="opt-nav-label">{link.label}</span>
+                      {link.href === "orders" && pendingOrderCount > 0 && (
+                        <span
+                          className="opt-nav-badge"
+                          aria-hidden="true"
+                        >
+                          {pendingOrderCount > 99 ? "99+" : pendingOrderCount}
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -334,42 +383,60 @@ export function AppShell({
 
         {/* Sidebar Footer User & Actions */}
         <div className="sidebar-actions opt-sidebar-footer">
-          <div className="opt-user-profile-card">
-            <div className="opt-user-avatar">{userInitials.toUpperCase() || "ME"}</div>
-            <div className="opt-user-info">
-              <span className="opt-user-name">{user?.prenom} {user?.nom}</span>
-              <span className="opt-user-role">
-                {portal === "optician"
-                  ? "Opticien / Gérant"
-                  : portal === "client"
-                    ? "Client"
-                    : "Employé"}
-              </span>
+          {portal === "optician" && (
+            <div className="opt-footer-controls optician-footer-links">
+              <Link className="button secondary full-width opt-footer-link" href="/">
+                <span>Espace client</span>
+                <ArrowUpRight aria-hidden="true" size={14} />
+              </Link>
             </div>
+          )}
+          <div className="opt-user-profile-card">
+            <div className="opt-user-identity">
+              <div className="opt-user-avatar">{userInitials.toUpperCase() || "ME"}</div>
+              <div className="opt-user-info">
+                <span className="opt-user-name">{user?.prenom} {user?.nom}</span>
+                <span className="opt-user-role">
+                  {portal === "optician"
+                    ? "Opticien / Gérant"
+                    : portal === "client"
+                      ? "Client"
+                      : "Employé"}
+                </span>
+              </div>
+            </div>
+            {portal === "optician" && (
+              <button
+                className="opt-profile-logout"
+                onClick={logout}
+                aria-label="Se déconnecter"
+                title="Se déconnecter"
+                type="button"
+              >
+                <LogOut aria-hidden="true" size={16} />
+              </button>
+            )}
           </div>
 
-          <div className="opt-footer-controls">
-            {portal === "optician" && (
-              <Link className="button secondary full-width opt-footer-link" href="/">
-                Espace client
-              </Link>
-            )}
-            {portal === "client" && (
-              <Link className="button secondary full-width opt-footer-link" href="/">
-                Retour au site
-              </Link>
-            )}
-            <button
-              className="button secondary full-width opt-logout-btn"
-              onClick={logout}
-              aria-label="Déconnexion"
-              title="Déconnexion"
-              type="button"
-            >
-              <LogOut aria-hidden="true" size={16} />
-              <span className="opt-logout-label">Déconnexion</span>
-            </button>
-          </div>
+          {portal !== "optician" && (
+            <div className="opt-footer-controls">
+              {portal === "client" && (
+                <Link className="button secondary full-width opt-footer-link" href="/">
+                  Retour au site
+                </Link>
+              )}
+              <button
+                className="button secondary full-width opt-logout-btn"
+                onClick={logout}
+                aria-label="Déconnexion"
+                title="Déconnexion"
+                type="button"
+              >
+                <LogOut aria-hidden="true" size={16} />
+                <span className="opt-logout-label">Déconnexion</span>
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -379,16 +446,65 @@ export function AppShell({
         {portal === "optician" && (
           <div className="opt-top-bar">
             <div className="opt-top-bar-left">
-              {activeStore ? (
-                <div className="opt-store-badge-chip">
-                  <span className="opt-store-pill-dot" />
-                  <span className="opt-store-pill-name">{activeStore.store.nom}</span>
+              <div className="opt-global-search-wrap">
+                <div className="opt-global-search">
+                  <Search aria-hidden="true" size={17} />
+                  <input
+                    ref={globalSearchRef}
+                    aria-label="Recherche globale"
+                    autoComplete="off"
+                    onChange={(event) => {
+                      setGlobalSearch(event.target.value);
+                      setGlobalSearchOpen(true);
+                    }}
+                    onFocus={() => setGlobalSearchOpen(true)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && searchMatches[0]) {
+                        event.preventDefault();
+                        openSearchResult(searchMatches[0].target);
+                      }
+                    }}
+                    placeholder="Rechercher dans l’espace"
+                    value={globalSearch}
+                  />
+                  <kbd>⌘ / Ctrl K</kbd>
                 </div>
-              ) : (
-                <div className="opt-store-alert-chip">
-                  <span>{storeLoadError || "Aucune boutique associée"}</span>
-                </div>
-              )}
+                {globalSearchOpen && (
+                  <div className="opt-global-search-results" role="group" aria-label="Résultats de recherche">
+                    {searchMatches.length > 0 ? (
+                      searchMatches.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <button
+                            key={item.href}
+                            onClick={() => openSearchResult(item.target)}
+                            type="button"
+                          >
+                            <Icon aria-hidden="true" height={16} width={16} />
+                            {item.label}
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <p role="status">Aucune page ne correspond à cette recherche.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="opt-top-bar-actions">
+              <Link
+                aria-label="Notifications et activité récente"
+                className="opt-icon-button"
+                href="/optician/activity"
+                title="Notifications et activité"
+              >
+                <Bell aria-hidden="true" size={18} />
+              </Link>
+              <Link className="button primary opt-new-order-button" href="/optician/orders">
+                <IconPlus aria-hidden="true" height={17} width={17} />
+                <span>Nouvelle commande</span>
+              </Link>
             </div>
           </div>
         )}
@@ -418,9 +534,9 @@ export function AppShell({
             className="chatbot-trigger opt-chatbot-btn"
             onClick={() => setChatbotOpen((open) => !open)}
             type="button"
-            aria-label={chatbotOpen ? "Fermer l’assistant boutique" : "Ouvrir l’assistant boutique"}
+            aria-label={chatbotOpen ? "Fermer l’assistant" : "Ouvrir l’assistant"}
             aria-expanded={chatbotOpen}
-            title={chatbotOpen ? "Fermer l’assistant" : "Assistant Boutique"}
+            title={chatbotOpen ? "Fermer l’assistant" : "Assistant"}
           >
             {chatbotOpen ? <IconX height={23} width={23} /> : <IconSparkles height={23} width={23} />}
           </button>

@@ -43,7 +43,7 @@ export default function ProductCard({
           <p className="text-xs tracking-[0.16em] uppercase text-muted">
             {category}
           </p>
-          <h3 className="mt-1 font-serif text-3xl font-light">{name}</h3>
+          <h3 className="mt-1 font-sans text-3xl font-light">{name}</h3>
         </div>
         {price && <p className="text-sm text-muted">{price}</p>}
       </div>
