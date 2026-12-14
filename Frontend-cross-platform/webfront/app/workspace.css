@@ -3552,6 +3552,115 @@
   max-width: 720px;
 }
 
+.admin-content-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-report-list {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-report-card {
+  padding: 18px;
+}
+
+.admin-report-heading,
+.admin-report-actions {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-report-heading h3 {
+  margin: 9px 0 4px;
+  font-size: 15px;
+}
+
+.admin-report-heading p,
+.admin-report-body {
+  color: var(--admin-muted);
+  font-size: 11px;
+}
+
+.admin-report-heading p {
+  margin: 0;
+}
+
+.admin-report-target {
+  flex: 0 0 auto;
+  color: var(--admin-muted);
+  font-size: 10px;
+}
+
+.admin-report-body {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 14px 0;
+  border-top: 1px solid #eff0f3;
+  border-bottom: 1px solid #eff0f3;
+}
+
+.admin-report-body > div {
+  display: grid;
+  gap: 4px;
+}
+
+.admin-report-body strong {
+  color: #424957;
+}
+
+.admin-report-body a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  color: #856725;
+  text-decoration: none;
+}
+
+.admin-report-details {
+  margin: 0;
+  color: #535a67;
+  white-space: pre-wrap;
+}
+
+.admin-report-response {
+  display: grid;
+  gap: 6px;
+  color: #424957;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-report-response textarea {
+  min-height: 76px;
+  padding: 9px;
+  border: 1px solid var(--admin-line);
+  border-radius: 8px;
+  color: #424957;
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.admin-report-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.admin-report-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--admin-muted);
+  font-size: 11px;
+}
+
 .admin-button {
   justify-content: center;
   gap: 7px;
@@ -3786,6 +3895,7 @@
   .admin-welcome-icon { width: 42px; height: 42px; }
   .admin-two-column, .admin-plan-grid { grid-template-columns: 1fr; }
   .admin-section-intro { align-items: flex-start; flex-direction: column; }
+  .admin-report-heading { flex-direction: column; }
   .admin-journal-fields { grid-template-columns: 1fr; }
   .admin-audit-row { align-items: flex-start; }
   .admin-audit-row time { display: none; }

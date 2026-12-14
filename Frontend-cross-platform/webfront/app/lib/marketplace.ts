@@ -121,6 +121,7 @@ function mapListing(
   return {
     id,
     productId,
+    reportTarget: "CATALOG",
     slug: id || slug,
     name,
     brand: text(catalogProduct.marque, "Collection partenaire"),
@@ -164,6 +165,7 @@ function mapPublishedStock(stock: JsonRecord, store: OpticianStore): Frame | und
   return {
     id,
     productId: id,
+    reportTarget: "STOCK",
     slug: id,
     name,
     brand,
@@ -226,6 +228,7 @@ function mapStorefrontProduct(
   return {
     id,
     productId: id,
+    reportTarget: "STOREFRONT",
     slug: id,
     name: title,
     brand: "Produit boutique",

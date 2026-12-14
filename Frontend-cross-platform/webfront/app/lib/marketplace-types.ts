@@ -27,6 +27,7 @@ export type Frame = {
   sponsored: boolean;
   rating?: number;
   listingVariantId?: string;
+  reportTarget?: "CATALOG" | "STOCK" | "STOREFRONT";
   storefrontProduct?: boolean;
   condition?: string;
   originalPrice?: number;

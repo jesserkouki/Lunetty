@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ForbiddenException,
-  InternalServerErrorException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -65,6 +64,7 @@ export class StorefrontProductsService {
   async listPublic(storeId: string, pagination: PaginationDto) {
     const where: Prisma.ProduitVitrineWhereInput = {
       magasin_id: storeId,
+      supprime_le: null,
       magasin: {
         is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
       },
@@ -236,7 +236,7 @@ export class StorefrontProductsService {
       'shop.manage_products',
     );
     const existing = await this.prisma.produitVitrine.findFirst({
-      where: { id: productId, magasin_id: storeId },
+      where: { id: productId, magasin_id: storeId, supprime_le: null },
       select: productSelect,
     });
     if (!existing) throw new NotFoundException('Produit de la boutique introuvable.');
@@ -329,16 +329,16 @@ export class StorefrontProductsService {
       'shop.manage_products',
     );
     const product = await this.prisma.produitVitrine.findFirst({
-      where: { id: productId, magasin_id: storeId },
-      select: {
-        ...productSelect,
-        medias: { select: { storage_key: true } },
-      },
+      where: { id: productId, magasin_id: storeId, supprime_le: null },
+      select: productSelect,
     });
     if (!product) throw new NotFoundException('Produit de la boutique introuvable.');
 
     await this.prisma.$transaction(async (transaction) => {
-      await transaction.produitVitrine.delete({ where: { id: productId } });
+      await transaction.produitVitrine.update({
+        where: { id: productId },
+        data: { supprime_le: new Date() },
+      });
       await this.audit.record(transaction, {
         storeId,
         actorId: userId,
@@ -353,17 +353,6 @@ export class StorefrontProductsService {
         },
       });
     });
-
-    const cleanup = await Promise.allSettled(
-      product.medias.map((media) =>
-        rm(this.resolveStoragePath(media.storage_key), { force: true }),
-      ),
-    );
-    if (cleanup.some((result) => result.status === 'rejected')) {
-      throw new InternalServerErrorException(
-        'Le produit a été supprimé, mais certains fichiers associés n’ont pas pu être supprimés.',
-      );
-    }
     return { success: true };
   }
 
@@ -375,6 +364,7 @@ export class StorefrontProductsService {
         produit: {
           is: {
             magasin_id: storeId,
+            supprime_le: null,
             magasin: {
               is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
             },

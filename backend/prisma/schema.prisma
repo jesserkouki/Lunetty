@@ -92,6 +92,33 @@ enum StatutProduit {
   @@map("ProductStatus")
 }
 
+enum TypeSignalementProduit {
+  INAPPROPRIATE_CONTENT
+  INCORRECT_INFORMATION
+  COUNTERFEIT
+  SPAM
+  OTHER
+
+  @@map("ProductReportType")
+}
+
+enum CibleSignalementProduit {
+  CATALOG
+  STOCK
+  STOREFRONT
+
+  @@map("ProductReportTarget")
+}
+
+enum StatutSignalementProduit {
+  PENDING
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+
+  @@map("ProductReportStatus")
+}
+
 enum PublicCible {
   FEMME  @map("WOMEN")
   HOMME  @map("MEN")
@@ -376,6 +403,8 @@ model Utilisateur {
   commandes                       Commande[]
   rendez_vous                     RendezVous[]
   avis_produits                   AvisProduit[]
+  signalements_produits           SignalementProduit[]
+  signalements_moderes            SignalementProduit[]       @relation("ModerateurSignalementProduit")
   avis_magasins                   AvisMagasin[]
   produits_favoris                ProduitFavori[]
   stocks_favoris                  StockFavori[]
@@ -568,24 +597,25 @@ model TypeEmplacementMagasin {
 }
 
 model Produit {
-  id           String            @id @default(uuid()) @db.Uuid
-  nom          String            @db.VarChar(200)
-  slug         String            @unique @map("identifiant_url") @db.VarChar(220)
-  description  String?           @db.Text
-  marque       String?           @map("brand") @db.VarChar(120)
-  fabricant    String?           @map("manufacturer") @db.VarChar(120)
+  id           String               @id @default(uuid()) @db.Uuid
+  nom          String               @db.VarChar(200)
+  slug         String               @unique @map("identifiant_url") @db.VarChar(220)
+  description  String?              @db.Text
+  marque       String?              @map("brand") @db.VarChar(120)
+  fabricant    String?              @map("manufacturer") @db.VarChar(120)
   type         TypeProduit
-  statut       StatutProduit     @default(BROUILLON) @map("status")
-  public_cible PublicCible       @default(MIXTE) @map("audience")
-  categorie    String?           @map("category") @db.VarChar(100)
-  etiquettes   String[]          @default([]) @map("tags")
-  attributs    Json?             @map("attributes")
-  cree_le      DateTime          @default(now()) @db.Timestamptz(6)
-  modifie_le   DateTime          @updatedAt @db.Timestamptz(6)
+  statut       StatutProduit        @default(BROUILLON) @map("status")
+  public_cible PublicCible          @default(MIXTE) @map("audience")
+  categorie    String?              @map("category") @db.VarChar(100)
+  etiquettes   String[]             @default([]) @map("tags")
+  attributs    Json?                @map("attributes")
+  cree_le      DateTime             @default(now()) @db.Timestamptz(6)
+  modifie_le   DateTime             @updatedAt @db.Timestamptz(6)
   supprime_le  DateTime?
   variantes    VarianteProduit[]
   annonces     AnnonceMagasin[]
   avis         AvisProduit[]
+  signalements SignalementProduit[]
   favoris      ProduitFavori[]
 
   @@index([type, statut])
@@ -735,6 +765,7 @@ model Stock {
   location                  EmplacementMagasin       @relation(fields: [emplacement_id], references: [id], onDelete: Restrict)
   mouvements                MouvementStock[]
   favoris                   StockFavori[]
+  signalements              SignalementProduit[]
 
   @@unique([storeListingVariantId, emplacement_id])
   @@index([emplacement_id, type_article])
@@ -759,9 +790,11 @@ model ProduitVitrine {
   publie_le    DateTime              @default(now()) @db.Timestamptz(6)
   cree_le      DateTime              @default(now()) @db.Timestamptz(6)
   modifie_le   DateTime              @updatedAt @db.Timestamptz(6)
+  supprime_le  DateTime?             @db.Timestamptz(6)
   magasin      Magasin               @relation(fields: [magasin_id], references: [id], onDelete: Cascade)
   cree_par     Utilisateur           @relation("CreateurProduitVitrine", fields: [cree_par_id], references: [id], onDelete: Restrict)
   medias       ProduitVitrineMedia[]
+  signalements SignalementProduit[]
 
   @@index([magasin_id, publie_le])
   @@map("produits_vitrine")
@@ -1039,6 +1072,35 @@ model AvisProduit {
 
   @@index([produit_id, statut, cree_le])
   @@map("avis_produits")
+}
+
+model SignalementProduit {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  cible              CibleSignalementProduit
+  produit_id         String?                 @db.Uuid
+  stock_id           String?                 @db.Uuid
+  produit_vitrine_id String?                 @db.Uuid
+  utilisateur_id     String                  @db.Uuid
+  type               TypeSignalementProduit
+  details            String?                 @db.VarChar(1000)
+  statut             StatutSignalementProduit @default(PENDING)
+  resolution_note    String?                 @db.VarChar(1000)
+  reponse_publique   String?                 @db.VarChar(1000)
+  modere_par_id      String?                 @db.Uuid
+  modere_le          DateTime?               @db.Timestamptz(6)
+  cree_le            DateTime                @default(now()) @db.Timestamptz(6)
+  produit            Produit?                @relation(fields: [produit_id], references: [id], onDelete: Restrict)
+  stock              Stock?                  @relation(fields: [stock_id], references: [id], onDelete: Restrict)
+  produit_vitrine    ProduitVitrine?         @relation(fields: [produit_vitrine_id], references: [id], onDelete: Restrict)
+  utilisateur        Utilisateur             @relation(fields: [utilisateur_id], references: [id], onDelete: Restrict)
+  modere_par         Utilisateur?            @relation("ModerateurSignalementProduit", fields: [modere_par_id], references: [id], onDelete: SetNull)
+
+  @@index([statut, cree_le])
+  @@index([stock_id, cree_le])
+  @@index([produit_vitrine_id, cree_le])
+  @@index([produit_id, cree_le])
+  @@index([utilisateur_id, cree_le])
+  @@map("signalements_produits")
 }
 
 model AvisMagasin {

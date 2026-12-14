@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Heart, LogOut, Search, Settings, ShieldCheck, Store, UserRound } from "lucide-react";
+import { Flag, Heart, LogOut, Plus, Search, Settings, ShieldCheck, ShoppingBag, Store, UserRound } from "lucide-react";
 import AuthModal from "../Auth/AuthModal";
 import Logo from "../ui/Logo";
 import { useAuth as useAppAuth } from "@/lib/auth-context";
@@ -14,6 +14,7 @@ import type { AccountType, AuthUser } from "@/lib/auth";
 import { getStoreHref } from "@/app/lib/marketplace";
 import { employeeService } from "@/services/employee.service";
 import { useReducedMotion } from "@/lib/motion/useReducedMotion";
+import { useCart } from "@/contexts/CartContext";
 
 const LINKS = [
   { href: "/", label: "Accueil" },
@@ -50,6 +51,7 @@ export default function Header() {
   const pathname = usePathname();
   const { user, status, signIn } = useAppAuth();
   const { logout, storeId } = usePortalAuth();
+  const { itemCount } = useCart();
   const [hidden, setHidden] = useState(false);
   const [open, setOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -178,8 +180,9 @@ export default function Header() {
     setUserMenuOpen(false);
   };
 
-  const accountMenuItems =
-    user?.role === "ADMIN" || user?.role === "SUPER_ADMIN"
+  const accountMenuItems = [
+    { href: "/mes-signalements", label: "Mes signalements", Icon: Flag },
+    ...(user?.role === "ADMIN" || user?.role === "SUPER_ADMIN"
       ? [{ href: "/admin", label: "Administration", Icon: ShieldCheck }]
       : user?.accountType === "OPTICIAN"
         ? [
@@ -189,7 +192,8 @@ export default function Header() {
         : [
             { href: "/client/favorites", label: "Mes favoris", Icon: Heart },
             { href: "/account/settings", label: "Profil et paramètres", Icon: Settings },
-          ];
+          ]),
+  ];
   const currentStorefrontLookup =
     storefrontLookup !== null &&
     storefrontLookup.userId === userId &&
@@ -256,17 +260,30 @@ export default function Header() {
           <div className="py-1">
             {user.accountType === "OPTICIAN" && (
               storefrontHref ? (
-                <Link
-                  href={storefrontHref}
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    setOpen(false);
-                  }}
-                  className="flex min-h-11 items-center gap-3 px-3 text-sm transition-colors hover:bg-[#f7f3eb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  <Store aria-hidden="true" className="h-4 w-4 text-[#8b6a36]" />
-                  Ma boutique
-                </Link>
+                <>
+                  <Link
+                    href={storefrontHref}
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      setOpen(false);
+                    }}
+                    className="flex min-h-11 items-center gap-3 px-3 text-sm transition-colors hover:bg-[#f7f3eb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                  >
+                    <Store aria-hidden="true" className="h-4 w-4 text-[#8b6a36]" />
+                    Ma boutique
+                  </Link>
+                  <Link
+                    href={`${storefrontHref}/ajouter-produit`}
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      setOpen(false);
+                    }}
+                    className="flex min-h-11 items-center gap-3 px-3 text-sm transition-colors hover:bg-[#f7f3eb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                  >
+                    <Plus aria-hidden="true" className="h-4 w-4 text-[#8b6a36]" />
+                    Ajouter un produit
+                  </Link>
+                </>
               ) : currentStorefrontLookup?.error ? (
                 <div className="px-3 py-2 text-sm" role="alert">
                   <p>{currentStorefrontLookup.error}</p>
@@ -371,6 +388,26 @@ export default function Header() {
     </div>
   );
 
+  const renderCartLink = (mobile = false) => (
+    <Link
+      href="/panier"
+      aria-label={`Panier : ${itemCount} produit${itemCount === 1 ? "" : "s"}`}
+      title="Mon panier"
+      onClick={() => setOpen(false)}
+      className={`relative inline-flex items-center gap-3 text-foreground transition-opacity hover:opacity-65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+        mobile ? "min-h-11" : "h-10 w-10 justify-center"
+      }`}
+    >
+      <span className="relative inline-flex">
+        <ShoppingBag aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
+        <span className="absolute -right-2 -top-2 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#8b6a36] px-1 text-[10px] font-bold leading-none text-white">
+          {itemCount}
+        </span>
+      </span>
+      {mobile && <span className="text-sm font-semibold">Mon panier ({itemCount})</span>}
+    </Link>
+  );
+
   if (pathname.startsWith("/optician") || pathname.startsWith("/employee")) {
     return null;
   }
@@ -427,6 +464,7 @@ export default function Header() {
                   <Icon aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
                 </Link>
               ))}
+              {renderCartLink()}
             </nav>
             <div>{renderAccountActions("desktop")}</div>
           </div>
@@ -508,6 +546,7 @@ export default function Header() {
                     {label}
                   </Link>
                 ))}
+                {renderCartLink(true)}
               </nav>
               {renderAccountActions("mobile")}
             </div>

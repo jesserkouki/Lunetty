@@ -9,6 +9,7 @@ import {
   Building2,
   ClipboardList,
   Eye,
+  Flag,
   Glasses,
   LayoutDashboard,
   LoaderCircle,
@@ -36,18 +37,22 @@ import {
   type AdminOrder,
   type AdminPlan,
   type AdminPlatformControls,
+  type AdminProductReport,
+  type AdminProductReportStatus,
   type AdminStore,
   type AdminUser,
 } from "@/services/admin.service";
 import { ApiError } from "@/services/api";
 import LogoWordmark from "../ui/LogoWordmark";
 import { AdminSharedCatalogue } from "./AdminSharedCatalogue";
+import { AdminProductReports } from "./AdminProductReports";
 
 export type AdminSection =
   | "overview"
   | "shops"
   | "people"
   | "orders"
+  | "reports"
   | "activity"
   | "usage"
   | "plans"
@@ -92,6 +97,7 @@ const navigation: Array<{
   { id: "shops", label: "Boutiques", icon: Store },
   { id: "people", label: "Personnes", icon: Users },
   { id: "orders", label: "Commandes", icon: ClipboardList },
+  { id: "reports", label: "Signalements", icon: Flag },
   { id: "activity", label: "Journal d’audit", icon: Activity },
   { id: "usage", label: "Clics et IA", icon: BarChart3 },
   { id: "plans", label: "Abonnements", icon: ShieldCheck },
@@ -168,6 +174,7 @@ export function AdminWorkspace({
   const [stores, setStores] = useState<AdminStore[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [productReports, setProductReports] = useState<AdminProductReport[]>([]);
   const [clicks, setClicks] = useState<AdminClickSummary[]>([]);
   const [usage, setUsage] = useState<AdminAiUsage | null>(null);
   const [plans, setPlans] = useState<AdminPlan[]>([]);
@@ -181,6 +188,9 @@ export function AdminWorkspace({
   const [entityFilter, setEntityFilter] = useState("");
   const [storeFilter, setStoreFilter] = useState("");
   const [userFilter, setUserFilter] = useState("");
+  const [reportStatusFilter, setReportStatusFilter] = useState<AdminProductReportStatus | "">("");
+  const [reportPageNumber, setReportPageNumber] = useState(1);
+  const [reportTotalPages, setReportTotalPages] = useState(1);
   const [loading, setLoading] = useState(initialSection !== "sharedCatalogue");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -192,7 +202,7 @@ export function AdminWorkspace({
 
   const fetchData = useCallback(async () => {
     const [
-      metrics, storePage, userPage, orderPage, clickPage, ai, planRows,
+      metrics, storePage, userPage, orderPage, reportPage, clickPage, ai, planRows,
       auditPage, advertisements, campaigns, controls,
     ] =
       await Promise.all([
@@ -200,6 +210,7 @@ export function AdminWorkspace({
         adminService.stores(search),
         adminService.users(search, userKind || undefined),
         adminService.orders(search),
+        adminService.productReports(reportStatusFilter || undefined, reportPageNumber),
         adminService.clicks(search),
         adminService.aiUsage(),
         adminService.plans(),
@@ -217,6 +228,8 @@ export function AdminWorkspace({
       stores: storePage.data,
       users: userPage.data,
       orders: orderPage.data,
+      productReports: reportPage.data,
+      reportTotalPages: reportPage.meta.totalPages,
       clicks: clickPage.data,
       ai,
       plans: planRows,
@@ -225,7 +238,7 @@ export function AdminWorkspace({
       campaigns,
       controls,
     };
-  }, [entityFilter, search, storeFilter, userFilter, userKind]);
+  }, [entityFilter, reportPageNumber, reportStatusFilter, search, storeFilter, userFilter, userKind]);
 
   const navigateTo = (nextSection: AdminSection) => {
     setSection(nextSection);
@@ -241,6 +254,8 @@ export function AdminWorkspace({
     setStores(data.stores);
     setUsers(data.users);
     setOrders(data.orders);
+    setProductReports(data.productReports);
+    setReportTotalPages(data.reportTotalPages);
     setClicks(data.clicks);
     setUsage(data.ai);
     setPlans(data.plans);
@@ -622,6 +637,62 @@ export function AdminWorkspace({
           />
         )}
         {activeSection === "orders" && <OrdersSection orders={orders} />}
+        {activeSection === "reports" && (
+          <AdminProductReports
+            reports={productReports}
+            status={reportStatusFilter}
+            page={reportPageNumber}
+            totalPages={reportTotalPages}
+            saving={saving}
+            onStatusChange={(nextStatus) => {
+              setReportStatusFilter(nextStatus);
+              setReportPageNumber(1);
+            }}
+            onPageChange={setReportPageNumber}
+            onUpdateStatus={(reportId, nextStatus, response) =>
+              void runAction(
+                (reason) =>
+                  adminService.updateProductReportStatus(
+                    reportId,
+                    nextStatus,
+                    reason,
+                    response,
+                  ),
+                "Statut du signalement mis à jour.",
+              )
+            }
+            onSaveResponse={(reportId, response) =>
+              void runAction(
+                (reason) =>
+                  adminService.updateProductReportResponse(
+                    reportId,
+                    response,
+                    reason,
+                  ),
+                "Réponse publique enregistrée.",
+              )
+            }
+            onRemoveProduct={(reportId, response) =>
+              void runAction(
+                (reason) =>
+                  adminService.removeReportedProduct(reportId, reason, response),
+                "Produit retiré et signalement résolu.",
+              )
+            }
+            onChangeUserStatus={(reportId, nextStatus, response) =>
+              void runAction(
+                (reason) =>
+                  adminService.updateReportedUserStatus(
+                    reportId,
+                    nextStatus,
+                    reason,
+                    response,
+                  ),
+                "Mesure appliquée au compte et signalement résolu.",
+              )
+            }
+          />
+        )}
         {activeSection === "activity" && (
           <ActivitySection
             audit={audit}

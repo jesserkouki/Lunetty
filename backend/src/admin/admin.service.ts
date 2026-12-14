@@ -9,10 +9,13 @@ import {
   Prisma,
   RolePlateforme,
   RoleMembre,
+  CibleSignalementProduit,
   StatutAnnonce,
   StatutAdhesion,
   StatutAvis,
   StatutMagasin,
+  StatutProduit,
+  StatutSignalementProduit,
   StatutUtilisateur,
 } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -29,6 +32,88 @@ import {
   CampaignDto,
   PlatformControlsDto,
 } from './dto/admin-actions.dto';
+import {
+  AdminProductReportsQueryDto,
+  UpdateProductReportResponseDto,
+  UpdateProductReportStatusDto,
+} from './dto/admin-product-reports.dto';
+
+const productReportAdminSelect = {
+  id: true,
+  cible: true,
+  produit_id: true,
+  stock_id: true,
+  produit_vitrine_id: true,
+  type: true,
+  details: true,
+  statut: true,
+  resolution_note: true,
+  reponse_publique: true,
+  cree_le: true,
+  modere_le: true,
+  utilisateur: {
+    select: { id: true, prenom: true, nom: true, email: true },
+  },
+  modere_par: {
+    select: { id: true, prenom: true, nom: true, email: true },
+  },
+  produit: {
+    select: { id: true, nom: true, statut: true },
+  },
+  stock: {
+    select: {
+      id: true,
+      marque_reference: true,
+      est_publie: true,
+      location: {
+        select: {
+          magasin: {
+            select: {
+              id: true,
+              nom: true,
+              adhesions: {
+                where: {
+                  role: RoleMembre.PROPRIETAIRE,
+                  statut: StatutAdhesion.ACTIVE,
+                },
+                take: 1,
+                select: {
+                  utilisateur: {
+                    select: {
+                      id: true,
+                      prenom: true,
+                      nom: true,
+                      email: true,
+                      statut: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  produit_vitrine: {
+    select: {
+      id: true,
+      titre: true,
+      categorie: true,
+      supprime_le: true,
+      magasin: { select: { id: true, nom: true } },
+      cree_par: {
+        select: {
+          id: true,
+          prenom: true,
+          nom: true,
+          email: true,
+          statut: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.SignalementProduitSelect;
 
 @Injectable()
 export class AdminService {
@@ -1104,6 +1189,347 @@ export class AdminService {
         after: { status: updated.statut },
       });
       return updated;
+    });
+  }
+
+  async productReports(query: AdminProductReportsQueryDto) {
+    const where: Prisma.SignalementProduitWhereInput = query.statut
+      ? { statut: query.statut }
+      : {};
+    const [reports, total] = await this.prisma.$transaction([
+      this.prisma.signalementProduit.findMany({
+        where,
+        select: productReportAdminSelect,
+        orderBy: { cree_le: 'desc' },
+        skip: query.skip,
+        take: query.limit,
+      }),
+      this.prisma.signalementProduit.count({ where }),
+    ]);
+
+    return {
+      data: reports.map((report) => {
+        const storeOwner =
+          report.stock?.location.magasin.adhesions[0]?.utilisateur ?? null;
+        const target =
+          report.cible === CibleSignalementProduit.CATALOG
+            ? {
+                id: report.produit?.id ?? report.produit_id,
+                title: report.produit?.nom ?? 'Produit catalogue',
+                storeName: null,
+                isRemoved: report.produit?.statut === StatutProduit.ARCHIVE,
+              }
+            : report.cible === CibleSignalementProduit.STOCK
+              ? {
+                  id: report.stock?.id ?? report.stock_id,
+                  title: report.stock?.marque_reference ?? 'Produit en stock',
+                  storeName: report.stock?.location.magasin.nom ?? null,
+                  isRemoved: report.stock?.est_publie === false,
+                }
+              : {
+                  id: report.produit_vitrine?.id ?? report.produit_vitrine_id,
+                  title: report.produit_vitrine?.titre ?? 'Produit de boutique',
+                  storeName: report.produit_vitrine?.magasin.nom ?? null,
+                  isRemoved: report.produit_vitrine?.supprime_le !== null,
+                };
+        const reportedUser =
+          report.cible === CibleSignalementProduit.STOCK
+            ? storeOwner
+            : report.cible === CibleSignalementProduit.STOREFRONT
+              ? report.produit_vitrine?.cree_par ?? null
+              : null;
+
+        return {
+          id: report.id,
+          targetKind: report.cible,
+          type: report.type,
+          details: report.details,
+          status: report.statut,
+          createdAt: report.cree_le,
+          resolutionNote: report.resolution_note,
+          publicResponse: report.reponse_publique,
+          moderatedAt: report.modere_le,
+          moderator: report.modere_par,
+          reporter: report.utilisateur,
+          reportedUser,
+          target,
+        };
+      }),
+      meta: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
+  }
+
+  async updateProductReportStatus(
+    actorId: string,
+    reportId: string,
+    input: UpdateProductReportStatusDto,
+  ) {
+    const reason = requiredAdminReason(input.reason);
+    return this.prisma.$transaction(async (tx) => {
+      const report = await tx.signalementProduit.findUnique({
+        where: { id: reportId },
+        select: { id: true, statut: true },
+      });
+      if (!report) throw new NotFoundException('Signalement introuvable.');
+
+      const updated = await tx.signalementProduit.update({
+        where: { id: reportId },
+        data: {
+          statut: input.status,
+          resolution_note: reason,
+          ...(input.response !== undefined
+            ? { reponse_publique: input.response.trim() || null }
+            : {}),
+          modere_par_id: actorId,
+          modere_le: new Date(),
+        },
+      });
+      await this.audit.record(tx, {
+        actorId,
+        action: 'product_report.status_changed',
+        entityType: 'product_report',
+        entityId: reportId,
+        description: 'Statut du signalement produit modifié',
+        reason,
+        before: { status: report.statut },
+        after: { status: updated.statut },
+      });
+      return updated;
+    });
+  }
+
+  async updateProductReportResponse(
+    actorId: string,
+    reportId: string,
+    input: UpdateProductReportResponseDto,
+  ) {
+    const reason = requiredAdminReason(input.reason);
+    const response = input.response.trim();
+    if (!response) {
+      throw new BadRequestException('La réponse publique ne peut pas être vide.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const report = await tx.signalementProduit.findUnique({
+        where: { id: reportId },
+        select: { id: true, reponse_publique: true },
+      });
+      if (!report) throw new NotFoundException('Signalement introuvable.');
+
+      const updated = await tx.signalementProduit.update({
+        where: { id: reportId },
+        data: {
+          reponse_publique: response,
+          modere_par_id: actorId,
+          modere_le: new Date(),
+        },
+      });
+      await this.audit.record(tx, {
+        actorId,
+        action: 'product_report.response_updated',
+        entityType: 'product_report',
+        entityId: reportId,
+        description: 'Réponse publique du signalement mise à jour',
+        reason,
+        before: { response: report.reponse_publique },
+        after: { response: updated.reponse_publique },
+      });
+      return updated;
+    });
+  }
+
+  async removeReportedProduct(
+    actorId: string,
+    reportId: string,
+    reasonInput: string,
+    responseInput?: string,
+  ) {
+    const reason = requiredAdminReason(reasonInput);
+    let catalogProductId: string | null = null;
+    const result = await this.prisma.$transaction(async (tx) => {
+      const report = await tx.signalementProduit.findUnique({
+        where: { id: reportId },
+        select: {
+          id: true,
+          cible: true,
+          produit_id: true,
+          stock_id: true,
+          produit_vitrine_id: true,
+        },
+      });
+      if (!report) throw new NotFoundException('Signalement introuvable.');
+
+      const now = new Date();
+      let targetId: string;
+      if (
+        report.cible === CibleSignalementProduit.CATALOG &&
+        report.produit_id
+      ) {
+        targetId = report.produit_id;
+        catalogProductId = targetId;
+        const updated = await tx.produit.updateMany({
+          where: { id: targetId },
+          data: { statut: StatutProduit.ARCHIVE, supprime_le: now },
+        });
+        if (updated.count === 0) {
+          throw new NotFoundException('Produit signalé introuvable.');
+        }
+      } else if (
+        report.cible === CibleSignalementProduit.STOCK &&
+        report.stock_id
+      ) {
+        targetId = report.stock_id;
+        const updated = await tx.stock.updateMany({
+          where: { id: targetId },
+          data: { est_publie: false },
+        });
+        if (updated.count === 0) {
+          throw new NotFoundException('Produit signalé introuvable.');
+        }
+      } else if (
+        report.cible === CibleSignalementProduit.STOREFRONT &&
+        report.produit_vitrine_id
+      ) {
+        targetId = report.produit_vitrine_id;
+        const updated = await tx.produitVitrine.updateMany({
+          where: { id: targetId },
+          data: { supprime_le: now },
+        });
+        if (updated.count === 0) {
+          throw new NotFoundException('Produit signalé introuvable.');
+        }
+      } else {
+        throw new BadRequestException('La cible du signalement est invalide.');
+      }
+
+      const updatedReport = await tx.signalementProduit.update({
+        where: { id: reportId },
+        data: {
+          statut: StatutSignalementProduit.RESOLVED,
+          resolution_note: reason,
+          ...(responseInput !== undefined
+            ? { reponse_publique: responseInput.trim() || null }
+            : {}),
+          modere_par_id: actorId,
+          modere_le: now,
+        },
+      });
+      await this.audit.record(tx, {
+        actorId,
+        action: 'product_report.product_removed',
+        entityType: 'product_report',
+        entityId: reportId,
+        description: 'Produit signalé retiré des annonces publiques',
+        reason,
+        after: { targetKind: report.cible, targetId },
+      });
+      return updatedReport;
+    });
+    if (catalogProductId) {
+      await this.productsCache?.invalidateProduct(catalogProductId);
+    }
+    return result;
+  }
+
+  async updateReportedUserStatus(
+    actorId: string,
+    reportId: string,
+    status: StatutUtilisateur,
+    reasonInput: string,
+    responseInput?: string,
+  ) {
+    const reason = requiredAdminReason(reasonInput);
+    return this.prisma.$transaction(async (tx) => {
+      const report = await tx.signalementProduit.findUnique({
+        where: { id: reportId },
+        select: productReportAdminSelect,
+      });
+      if (!report) throw new NotFoundException('Signalement introuvable.');
+
+      const targetUserId =
+        report.cible === CibleSignalementProduit.STOCK
+          ? report.stock?.location.magasin.adhesions[0]?.utilisateur.id
+          : report.cible === CibleSignalementProduit.STOREFRONT
+            ? report.produit_vitrine?.cree_par.id
+            : null;
+      if (!targetUserId) {
+        throw new BadRequestException(
+          'Aucun compte responsable n’est associé à ce produit.',
+        );
+      }
+
+      const user = await tx.utilisateur.findFirst({
+        where: { id: targetUserId, supprime_le: null },
+        select: { id: true, statut: true, role: true },
+      });
+      if (!user) throw new NotFoundException('Utilisateur responsable introuvable.');
+      if (actorId === user.id && status !== StatutUtilisateur.ACTIVE) {
+        throw new ForbiddenException(
+          'Vous ne pouvez pas désactiver votre propre compte administrateur.',
+        );
+      }
+      if (
+        user.statut === StatutUtilisateur.ACTIVE &&
+        status !== StatutUtilisateur.ACTIVE &&
+        (user.role === RolePlateforme.ADMIN ||
+          user.role === RolePlateforme.SUPER_ADMIN)
+      ) {
+        const activeAdministrators = await tx.utilisateur.count({
+          where: {
+            id: { not: user.id },
+            role: { in: [RolePlateforme.ADMIN, RolePlateforme.SUPER_ADMIN] },
+            statut: StatutUtilisateur.ACTIVE,
+            supprime_le: null,
+          },
+        });
+        if (activeAdministrators === 0) {
+          throw new ForbiddenException(
+            'Le dernier administrateur actif de la plateforme ne peut pas être désactivé.',
+          );
+        }
+      }
+
+      const updatedUser = await tx.utilisateur.update({
+        where: { id: user.id },
+        data: { statut: status },
+        select: { id: true, statut: true },
+      });
+      const updatedReport = await tx.signalementProduit.update({
+        where: { id: reportId },
+        data: {
+          statut: StatutSignalementProduit.RESOLVED,
+          resolution_note: reason,
+          ...(responseInput !== undefined
+            ? { reponse_publique: responseInput.trim() || null }
+            : {}),
+          modere_par_id: actorId,
+          modere_le: new Date(),
+        },
+      });
+      await this.audit.record(tx, {
+        actorId,
+        action: 'user.status_changed',
+        entityType: 'user',
+        entityId: user.id,
+        description: 'Statut de l’utilisateur signalé modifié',
+        reason,
+        before: { status: user.statut },
+        after: { status: updatedUser.statut, reportId },
+      });
+      await this.audit.record(tx, {
+        actorId,
+        action: 'product_report.reported_user_action',
+        entityType: 'product_report',
+        entityId: reportId,
+        description: 'Mesure administrative prise sur le compte signalé',
+        reason,
+        after: { userId: user.id, status: updatedUser.statut },
+      });
+      return { user: updatedUser, report: updatedReport };
     });
   }
 

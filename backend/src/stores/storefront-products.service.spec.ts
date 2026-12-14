@@ -18,7 +18,6 @@ describe('StorefrontProductsService', () => {
     produitVitrine: {
       create: jest.fn(),
       update: jest.fn(),
-      delete: jest.fn(),
     },
   };
   const prisma = {
@@ -75,7 +74,6 @@ describe('StorefrontProductsService', () => {
       publie_le: new Date('2026-11-28T12:00:00.000Z'),
       medias: [{ id: 'media-id', mime_type: 'image/webp', ordre: 0 }],
     });
-    transaction.produitVitrine.delete.mockResolvedValue({});
     prisma.$transaction.mockImplementation(
       (callback: (tx: typeof transaction) => Promise<unknown>) =>
         callback(transaction),
@@ -206,7 +204,7 @@ describe('StorefrontProductsService', () => {
     );
   });
 
-  it('deletes a product and its stored media after permission is checked', async () => {
+  it('soft-deletes a product after permission is checked to preserve report history', async () => {
     prisma.produitVitrine.findFirst.mockResolvedValue({
       id: 'product-id',
       magasin_id: 'store-id',
@@ -219,7 +217,7 @@ describe('StorefrontProductsService', () => {
       prix_initial: new Prisma.Decimal('150.000'),
       devise: 'TND',
       publie_le: new Date('2026-11-28T12:00:00.000Z'),
-      medias: [{ storage_key: 'products/store-id/product-id/image.webp' }],
+      medias: [{ id: 'media-id', mime_type: 'image/webp', ordre: 0 }],
     });
 
     await expect(
@@ -231,8 +229,9 @@ describe('StorefrontProductsService', () => {
       'store-id',
       'shop.manage_products',
     );
-    expect(transaction.produitVitrine.delete).toHaveBeenCalledWith({
+    expect(transaction.produitVitrine.update).toHaveBeenCalledWith({
       where: { id: 'product-id' },
+      data: { supprime_le: expect.any(Date) },
     });
     expect(audit.record).toHaveBeenCalledWith(
       expect.anything(),

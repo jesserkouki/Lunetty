@@ -125,6 +125,30 @@ transfer is not implemented.
   `type` filters.
 - `GET /api/v1/products/:productId` — active product, active variants and
   optical specifications.
+- `POST /api/v1/products/:productId/reports` — authenticated users may report
+  an active catalogue product, published stock item, or published storefront
+  product. Supply `target` (`CATALOG`, `STOCK`, or `STOREFRONT`) and `type`
+  (`INAPPROPRIATE_CONTENT`, `INCORRECT_INFORMATION`, `COUNTERFEIT`, `SPAM`, or
+  `OTHER`). `details` is required for `OTHER` (3–1000 characters). Limited to
+  5 submissions per minute per client; reports are stored for moderation.
+- `GET /api/v1/products/reports/me` — list the authenticated user’s own
+  paginated reports, including status and any public response from moderation.
+- `GET /api/v1/admin/product-reports` — SUPER_ADMIN paginated moderation queue;
+  optionally filter by `statut` (`PENDING`, `IN_REVIEW`, `RESOLVED`, `DISMISSED`).
+- `PATCH /api/v1/admin/product-reports/:reportId/status` — set the report status
+  to `IN_REVIEW`, `RESOLVED`, or `DISMISSED`; include a 3–1000 character
+  `reason` and optionally a public `response` (up to 1000 characters).
+- `PATCH /api/v1/admin/product-reports/:reportId/response` — save or update the
+  public response shown to the report author; include a 3–1000 character
+  `reason` and a 1–1000 character `response`.
+- `POST /api/v1/admin/product-reports/:reportId/remove-product` — unpublish or
+  archive the reported item and resolve its report; include a moderation
+  `reason`. Storefront products are soft-deleted to preserve evidence/history.
+- `POST /api/v1/admin/product-reports/:reportId/user-status` — suspend
+  (`SUSPENDU`) or deactivate (`DESACTIVE`) the responsible account and resolve
+  its report; include a moderation `reason` and optionally a public `response`.
+  Existing last-admin safeguards apply. The admin interface provides `mailto:`
+  contact links for the reporter and responsible account.
 - `POST|PATCH|DELETE /api/v1/products[/:productId]` — ADMIN/SUPER_ADMIN
   catalog operations; delete archives instead of deleting the row.
 - `GET|POST /api/v1/products/:productId/variants` — variant listing/create;

@@ -2,6 +2,34 @@ import { apiRequest, JsonRecord, queryString } from "./api";
 import type { Page } from "./users.service";
 import type { CatalogProduct } from "./products.service";
 
+export type ProductReportType =
+  | "INAPPROPRIATE_CONTENT"
+  | "INCORRECT_INFORMATION"
+  | "COUNTERFEIT"
+  | "SPAM"
+  | "OTHER";
+
+export type ProductReportTarget = "CATALOG" | "STOCK" | "STOREFRONT";
+
+export type ProductReportStatus =
+  | "PENDING"
+  | "IN_REVIEW"
+  | "RESOLVED"
+  | "DISMISSED";
+
+export type MyProductReport = {
+  id: string;
+  targetKind: ProductReportTarget;
+  type: ProductReportType;
+  details: string | null;
+  status: ProductReportStatus;
+  response: string | null;
+  createdAt: string;
+  moderatedAt: string | null;
+  productTitle: string;
+  storeName: string | null;
+};
+
 export type FavoriteProduct = {
   id: string;
   cree_le: string;
@@ -83,6 +111,22 @@ export const featuresService = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  reportProduct: (
+    id: string,
+    input: {
+      target: ProductReportTarget;
+      type: ProductReportType;
+      details?: string;
+    },
+  ) =>
+    apiRequest<{ id: string; type: ProductReportType; cree_le: string }>(
+      `products/${encodeURIComponent(id)}/reports`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  myProductReports: (page = 1) =>
+    apiRequest<Page<MyProductReport>>(
+      `products/reports/me${queryString({ page, limit: 20 })}`,
+    ),
   createStoreReview: (id: string, input: JsonRecord) =>
     apiRequest<JsonRecord>(`stores/${id}/reviews`, {
       method: "POST",

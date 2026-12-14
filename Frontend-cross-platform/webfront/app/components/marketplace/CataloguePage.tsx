@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Check, ChevronDown, ChevronRight, Circle, Diamond, Glasses, Grid2X2, Heart,
-  LayoutGrid, Search, SlidersHorizontal, X,
+  LayoutGrid, Search, ShoppingBag, SlidersHorizontal, X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FrameCard } from "./MarketplaceUI";
@@ -15,6 +15,7 @@ import { useMarketplaceData } from "./useMarketplaceData";
 import type { Frame } from "../../lib/marketplace-types";
 import { getFrameHref } from "../../lib/marketplace";
 import { useReducedMotion } from "../../../lib/motion/useReducedMotion";
+import { useCart } from "@/contexts/CartContext";
 
 type Filters = {
   query: string;
@@ -173,7 +174,8 @@ function ShapeGlyph({ name }: { name: string }) {
 
 export default function CataloguePage() {
   const data = useMarketplaceData();
-  return <CatalogueExperience {...data} />;
+  const { addItem } = useCart();
+  return <CatalogueExperience {...data} onAddToCart={addItem} />;
 }
 
 export function CatalogueExperience({
@@ -188,6 +190,7 @@ export function CatalogueExperience({
   showDemoNotice = true,
   stickyFilters = true,
   onManageStorefrontProduct,
+  onAddToCart,
 }: {
   frames: Frame[];
   storeId?: string;
@@ -203,6 +206,7 @@ export function CatalogueExperience({
     frame: Frame,
     action: StorefrontProductAction,
   ) => void;
+  onAddToCart?: (frame: Frame) => void;
 }) {
   const frames = useMemo(
     () => storeId
@@ -226,6 +230,23 @@ export function CatalogueExperience({
   const [compact, setCompact] = useState(false);
   const [visibleCount, setVisibleCount] = useState(8);
   const [quickView, setQuickView] = useState<Frame | null>(null);
+  const [addedFrame, setAddedFrame] = useState<Frame | null>(null);
+  const [cartError, setCartError] = useState<string | null>(null);
+
+  const addFrameToCart = (frame: Frame) => {
+    if (!onAddToCart) return;
+    try {
+      onAddToCart(frame);
+      setCartError(null);
+      setAddedFrame(frame);
+    } catch (addError) {
+      setCartError(
+        addError instanceof Error
+          ? addError.message
+          : "Impossible d’ajouter ce produit au panier.",
+      );
+    }
+  };
 
   const priceBounds = useMemo(() => ({
     min: frames.length ? Math.min(...frames.map((frame) => frame.price)) : 0,
@@ -436,6 +457,11 @@ export function CatalogueExperience({
             {error ?? notice}
           </p>
         )}
+        {cartError && (
+          <p role="alert" className="mb-5 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {cartError}
+          </p>
+        )}
 
         {error && (
           <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-lunetty-danger/30 bg-lunetty-danger/5 px-4 py-3 text-sm text-lunetty-danger">
@@ -568,6 +594,7 @@ export function CatalogueExperience({
                 frame={frame}
                 badge={frame.sponsored ? "Sponsorisé" : undefined}
                 onManageStorefrontProduct={onManageStorefrontProduct}
+                onAddToCart={onAddToCart ? addFrameToCart : undefined}
               />
             ))}
           </div>
@@ -650,6 +677,55 @@ export function CatalogueExperience({
 
       <AnimatePresence>
         {quickView && <QuickViewModal frame={quickView} onClose={() => setQuickView(null)} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {addedFrame && (
+          <motion.div
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setAddedFrame(null);
+            }}
+          >
+            <motion.section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cart-confirmation-title"
+              initial={{ y: 16, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 16, opacity: 0 }}
+              className="w-full max-w-md rounded-3xl border border-lunetty-line bg-lunetty-surface p-6 text-lunetty-ink shadow-2xl sm:p-8"
+            >
+              <div className="mb-5 grid h-12 w-12 place-items-center rounded-full bg-lunetty-gold/15 text-lunetty-gold-strong">
+                <ShoppingBag aria-hidden="true" className="h-6 w-6" />
+              </div>
+              <p className="text-sm font-semibold uppercase tracking-[0.16em] text-lunetty-gold-strong">
+                Ajouté au panier
+              </p>
+              <h2 id="cart-confirmation-title" className="mt-2 font-serif text-3xl">
+                {addedFrame.name}
+              </h2>
+              <div className="mt-7 grid gap-3">
+                <Link
+                  href="/panier"
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-lunetty-cream transition hover:bg-lunetty-gold-strong"
+                >
+                  <ShoppingBag aria-hidden="true" className="h-4 w-4" />
+                  Voir mon panier
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setAddedFrame(null)}
+                  className="min-h-12 rounded-full border border-lunetty-line px-5 text-sm font-semibold transition hover:bg-lunetty-cream"
+                >
+                  Continuer mes achats
+                </button>
+              </div>
+            </motion.section>
+          </motion.div>
+        )}
       </AnimatePresence>
     </Root>
   );

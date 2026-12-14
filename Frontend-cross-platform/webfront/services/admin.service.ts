@@ -151,6 +151,39 @@ export type AdminPlatformControls = {
   modifie_le: string;
 };
 
+export type AdminProductReportStatus =
+  | "PENDING"
+  | "IN_REVIEW"
+  | "RESOLVED"
+  | "DISMISSED";
+
+export type AdminProductReport = {
+  id: string;
+  targetKind: "CATALOG" | "STOCK" | "STOREFRONT";
+  type: string;
+  details: string | null;
+  status: AdminProductReportStatus;
+  createdAt: string;
+  resolutionNote: string | null;
+  publicResponse: string | null;
+  moderatedAt: string | null;
+  moderator: { id: string; prenom: string; nom: string; email: string } | null;
+  reporter: { id: string; prenom: string; nom: string; email: string };
+  reportedUser: {
+    id: string;
+    prenom: string;
+    nom: string;
+    email: string;
+    statut: string;
+  } | null;
+  target: {
+    id: string | null;
+    title: string;
+    storeName: string | null;
+    isRemoved: boolean;
+  };
+};
+
 const adminApi = {
   overview: () => apiRequest<Record<string, number>>("admin/overview"),
   stores: (search = "") =>
@@ -159,6 +192,10 @@ const adminApi = {
     apiRequest<AdminPage<AdminUser>>("admin/users" + queryString({ page: 1, limit: 100, search, kind })),
   orders: (search = "") =>
     apiRequest<AdminPage<AdminOrder>>("admin/orders" + queryString({ page: 1, limit: 100, search })),
+  productReports: (status?: string, page = 1) =>
+    apiRequest<AdminPage<AdminProductReport>>(
+      "admin/product-reports" + queryString({ page, limit: 100, statut: status }),
+    ),
   clicks: (search = "") =>
     apiRequest<AdminPage<AdminClickSummary>>("admin/clicks" + queryString({ page: 1, limit: 100, search })),
   aiUsage: () => apiRequest<AdminAiUsage>("admin/ai-usage"),
@@ -234,6 +271,44 @@ const adminApi = {
     apiRequest<JsonRecord>(`admin/users/${userId}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status, reason }),
+    }),
+  updateProductReportStatus: (
+    reportId: string,
+    status: AdminProductReportStatus,
+    reason: string,
+    response?: string,
+  ) =>
+    apiRequest<JsonRecord>(`admin/product-reports/${reportId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, reason, response }),
+    }),
+  updateProductReportResponse: (
+    reportId: string,
+    response: string,
+    reason: string,
+  ) =>
+    apiRequest<JsonRecord>(`admin/product-reports/${reportId}/response`, {
+      method: "PATCH",
+      body: JSON.stringify({ response, reason }),
+    }),
+  removeReportedProduct: (
+    reportId: string,
+    reason: string,
+    response?: string,
+  ) =>
+    apiRequest<JsonRecord>(`admin/product-reports/${reportId}/remove-product`, {
+      method: "POST",
+      body: JSON.stringify({ reason, response }),
+    }),
+  updateReportedUserStatus: (
+    reportId: string,
+    status: "SUSPENDU" | "DESACTIVE",
+    reason: string,
+    response?: string,
+  ) =>
+    apiRequest<JsonRecord>(`admin/product-reports/${reportId}/user-status`, {
+      method: "POST",
+      body: JSON.stringify({ status, reason, response }),
     }),
 };
 

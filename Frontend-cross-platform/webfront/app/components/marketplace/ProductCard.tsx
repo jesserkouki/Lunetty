@@ -48,9 +48,11 @@ export default function ProductCard({
   frame,
   badge,
   onManageStorefrontProduct,
+  onAddToCart,
 }: {
   frame: Frame;
   badge?: string;
+  onAddToCart?: (frame: Frame) => void;
   onManageStorefrontProduct?: (
     frame: Frame,
     action: StorefrontProductAction,
@@ -269,6 +271,15 @@ export default function ProductCard({
                 onSelect={selectColor}
               />
             </div>
+            {onAddToCart && (
+              <button
+                type="button"
+                onClick={() => onAddToCart(frame)}
+                className="pointer-events-auto relative z-30 mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#f7f0e5] px-4 text-sm font-semibold text-[#241f19] transition hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                Ajouter au panier
+              </button>
+            )}
             <Link
               href={`/opticiens/${encodeURIComponent(frame.storeSlug || frame.storeId)}`}
               title={frame.storeName}

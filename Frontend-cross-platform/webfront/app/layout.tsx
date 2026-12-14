@@ -10,6 +10,7 @@ import Footer from "./components/layout/Footer";
 import { AuthProvider } from "@/lib/auth-context";
 import { PortalAuthProvider } from "@/contexts/AuthContext";
 import { FavoritesProvider } from "@/contexts/FavoritesContext";
+import { CartProvider } from "@/contexts/CartContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { ClerkProvider } from "@clerk/nextjs";
 
@@ -82,18 +83,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AuthProvider>
             <ThemeProvider>
               <FavoritesProvider>
-                <PortalAuthProvider>
-                  <SmoothScroll />
-                  <Suspense fallback={null}>
-                    <Header />
-                  </Suspense>
-                  <main id="contenu" className="flex-1">
-                    {children}
-                  </main>
-                  <Suspense fallback={null}>
-                    <Footer />
-                  </Suspense>
-                </PortalAuthProvider>
+                <CartProvider>
+                  <PortalAuthProvider>
+                    <SmoothScroll />
+                    <Suspense fallback={null}>
+                      <Header />
+                    </Suspense>
+                    <main id="contenu" className="flex-1">
+                      {children}
+                    </main>
+                    <Suspense fallback={null}>
+                      <Footer />
+                    </Suspense>
+                  </PortalAuthProvider>
+                </CartProvider>
               </FavoritesProvider>
             </ThemeProvider>
           </AuthProvider>

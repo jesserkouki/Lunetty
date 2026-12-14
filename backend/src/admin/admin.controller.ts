@@ -36,6 +36,13 @@ import {
   PlatformControlsDto,
 } from './dto/admin-actions.dto';
 import { ModerateReviewDto } from './dto/moderate-review.dto';
+import {
+  AdminActionReasonDto,
+  AdminProductReportsQueryDto,
+  ReportedUserStatusDto,
+  UpdateProductReportResponseDto,
+  UpdateProductReportStatusDto,
+} from './dto/admin-product-reports.dto';
 import { AdminService } from './admin.service';
 
 @UseGuards(JwtAuthGuard, SuperAdminGuard)
@@ -67,6 +74,63 @@ export class AdminController {
   @ApiOperation({ summary: 'List platform orders' })
   orders(@Query() query: AdminOrdersQueryDto) {
     return this.admin.ordersDirectory(query);
+  }
+
+  @Get('product-reports')
+  @ApiOperation({ summary: 'List product reports for moderation' })
+  productReports(@Query() query: AdminProductReportsQueryDto) {
+    return this.admin.productReports(query);
+  }
+
+  @Patch('product-reports/:reportId/status')
+  @ApiOperation({ summary: 'Update the moderation status of a product report' })
+  updateProductReportStatus(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('reportId', ParseUUIDPipe) reportId: string,
+    @Body() input: UpdateProductReportStatusDto,
+  ) {
+    return this.admin.updateProductReportStatus(user.id, reportId, input);
+  }
+
+  @Patch('product-reports/:reportId/response')
+  @ApiOperation({ summary: 'Save a public response on a product report' })
+  updateProductReportResponse(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('reportId', ParseUUIDPipe) reportId: string,
+    @Body() input: UpdateProductReportResponseDto,
+  ) {
+    return this.admin.updateProductReportResponse(user.id, reportId, input);
+  }
+
+  @Post('product-reports/:reportId/remove-product')
+  @ApiOperation({ summary: 'Remove a reported product from public listings' })
+  removeReportedProduct(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('reportId', ParseUUIDPipe) reportId: string,
+    @Body() input: AdminActionReasonDto,
+  ) {
+    return this.admin.removeReportedProduct(
+      user.id,
+      reportId,
+      input.reason,
+      input.response,
+    );
+  }
+
+  @Post('product-reports/:reportId/user-status')
+  @ApiOperation({ summary: 'Suspend or deactivate the reported product owner' })
+  updateReportedUserStatus(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('reportId', ParseUUIDPipe) reportId: string,
+    @Body() input: ReportedUserStatusDto,
+  ) {
+    return this.admin.updateReportedUserStatus(
+      user.id,
+      reportId,
+      input.status,
+      input.reason,
+      input.response,
+    );
   }
 
   @Get('clicks')
