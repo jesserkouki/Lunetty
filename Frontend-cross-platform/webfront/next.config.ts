@@ -1,7 +1,8 @@
-
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
+
   allowedDevOrigins: [
     "127.0.0.1",
     "19x55th5-3001.eun1.devtunnels.ms",

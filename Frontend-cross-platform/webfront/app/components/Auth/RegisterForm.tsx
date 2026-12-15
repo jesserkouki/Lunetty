@@ -49,7 +49,7 @@ export default function RegisterForm({ space, busy, error, onSubmit }: Props) {
   };
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-3.5">
+    <form onSubmit={submit} noValidate className="space-y-3.5 md:space-y-2.5">
       {isPro && (
         <p className="rounded-xl border border-accent/25 bg-accent/10 px-4 py-3 text-xs leading-relaxed text-foreground">
           La création du compte ne rattache pas automatiquement une boutique. Vous pourrez poursuivre depuis l’espace pro.

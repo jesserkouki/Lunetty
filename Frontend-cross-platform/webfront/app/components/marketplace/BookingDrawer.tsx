@@ -170,7 +170,7 @@ export default function BookingDrawer({
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-lunetty-line bg-lunetty-cream/95 px-5 py-4 backdrop-blur-xl dark:bg-[#1d1a16]/95 sm:px-7">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-lunetty-gold-dark">Réservation en boutique</p>
-            <h2 id="booking-title" className="mt-1 font-serif text-2xl font-semibold">{store.name}</h2>
+            <h2 id="booking-title" className="mt-1 font-sans text-2xl font-semibold">{store.name}</h2>
           </div>
           <button type="button" onClick={onClose} aria-label="Fermer la réservation" className="grid h-11 w-11 place-items-center rounded-full border border-lunetty-line hover:bg-lunetty-surface">
             <X aria-hidden="true" className="h-5 w-5" />
@@ -194,7 +194,7 @@ export default function BookingDrawer({
         {success ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
             <span className="grid h-16 w-16 place-items-center rounded-full bg-emerald-800 text-white"><Check aria-hidden="true" className="h-8 w-8" /></span>
-            <h3 className="mt-5 font-serif text-3xl font-semibold">Votre demande a bien été envoyée</h3>
+            <h3 className="mt-5 font-sans text-3xl font-semibold">Votre demande a bien été envoyée</h3>
             <p className="mt-3 max-w-sm text-sm leading-6 text-lunetty-muted">
               {store.name} vous recontactera pour confirmer le rendez-vous demandé pour le {formatDay(date)} à {time}.
             </p>
@@ -208,7 +208,7 @@ export default function BookingDrawer({
             <div className="flex-1 px-5 py-6 sm:px-7">
               {step === 1 && (
                 <div>
-                  <h3 className="font-serif text-2xl font-semibold">Quelles montures souhaitez-vous essayer ?</h3>
+                  <h3 className="font-sans text-2xl font-semibold">Quelles montures souhaitez-vous essayer ?</h3>
                   <p className="mt-2 text-sm text-lunetty-muted">Choisissez les montures qui vous intéressent. Vous pouvez aussi les découvrir directement en boutique.</p>
                   <div className="mt-5 grid gap-3 sm:grid-cols-2">
                     {frames.map((frame) => {
@@ -232,7 +232,7 @@ export default function BookingDrawer({
               )}
               {step === 2 && (
                 <div>
-                  <h3 className="font-serif text-2xl font-semibold">Quand souhaitez-vous venir ?</h3>
+                  <h3 className="font-sans text-2xl font-semibold">Quand souhaitez-vous venir ?</h3>
                   <p className="mt-2 text-sm text-lunetty-muted">Choisissez l’horaire qui vous conviendrait. La boutique vous contactera pour confirmer sa disponibilité.</p>
                   <fieldset className="mt-5">
                     <legend className="text-sm font-bold">Jour</legend>
@@ -259,7 +259,7 @@ export default function BookingDrawer({
               )}
               {step === 3 && (
                 <div>
-                  <h3 className="font-serif text-2xl font-semibold">Vérifiez votre demande</h3>
+                  <h3 className="font-sans text-2xl font-semibold">Vérifiez votre demande</h3>
                   <div className="mt-5 rounded-2xl border border-lunetty-line bg-lunetty-surface p-5">
                     <p className="text-xs font-bold uppercase tracking-[0.16em] text-lunetty-gold-dark">Boutique</p>
                     <p className="mt-1 font-semibold">{store.name}</p>

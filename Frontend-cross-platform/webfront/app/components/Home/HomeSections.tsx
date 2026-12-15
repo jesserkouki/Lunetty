@@ -130,7 +130,7 @@ function Head({
         </span>
 
         <h2
-          className={`text-3xl sm:text-4xl font-light font-display tracking-wide ${
+          className={`text-3xl sm:text-4xl font-light font-sans tracking-wide ${
             dark ? "text-white" : "text-stone-900"
           }`}
         >

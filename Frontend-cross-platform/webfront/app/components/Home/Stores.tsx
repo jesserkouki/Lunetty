@@ -31,7 +31,7 @@ export default function Stores() {
           <RevealText
             as="p"
             text="Essayez, ajustez, repartez avec la paire qui vous ressemble."
-            className="max-w-3xl font-serif text-5xl font-light leading-[1.05] md:text-7xl"
+            className="max-w-3xl font-sans text-5xl font-light leading-[1.05] md:text-7xl"
           />
           <div className="mt-10">
             <Button href="/#boutiques" variant="solid">

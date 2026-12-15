@@ -248,7 +248,7 @@ export default function ProductCard({
               {frame.brand}
             </p>
             <div className="mt-1 flex items-baseline justify-between gap-2">
-              <h3 className="truncate font-serif text-[1.45rem] italic leading-tight text-[#f7f0e5] sm:text-2xl">
+              <h3 className="truncate font-sans text-[1.45rem] italic leading-tight text-[#f7f0e5] sm:text-2xl">
                 {frame.name}
               </h3>
               <span className="flex shrink-0 flex-col items-end text-xs font-medium text-[#ead7b4] sm:text-sm">

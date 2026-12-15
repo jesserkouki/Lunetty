@@ -642,7 +642,7 @@ export default function AccountSettingsPage() {
         </button>
         <header className="border-b border-lunetty-line pb-6">
           <span className="text-xs font-semibold uppercase tracking-[0.28em] text-lunetty-gold-strong">Espace client</span>
-          <h1 className="mt-2 font-serif text-4xl font-medium tracking-tight text-lunetty-ink sm:text-5xl">Paramètres</h1>
+          <h1 className="mt-2 font-sans text-4xl font-medium tracking-tight text-lunetty-ink sm:text-5xl">Paramètres</h1>
           <p className="mt-2 max-w-2xl text-base leading-7 text-lunetty-muted">Gérez vos informations personnelles et vos préférences en toute simplicité.</p>
         </header>
 
@@ -692,7 +692,7 @@ export default function AccountSettingsPage() {
         <section id="profil" className={`${panel} scroll-mt-28`}>
           <div className="flex items-start gap-3 mb-6">
             <UserRound aria-hidden="true" className="mt-1 h-5 w-5 text-lunetty-gold-strong" />
-            <div><h2 className={`font-serif text-2xl ${heading}`}>Profil</h2><p className={`mt-1 text-sm ${muted}`}>Vos informations sont utilisées pour vos réservations.</p></div>
+            <div><h2 className={`font-sans text-2xl ${heading}`}>Profil</h2><p className={`mt-1 text-sm ${muted}`}>Vos informations sont utilisées pour vos réservations.</p></div>
           </div>
 
           <div id="avatar" className="flex flex-col sm:flex-row sm:items-center gap-5 mb-8">
@@ -764,7 +764,7 @@ export default function AccountSettingsPage() {
           <div className="flex items-start gap-3">
             <FileText aria-hidden="true" className="mt-1 h-5 w-5 text-lunetty-gold-strong" />
             <div>
-              <h2 className={`font-serif text-2xl ${heading}`}>Mon ordonnance</h2>
+              <h2 className={`font-sans text-2xl ${heading}`}>Mon ordonnance</h2>
               <p className={`mt-1 text-sm ${muted}`}>Visible uniquement par vous et l’opticien que vous choisissez.</p>
             </div>
           </div>
@@ -869,7 +869,7 @@ export default function AccountSettingsPage() {
         </section>
 
         <section id="security" className={`${panel} scroll-mt-28`}>
-          <div className="mb-6 flex items-start gap-3"><LockKeyhole aria-hidden="true" className="mt-1 h-5 w-5 text-lunetty-gold-strong" /><div><h2 className={`font-serif text-2xl ${heading}`}>Sécurité</h2><p className={`mt-1 text-sm ${muted}`}>Protégez l’accès à votre compte.</p></div></div>
+          <div className="mb-6 flex items-start gap-3"><LockKeyhole aria-hidden="true" className="mt-1 h-5 w-5 text-lunetty-gold-strong" /><div><h2 className={`font-sans text-2xl ${heading}`}>Sécurité</h2><p className={`mt-1 text-sm ${muted}`}>Protégez l’accès à votre compte.</p></div></div>
           <form onSubmit={changePassword} className="space-y-4">
             <h3 className={`text-base font-semibold ${heading}`}>Changer le mot de passe</h3>
             <div className="grid gap-4 sm:grid-cols-3">
@@ -905,7 +905,7 @@ export default function AccountSettingsPage() {
         </section>
 
         <section id="preferences" className={`${panel} scroll-mt-28`}>
-          <h2 className={`font-serif text-2xl ${heading}`}>Préférences</h2>
+          <h2 className={`font-sans text-2xl ${heading}`}>Préférences</h2>
           <div className="mt-5 grid gap-6 sm:grid-cols-2">
             <label className={`text-sm font-semibold ${muted}`}>Langue préférée
               <select value={profile.langue_preferee ?? "fr"} onChange={(event) => void changeLanguage(event.target.value)} className={`${inputStyle} mt-1.5`}>
@@ -964,7 +964,7 @@ export default function AccountSettingsPage() {
         </section>
 
         <section id="danger-zone" className="scroll-mt-28 rounded-[1.5rem] border border-lunetty-danger/25 bg-lunetty-danger/[0.035] p-5 sm:p-8">
-          <h2 className="font-serif text-2xl font-medium text-lunetty-danger">Zone de danger</h2>
+          <h2 className="font-sans text-2xl font-medium text-lunetty-danger">Zone de danger</h2>
           <p className={`mt-1 text-sm ${muted}`}>Téléchargez une copie de vos données ou supprimez votre compte.</p>
           <div className="mt-5 flex flex-wrap gap-3">
             <button type="button" onClick={() => void exportData()} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-lunetty-line px-5 text-sm font-semibold text-lunetty-ink"><Download aria-hidden="true" className="h-4 w-4" /> Exporter mes données (JSON)</button>
@@ -1012,7 +1012,7 @@ export default function AccountSettingsPage() {
       {showDeleteModal && (
         <div role="dialog" aria-modal="true" aria-labelledby="delete-title" className="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 p-4">
           <div className="w-full max-w-md rounded-[1.5rem] border border-lunetty-danger/25 bg-lunetty-surface p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4"><div><h2 id="delete-title" className="font-serif text-2xl font-medium text-lunetty-danger">Supprimer le compte ?</h2><p className={`mt-2 text-sm ${muted}`}>Cette action est irréversible. Vos documents de santé privés seront également supprimés.</p></div><button type="button" aria-label="Fermer" onClick={() => setShowDeleteModal(false)} className="grid h-11 w-11 place-items-center rounded-full hover:bg-lunetty-cream"><X className={muted} /></button></div>
+            <div className="flex items-start justify-between gap-4"><div><h2 id="delete-title" className="font-sans text-2xl font-medium text-lunetty-danger">Supprimer le compte ?</h2><p className={`mt-2 text-sm ${muted}`}>Cette action est irréversible. Vos documents de santé privés seront également supprimés.</p></div><button type="button" aria-label="Fermer" onClick={() => setShowDeleteModal(false)} className="grid h-11 w-11 place-items-center rounded-full hover:bg-lunetty-cream"><X className={muted} /></button></div>
             <label className={`mt-5 block text-sm font-semibold ${muted}`}>Tapez SUPPRIMER pour confirmer
               <input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} className={`${inputStyle} mt-1.5`} />
             </label>

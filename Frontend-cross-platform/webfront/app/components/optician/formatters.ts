@@ -5,6 +5,15 @@ export function formatCurrency(
   if (amount === null || amount === undefined || amount === "") return "—";
   const num = typeof amount === "number" ? amount : Number(amount);
   if (Number.isNaN(num)) return String(amount);
+  if (currency === "TND") {
+    return new Intl.NumberFormat("fr-TN", {
+      style: "currency",
+      currency: "TND",
+      currencyDisplay: "code",
+      minimumFractionDigits: 3,
+      maximumFractionDigits: 3,
+    }).format(num);
+  }
   return `${num.toLocaleString("fr-FR", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 3,

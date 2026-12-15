@@ -99,7 +99,7 @@ function ShopHero({
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_72%_22%,rgba(201,164,92,.2),transparent_44%),linear-gradient(90deg,rgba(17,15,12,.85),rgba(17,15,12,.25)),linear-gradient(0deg,rgba(17,15,12,.92),transparent_72%)]" />
         <div className="relative mx-auto flex min-h-[440px] max-w-[1600px] flex-col justify-end px-5 pb-12 sm:min-h-[500px] sm:px-8 sm:pb-16 lg:px-12">
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.24em] text-[#e2c47d]">Votre boutique d’optique</p>
-          <h1 className="max-w-4xl font-serif text-4xl font-semibold leading-tight sm:text-6xl lg:text-7xl">{store.name}</h1>
+          <h1 className="max-w-4xl font-sans text-4xl font-semibold leading-tight sm:text-6xl lg:text-7xl">{store.name}</h1>
           <p className="mt-4 flex items-center gap-2 text-sm text-white/85 sm:text-base">
             <MapPin aria-hidden="true" className="h-4 w-4 text-[#e2c47d]" />
             {[store.district, store.city].filter(Boolean).join(", ")}
@@ -125,7 +125,7 @@ function ShopHero({
         <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-full border-4 border-lunetty-cream bg-lunetty-surface shadow-lg sm:h-20 sm:w-20">
           {store.logo && store.logo !== "/images/boutiques.svg"
             ? <Image src={store.logo} alt={`Logo de ${store.name}`} width={80} height={80} unoptimized className="h-full w-full object-cover" />
-            : <span aria-hidden="true" className="font-serif text-xl font-bold text-lunetty-gold-dark">{store.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("")}</span>}
+            : <span aria-hidden="true" className="font-sans text-xl font-bold text-lunetty-gold-dark">{store.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("")}</span>}
         </div>
         <div className="min-w-0 pt-7">
           <p className="truncate text-sm font-semibold text-lunetty-muted">{store.name}</p>
@@ -209,7 +209,7 @@ function ShopInfo({
       </div>
       <aside className="rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-7">
         <p className="text-xs font-bold uppercase tracking-[0.2em] text-lunetty-gold-dark">Avant votre visite</p>
-        <h3 className="mt-2 font-serif text-2xl font-semibold">Horaires et contact</h3>
+        <h3 className="mt-2 font-sans text-2xl font-semibold">Horaires et contact</h3>
         {schedule ? (
           <div className="mt-5 space-y-2">
             {WEEK_DAYS.map((day) => {
@@ -240,7 +240,7 @@ function ShopSectionTitle({ eyebrow, title, description }: { eyebrow: string; ti
   return (
     <div className="mb-7 max-w-3xl">
       <p className="mb-2 text-xs font-bold uppercase tracking-[0.12em] text-lunetty-gold-dark">{eyebrow}</p>
-      <h2 className="font-serif text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h2>
+      <h2 className="font-sans text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h2>
       {description && <p className="mt-3 text-sm leading-6 text-lunetty-muted sm:text-base">{description}</p>}
     </div>
   );
@@ -411,7 +411,7 @@ export default function OpticianShowcasePage() {
       <main id="contenu" className="grid min-h-screen place-items-center bg-lunetty-cream px-5 pt-24 text-lunetty-ink">
         <div className="mx-auto max-w-3xl py-20 text-center">
           <Glasses aria-hidden="true" className="mx-auto h-12 w-12 text-lunetty-gold-dark" />
-          <h1 className="mt-5 font-serif text-4xl font-semibold">Boutique introuvable</h1>
+          <h1 className="mt-5 font-sans text-4xl font-semibold">Boutique introuvable</h1>
           <p className="mt-4 text-sm text-lunetty-muted">{error ?? "Cette vitrine n’est pas disponible pour le moment."}</p>
           <Link className="mt-7 inline-flex min-h-12 items-center rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-white dark:bg-lunetty-gold dark:text-lunetty-ink" href="/opticiens">Voir les opticiens</Link>
         </div>

@@ -212,7 +212,7 @@ export default function StorefrontProductCreatePage() {
     return (
       <main className="grid min-h-screen place-items-center bg-lunetty-cream px-5 pb-16 pt-28 text-lunetty-ink">
         <div className="max-w-xl text-center">
-          <h1 className="font-serif text-3xl font-semibold">Publication indisponible</h1>
+          <h1 className="font-sans text-3xl font-semibold">Publication indisponible</h1>
           <p className="mt-4 text-sm leading-6 text-lunetty-muted">{issue}</p>
           <Link
             href={`/opticiens/${encodeURIComponent(id)}`}
@@ -240,7 +240,7 @@ export default function StorefrontProductCreatePage() {
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-lunetty-gold-dark">
             Vitrine de {store.name}
           </p>
-          <h1 className="mt-2 font-serif text-4xl font-semibold sm:text-5xl">
+          <h1 className="mt-2 font-sans text-4xl font-semibold sm:text-5xl">
             Ajouter un produit
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-lunetty-muted">
@@ -250,7 +250,7 @@ export default function StorefrontProductCreatePage() {
 
         <form onSubmit={submit} className="mt-8 space-y-6">
           <section className="rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8">
-            <h2 className="font-serif text-2xl font-semibold">Informations du produit</h2>
+            <h2 className="font-sans text-2xl font-semibold">Informations du produit</h2>
             <div className="mt-6 grid gap-5 sm:grid-cols-2">
               <label className="sm:col-span-2">
                 <span className="mb-2 block text-sm font-semibold">Nom du produit *</span>
@@ -347,7 +347,7 @@ export default function StorefrontProductCreatePage() {
           </section>
 
           <section className="rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8">
-            <h2 className="font-serif text-2xl font-semibold">Photos et vidéo</h2>
+            <h2 className="font-sans text-2xl font-semibold">Photos et vidéo</h2>
             <p className="mt-2 text-sm leading-6 text-lunetty-muted">
               Ajoutez de 1 à 6 photos (5 Mo maximum chacune). Une vidéo MP4 ou WebM de 5 Mo maximum est facultative.
             </p>

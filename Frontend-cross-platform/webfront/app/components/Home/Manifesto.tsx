@@ -17,7 +17,7 @@ export default function Manifesto() {
           as="h2"
           stagger={0.03}
           text="Une paire de lunettes ne se contente pas de corriger la vue. Elle révèle un regard, une allure, une façon d'habiter le monde."
-          className="max-w-6xl font-serif text-4xl font-light leading-[1.15] md:text-6xl lg:text-7xl"
+          className="max-w-6xl font-sans text-4xl font-light leading-[1.15] md:text-6xl lg:text-7xl"
         />
       </div>
     </section>

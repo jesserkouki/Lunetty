@@ -92,7 +92,7 @@ function FrameCollage({ optician }: { optician: Optician }) {
         style={{ background: `radial-gradient(circle at 50% 35%, ${light}, transparent 56%), linear-gradient(140deg, #f3eadb, ${dark})` }}
       >
         <Glasses aria-hidden="true" className="h-14 w-14 text-white/90 drop-shadow-md" strokeWidth={1.2} />
-        <span className="font-serif text-4xl italic text-white">{optician.name}</span>
+        <span className="font-sans text-4xl italic text-white">{optician.name}</span>
         <span className="text-sm font-semibold uppercase tracking-[0.2em] text-white/90">{optician.city}</span>
       </div>
     );
@@ -245,7 +245,7 @@ export default function OpticianCard({
               <span aria-hidden="true">{getInitials(optician.name)}</span>
             </div>
             <div className="min-w-0 flex-1">
-              <h3 className="break-words font-serif text-[1.55rem] italic leading-tight text-lunetty-ink">
+              <h3 className="break-words font-sans text-[1.55rem] italic leading-tight text-lunetty-ink">
                 {optician.name}
               </h3>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-lunetty-muted">

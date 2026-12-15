@@ -181,7 +181,7 @@ export default function FrameDetailPage() {
     return (
       <main id="contenu" className="min-h-screen bg-[#f5f0e7] px-5 pb-20 pt-32 text-stone-900 dark:bg-[#181613] dark:text-[#f5f0e7]">
         <div className="mx-auto max-w-3xl py-20 text-center">
-          <h1 className="font-serif text-4xl">Monture introuvable</h1>
+          <h1 className="font-sans text-4xl">Monture introuvable</h1>
           <p className="mt-4 text-sm text-stone-600 dark:text-stone-300">{error ?? "Cette monture n’est plus disponible ou son adresse a changé."}</p>
           <Link className="mt-8 inline-flex border border-stone-400 px-5 py-3 text-sm font-semibold hover:bg-[#eee7dc] dark:border-stone-600 dark:hover:bg-stone-800" href="/lunettes">Retour au catalogue</Link>
         </div>
@@ -257,7 +257,7 @@ export default function FrameDetailPage() {
           </div>
           <div className="flex flex-col justify-center">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">{frame.brand}</p>
-            <h1 className="mt-3 font-serif text-5xl sm:text-6xl">{frame.name}</h1>
+            <h1 className="mt-3 font-sans text-5xl sm:text-6xl">{frame.name}</h1>
             {typeof frame.rating === "number" && <p className="mt-4 text-sm text-stone-600 dark:text-stone-300">★ {frame.rating.toFixed(1)} · Sélection partenaire</p>}
             <p className="mt-6 text-2xl font-semibold">{formatPrice(frame.price, frame.currency)}</p>
             {frame.originalPrice !== undefined && frame.originalPrice > frame.price && (
@@ -337,7 +337,7 @@ export default function FrameDetailPage() {
         </div>
         <section className="mt-24 border-t border-stone-300 pt-14 dark:border-white/10">
           <p className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-accent">Dans le même esprit</p>
-          <h2 className="mb-8 font-serif text-4xl">Montures similaires</h2>
+          <h2 className="mb-8 font-sans text-4xl">Montures similaires</h2>
           <div className="grid gap-x-5 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
             {similar.map((candidate) => <FrameCard key={candidate.id} frame={candidate} />)}
           </div>

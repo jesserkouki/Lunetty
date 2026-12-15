@@ -148,7 +148,7 @@ export default function FrameAdvisorChat() {
         <header className="flex items-center gap-3 border-b border-line bg-background px-5 py-4">
           <Avatar size="lg" />
           <div className="min-w-0">
-            <h2 className="font-serif text-xl tracking-wide">Lunetty · Conseil optique</h2>
+            <h2 className="font-sans text-xl tracking-wide">Lunetty · Conseil optique</h2>
             <p className="flex items-center gap-1.5 text-xs text-muted">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
               Conseiller en ligne · Trouvez votre monture idéale

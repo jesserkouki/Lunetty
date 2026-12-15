@@ -435,7 +435,7 @@ export function CatalogueExperience({
           {!showIntro && !storeId && (
             <div>
               <p className="mb-3 text-xs font-semibold uppercase tracking-[0.22em] text-accent">La sélection Lunetty</p>
-              <h1 className="font-serif text-5xl sm:text-6xl">Tous les produits</h1>
+              <h1 className="font-sans text-5xl sm:text-6xl">Tous les produits</h1>
               <p className="mt-4 max-w-2xl text-sm leading-6 text-stone-600 dark:text-stone-300">Explorez la sélection de nos opticiens partenaires et trouvez le produit qui vous correspond.</p>
             </div>
           )}

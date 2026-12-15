@@ -42,7 +42,7 @@ export default function Collection() {
             <RevealText
               as="h2"
               text="Pièces essentielles"
-              className="font-serif text-5xl font-light md:text-7xl"
+              className="font-sans text-5xl font-light md:text-7xl"
             />
           </div>
           <Button href="/#collection">Voir toute la collection</Button>

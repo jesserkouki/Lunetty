@@ -1,9 +1,9 @@
-
 services:
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      target: dev
     restart: unless-stopped
 
     env_file:
@@ -47,6 +47,7 @@ services:
     build:
       context: ./Frontend-cross-platform/webfront
       dockerfile: Dockerfile
+      target: dev
     restart: unless-stopped
 
     env_file:

@@ -30,7 +30,7 @@ export default function FavoritesPage({ dark, onBrowse, onReserve }: Props) {
         <span className="text-xs font-bold uppercase tracking-[0.3em] text-amber-600 dark:text-amber-200">
           Votre sélection
         </span>
-        <h1 className={`mt-2 text-3xl font-light font-display ${title}`}>
+        <h1 className={`mt-2 text-3xl font-light font-sans ${title}`}>
           Mes favoris
         </h1>
         <p className={`mt-1 text-sm ${muted}`}>
