@@ -8,7 +8,7 @@ type Props = {
   onToggleTheme: () => void;
   activeTab: string;
   onNavigate: (tab: string) => void;
-  userRole: string; // 'GUEST' | 'CLIENT' | 'OPTICIAN'
+  userRole: string; // 'GUEST' | 'CLIENT' | 'VENDEUR'
   userName?: string;
   userImageUrl?: string | null;
   onLogin: () => void;
@@ -99,7 +99,7 @@ export default function Navbar({
   const cta = dark
     ? "bg-stone-100 text-stone-950 hover:bg-amber-100"
     : "bg-stone-900 text-white hover:bg-stone-800";
-  const links: NavLink[] = userRole === "CLIENT" || userRole === "OPTICIAN"
+  const links: NavLink[] = userRole === "CLIENT" || userRole === "VENDEUR"
     ? [...LINKS, { id: "favorites", label: "Mes favoris" }]
     : LINKS;
 
@@ -217,7 +217,7 @@ export default function Navbar({
                         className={`w-full rounded-xl px-3 py-2.5 text-left text-sm flex items-center gap-2 ${idleText}`}>
                         <User className="w-4 h-4" /> Espace client
                       </button>
-                      {userRole === "OPTICIAN" && (
+                      {userRole === "VENDEUR" && (
                         <button role="menuitem" onClick={() => go("optician-dashboard")}
                           className={`w-full rounded-xl px-3 py-2.5 text-left text-sm flex items-center gap-2 ${idleText}`}>
                           <Store className="w-4 h-4" /> Espace professionnel
@@ -287,7 +287,7 @@ export default function Navbar({
                   >
                     <User className="w-4 h-4" /> Espace client · {userName || "Mon compte"}
                   </button>
-                  {userRole === "OPTICIAN" && (
+                  {userRole === "VENDEUR" && (
                     <button
                       onClick={() => go("optician-dashboard")}
                       className={`w-full rounded-2xl px-4 py-3 text-left text-sm font-semibold flex items-center gap-2 ${iconBtn}`}

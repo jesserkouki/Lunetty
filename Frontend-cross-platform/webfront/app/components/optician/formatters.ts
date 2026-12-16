@@ -149,7 +149,7 @@ export function getMemberRoleBadge(role: string | undefined): StatusBadgeConfig 
     case "GERANT":
       return { label: "Directeur / Gérant", className: "badge-indigo" };
     case "OPTICIEN":
-      return { label: "Opticien diplômé", className: "badge-sky" };
+      return { label: "Vendeur diplômé", className: "badge-sky" };
     case "EMPLOYE":
       return { label: "Collaborateur", className: "badge-slate" };
     default:

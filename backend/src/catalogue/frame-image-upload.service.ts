@@ -68,20 +68,20 @@ export class FrameImageUploadService {
       'inventory.create',
     );
     if (!file?.buffer?.length) {
-      throw new BadRequestException('Select an image to upload.');
+      throw new BadRequestException('Sélectionnez une image à téléverser.');
     }
 
     const expectedFormat = IMAGE_MIME_FORMATS[file.mimetype];
     if (!expectedFormat) {
-      throw new BadRequestException('Use a JPEG, PNG, or WebP image.');
+      throw new BadRequestException('Utilisez une image JPEG, PNG ou WebP.');
     }
     if (input.visibility === FrameImageVisibility.PUBLIC && !input.confirmPublicSharing) {
       throw new BadRequestException(
-        'Confirm that you have permission to share this image publicly.',
+        'Confirmez que vous êtes autorisé à partager cette image publiquement.',
       );
     }
     if (input.ean && !/^\d{8,14}$/.test(input.ean)) {
-      throw new BadRequestException('EAN/barcode must contain 8 to 14 digits.');
+      throw new BadRequestException('L’EAN ou le code-barres doit contenir de 8 à 14 chiffres.');
     }
 
     let metadata: sharp.Metadata;
@@ -91,7 +91,7 @@ export class FrameImageUploadService {
         limitInputPixels: 40_000_000,
       }).metadata();
     } catch {
-      throw new BadRequestException('The uploaded file is not a valid image.');
+      throw new BadRequestException('Le fichier téléversé n’est pas une image valide.');
     }
     if (
       metadata.format !== expectedFormat ||
@@ -99,7 +99,7 @@ export class FrameImageUploadService {
       !metadata.height
     ) {
       throw new BadRequestException(
-        'The image content does not match its declared file type.',
+        'Le contenu de l’image ne correspond pas au type de fichier déclaré.',
       );
     }
 
@@ -114,14 +114,14 @@ export class FrameImageUploadService {
         .webp({ quality: 86 })
         .toBuffer();
     } catch {
-      throw new BadRequestException('The image could not be processed.');
+      throw new BadRequestException('Impossible de traiter l’image.');
     }
 
     const store = await this.prisma.magasin.findUnique({
       where: { id: storeId },
       select: { id: true, nom: true, slug: true },
     });
-    if (!store) throw new NotFoundException('Store not found.');
+    if (!store) throw new NotFoundException('Boutique introuvable.');
 
     const id = randomUUID();
     const folder = [
@@ -241,7 +241,7 @@ export class FrameImageUploadService {
       where: { id: imageId, storeId },
       select: { storageKey: true },
     });
-    if (!upload) throw new NotFoundException('Frame image not found.');
+    if (!upload) throw new NotFoundException('Image de monture introuvable.');
     return readStoredImage(this.resolveStoragePath(upload.storageKey));
   }
 
@@ -255,7 +255,7 @@ export class FrameImageUploadService {
       },
       select: { storageKey: true },
     });
-    if (!upload) throw new NotFoundException('Catalogue image not found.');
+    if (!upload) throw new NotFoundException('Image du catalogue introuvable.');
     return readStoredImage(this.resolveStoragePath(upload.storageKey));
   }
 
@@ -267,7 +267,7 @@ export class FrameImageUploadService {
       },
       select: { storageKey: true },
     });
-    if (!upload) throw new NotFoundException('Public image contribution not found.');
+    if (!upload) throw new NotFoundException('Contribution publique d’image introuvable.');
     return readStoredImage(this.resolveStoragePath(upload.storageKey));
   }
 
@@ -289,7 +289,7 @@ export class FrameImageUploadService {
     });
     if (!upload) {
       throw new NotFoundException(
-        'The image is missing, linked to stock, or already approved.',
+        'L’image est manquante, associée à un stock ou déjà approuvée.',
       );
     }
     await this.prisma.frameImageUpload.delete({ where: { id: upload.id } });
@@ -350,7 +350,7 @@ export class FrameImageUploadService {
         },
       });
       if (!upload || upload.visibility !== FrameImageVisibility.PUBLIC) {
-        throw new NotFoundException('Public image contribution not found.');
+        throw new NotFoundException('Contribution publique d’image introuvable.');
       }
       if (
         upload.reviewStatus === FrameImageReviewStatus.APPROVED &&
@@ -359,11 +359,11 @@ export class FrameImageUploadService {
         return { success: true, catalogueImageId: upload.catalogueImageId };
       }
       if (upload.reviewStatus !== FrameImageReviewStatus.PENDING) {
-        throw new BadRequestException('This image is not awaiting review.');
+        throw new BadRequestException('Cette image n’est pas en attente de vérification.');
       }
       if (!upload.publicConsentAt) {
         throw new BadRequestException(
-          'This contribution has no recorded sharing consent.',
+          'Aucun consentement au partage n’a été enregistré pour cette contribution.',
         );
       }
 
@@ -442,7 +442,7 @@ export class FrameImageUploadService {
       );
       if (!submittedImageHash) {
         throw new NotFoundException(
-          'The contribution image file is missing from storage.',
+          'Le fichier image de cette contribution est introuvable dans le stockage.',
         );
       }
       let candidateCursor: string | undefined;
@@ -465,7 +465,7 @@ export class FrameImageUploadService {
           if (!candidateHash) continue;
           if (candidateHash === submittedImageHash) {
             throw new ConflictException(
-              'An identical image is already associated with this product variant. Review the existing catalogue image before approving this contribution.',
+              'Une image identique est déjà associée à cette variante. Vérifiez l’image existante du catalogue avant d’approuver cette contribution.',
             );
           }
         }
@@ -513,7 +513,7 @@ export class FrameImageUploadService {
       });
       if (updated.count !== 1) {
         throw new ConflictException(
-          'This contribution was reviewed by another administrator.',
+          'Cette contribution a été examinée par un autre administrateur.',
         );
       }
       await this.audit.record(transaction, {
@@ -522,7 +522,7 @@ export class FrameImageUploadService {
         action: 'catalogue.image_contribution_approved',
         entityType: 'frame_image_contribution',
         entityId: imageId,
-        description: 'Public frame image contribution approved',
+        description: 'Contribution publique d’image de monture approuvée',
         after: {
           reviewStatus: FrameImageReviewStatus.APPROVED,
           catalogueImageId: catalogueImage.id,
@@ -548,7 +548,7 @@ export class FrameImageUploadService {
       });
       if (!upload) {
         throw new NotFoundException(
-          'Pending public image contribution not found.',
+          'Contribution publique d’image en attente introuvable.',
         );
       }
       const reviewedAt = new Date();
@@ -567,7 +567,7 @@ export class FrameImageUploadService {
       });
       if (!result.count) {
         throw new ConflictException(
-          'This contribution was reviewed by another administrator.',
+          'Cette contribution a été examinée par un autre administrateur.',
         );
       }
       await this.audit.record(transaction, {
@@ -576,7 +576,7 @@ export class FrameImageUploadService {
         action: 'catalogue.image_contribution_rejected',
         entityType: 'frame_image_contribution',
         entityId: imageId,
-        description: 'Public frame image contribution rejected',
+        description: 'Contribution publique d’image de monture rejetée',
         reason: reason.trim(),
         after: { reviewStatus: FrameImageReviewStatus.REJECTED },
       });
@@ -587,7 +587,7 @@ export class FrameImageUploadService {
   private resolveStoragePath(storageKey: string) {
     const filePath = resolve(this.uploadsDirectory, ...storageKey.split('/'));
     if (!filePath.startsWith(`${this.uploadsDirectory}${sep}`)) {
-      throw new ForbiddenException('Invalid image storage path.');
+      throw new ForbiddenException('Chemin de stockage de l’image invalide.');
     }
     return filePath;
   }
@@ -611,7 +611,7 @@ async function readStoredImage(path: string): Promise<Buffer> {
     return await readFile(path);
   } catch (error) {
     if (isMissingFile(error)) {
-      throw new NotFoundException('The image file is missing from storage.');
+      throw new NotFoundException('Le fichier image est introuvable dans le stockage.');
     }
     throw error;
   }

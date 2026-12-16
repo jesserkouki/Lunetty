@@ -30,8 +30,13 @@ cmd /c "docker compose exec -T postgres psql -U $dbUser -d $dbName -v ON_ERROR_S
 ```
 
 `rebaseline-existing-db.sql` inserts the SHA-256 checksum of the new baseline
-and replaces the old three history entries. It includes the same rename mapping
-as `scripts/rename-migrations.sql`; use the combined script above for a database
+and replaces the old three history entries. It also clears an incomplete
+baseline attempt so this procedure can recover if `migrate deploy` was run
+before the rebaseline. It also recognizes the older
+`20261125120000_catalogue_inventory_integrity` name and removes a duplicate
+failed attempt only when that migration is recorded as already applied. It
+includes the same rename mapping as
+`scripts/rename-migrations.sql`; use the combined script above for a database
 with the old baseline, not both scripts separately. Afterward, run
 `prisma migrate deploy`, `prisma migrate status`, and the Prisma schema diff.
 

@@ -4,11 +4,104 @@ const TOKEN_KEY = 'lunetty_token';
 /** Fired on window when an authenticated request comes back 401 (token expired/invalid). */
 export const AUTH_EXPIRED_EVENT = 'auth:expired';
 const SPACE_KEY = 'lunetty_space';
-export type AccountType = 'CLIENT' | 'OPTICIAN';
+export const PENDING_SIGNUP_ROLE_KEY = 'lunetty.signup.role';
+export const PENDING_SIGNUP_PHONE_KEY = 'lunetty.signup.phone';
+export type AccountType =
+  | 'CLIENT'
+  | 'VENDEUR'
+  | 'VENDEUR_PENDING'
+  | 'VENDEUR_REJECTED'
+  | 'OPTICIAN';
+export type SignupRole = 'client' | 'vendeur';
+export type RegistrationStep = 'DETAILS' | 'EMAIL' | 'TELEPHONE' | 'VENDEUR' | 'OFFRE';
+
+export type SellerOfferFeatureSet = Record<string, boolean>;
+
+export type SellerOfferSnapshot = {
+  planId: string;
+  planName: string;
+  price: number;
+  billingPeriod: 'MENSUEL' | 'ANNUEL' | 'UNIQUE';
+  features: SellerOfferFeatureSet;
+  addons: Array<{
+    id: string;
+    name: string;
+    price: number;
+    featureKey: string;
+  }>;
+  totalPrice: number;
+  currency: 'DT';
+};
+
+export type SellerOffer = {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  billingPeriod: 'MENSUEL' | 'ANNUEL' | 'UNIQUE';
+  badge: string | null;
+  displayOrder: number;
+  status: 'ACTIVE' | 'INACTIVE' | 'ARCHIVEE';
+  features: SellerOfferFeatureSet;
+  addons: Array<{
+    id: string;
+    name: string;
+    price: number;
+    featureKey: string;
+    displayOrder: number;
+    active: boolean;
+  }>;
+};
+export const REGISTRATION_ID_KEY = 'lunetty:registration-id';
+export const REGISTRATION_TOKEN_KEY = 'lunetty:registration-token';
+export const REGISTRATION_METHOD_KEY = 'lunetty:registration-method';
+const LEGACY_REGISTRATION_STORAGE_KEYS = [
+  'lunetty.registration.id',
+  'lunetty.registration.token',
+];
+
+export function clearRegistrationStorage() {
+  let failed = false;
+  try {
+    for (const key of [
+      REGISTRATION_ID_KEY,
+      REGISTRATION_TOKEN_KEY,
+      REGISTRATION_METHOD_KEY,
+      ...LEGACY_REGISTRATION_STORAGE_KEYS,
+    ]) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    failed = true;
+  }
+  if (failed) throw new Error('Impossible de supprimer les données locales de cette inscription.');
+}
+
+export function clearSignupStorage() {
+  let failed = false;
+  try {
+    clearRegistrationStorage();
+  } catch {
+    failed = true;
+  }
+  try {
+    window.sessionStorage.removeItem(PENDING_SIGNUP_ROLE_KEY);
+    window.sessionStorage.removeItem(PENDING_SIGNUP_PHONE_KEY);
+  } catch {
+    failed = true;
+  }
+  if (failed) throw new Error('Impossible de supprimer les données locales de cette inscription.');
+}
+
+export type GoogleSignupProfile = {
+  firstName: string;
+  lastName: string;
+  email: string;
+};
 
 export type AuthUser = {
   id: string;
-  role: 'USER' | 'OPTICIEN' | 'ADMIN' | 'SUPER_ADMIN';
+  role: 'CLIENT' | 'VENDEUR' | 'ADMIN' | 'SUPER_ADMIN';
   prenom: string;
   nom: string;
   email: string;
@@ -16,9 +109,41 @@ export type AuthUser = {
   telephone: string | null;
   url_image_profil: string | null;
   langue_preferee: string;
+  offre_vendeur_snapshot?: SellerOfferSnapshot | null;
 };
 
 export type CurrentUser = AuthUser & { name: string; accountType: AccountType };
+
+export type RegistrationDraft = {
+  id: string;
+  role: SignupRole;
+  prenom: string;
+  nom: string;
+  email: string;
+  telephone: string | null;
+  emailVerifie: boolean;
+  telephoneVerifie: boolean;
+  phoneVerificationRequired: boolean;
+  step: RegistrationStep;
+  offerSnapshot?: SellerOfferSnapshot | null;
+};
+
+export type RegistrationStart = {
+  registrationId: string;
+  registrationToken: string;
+  nextStep: 'DETAILS' | 'EMAIL' | 'SMS' | 'VENDEUR';
+  retryAfterSeconds: number;
+  phoneVerificationRequired: boolean;
+  registration?: RegistrationDraft;
+};
+
+export type RegistrationVerificationResult =
+  | { nextStep: 'TELEPHONE' | 'SMS' | 'VENDEUR'; registration: RegistrationDraft }
+  | { result: 'ACTIVE'; user: AuthUser; accessToken: string };
+
+export type EmailRegistrationResult =
+  | RegistrationStart
+  | { result: 'ACTIVE'; user: AuthUser; accessToken: string };
 
 export type ProfilePatch = Partial<
   Pick<
@@ -78,12 +203,12 @@ export const setToken = (token: string | null, remember = true) => {
 
 
 export const getSpace = (): AccountType => {
-  try { return localStorage.getItem(SPACE_KEY) === 'OPTICIAN' ? 'OPTICIAN' : 'CLIENT'; }
+  try { return localStorage.getItem(SPACE_KEY) === 'VENDEUR' || localStorage.getItem(SPACE_KEY) === 'OPTICIAN' ? 'VENDEUR' : 'CLIENT'; }
   catch { return 'CLIENT'; }
 };
 export const setSpace = (space: AccountType | null) => {
   try {
-    if (space) localStorage.setItem(SPACE_KEY, space);
+    if (space) localStorage.setItem(SPACE_KEY, space === 'VENDEUR' || space === 'VENDEUR_PENDING' || space === 'VENDEUR_REJECTED' || space === 'OPTICIAN' ? 'VENDEUR' : 'CLIENT');
     else localStorage.removeItem(SPACE_KEY);
   } catch {}
 };
@@ -94,6 +219,59 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
+}
+
+export function clerkErrorMessage(reason: unknown, fallback: string): string {
+  if (reason instanceof ApiError) return reason.message;
+
+  let error = typeof reason === 'object' && reason !== null
+    ? reason as { errors?: unknown; message?: unknown }
+    : null;
+  if (typeof error?.message === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(error.message);
+      if (typeof parsed === 'object' && parsed !== null) {
+        error = parsed as { errors?: unknown; message?: unknown };
+      }
+    } catch {
+      // Clerk errors can also expose a plain message string.
+    }
+  }
+  const clerkErrors = Array.isArray(error?.errors) ? error.errors : [];
+  const firstError = clerkErrors[0];
+  const detail =
+    typeof firstError === 'object' && firstError !== null
+      ? 'long_message' in firstError && typeof firstError.long_message === 'string'
+        ? firstError.long_message
+        : 'message' in firstError && typeof firstError.message === 'string'
+          ? firstError.message
+          : ''
+      : '';
+  const code =
+    typeof firstError === 'object' && firstError !== null && 'code' in firstError
+      ? firstError.code
+      : undefined;
+
+  if (typeof code === 'string') {
+    const messages: Record<string, string> = {
+      session_exists: 'Une session de connexion précédente a été nettoyée. Réessayez.',
+      form_code_incorrect: 'Le code saisi est incorrect. Vérifiez-le puis réessayez.',
+      form_code_expired: 'Ce code a expiré. Demandez un nouveau code pour continuer.',
+      verification_expired: 'Ce code a expiré. Demandez un nouveau code pour continuer.',
+      form_code_attempts_exceeded: 'Trop de tentatives. Demandez un nouveau code puis réessayez.',
+      verification_too_many_attempts: 'Trop de tentatives. Demandez un nouveau code puis réessayez.',
+      too_many_attempts: 'Trop de tentatives. Réessayez dans quelques minutes.',
+      rate_limit_exceeded: 'Trop de demandes. Réessayez dans quelques minutes.',
+      form_identifier_exists: 'Un compte existe déjà avec cette adresse e-mail. Connectez-vous ou utilisez Google.',
+      form_param_unknown: detail.includes('email_address')
+        ? 'L’inscription par e-mail n’est pas activée dans Clerk. Activez Adresse e-mail et le code de vérification par e-mail dans les paramètres de l’instance.'
+        : fallback,
+    };
+    if (messages[code]) return messages[code];
+    return fallback;
+  }
+
+  return fallback;
 }
 
 const FR_MESSAGES: Record<string, string> = {
@@ -139,9 +317,16 @@ const hasAuthHeader = (headers: HeadersInit | undefined): boolean => {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
+    const headers = new Headers(init.headers);
+    if (
+      typeof FormData === 'undefined' ||
+      !(init.body instanceof FormData)
+    ) {
+      headers.set('Content-Type', 'application/json');
+    }
     res = await fetch(`${API}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...init.headers },
+      headers,
     });
   } catch {
     throw new ApiError(0, 'Impossible de contacter le serveur.');
@@ -163,7 +348,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const authed = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 // ---- endpoints ----
-type AuthResponse = { user: AuthUser; accessToken: string };
+export type AuthResponse = { user: AuthUser; accessToken: string };
 
 export const login = (email: string, password: string) =>
   request<AuthResponse>('/auth/login', {
@@ -171,23 +356,138 @@ export const login = (email: string, password: string) =>
     body: JSON.stringify({ email, password }),
   });
 
-export const register = (input: {
+export const getSignupConfiguration = () =>
+  request<{ emailVerificationRequired: boolean }>('/auth/signup-config');
+
+export const startEmailRegistration = (input: {
+  role: SignupRole;
   prenom: string;
   nom: string;
   email: string;
+  telephone: string;
   password: string;
-  accountType: AccountType;
-}) =>
-  request<AuthResponse>('/auth/register', { method: 'POST', body: JSON.stringify(input) });
+}) => request<EmailRegistrationResult>('/auth/register', {
+  method: 'POST',
+  body: JSON.stringify(input),
+});
+
+export const startGoogleRegistration = (token: string, role: SignupRole) =>
+  request<RegistrationStart>('/auth/register/google', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ role }),
+  });
+
+const registrationHeaders = (token: string) => ({
+  'X-Registration-Token': token,
+});
+
+export const getRegistration = (id: string, token: string) =>
+  request<RegistrationDraft>(`/auth/register/${encodeURIComponent(id)}`, {
+    headers: registrationHeaders(token),
+  });
+
+export const cancelRegistration = (id: string, token: string) =>
+  request<{ cancelled: boolean }>(
+    `/auth/register/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+      headers: registrationHeaders(token),
+    },
+  );
+
+export const getSellerSignupOffers = (id: string, token: string) =>
+  request<SellerOffer[]>(`/auth/register/${encodeURIComponent(id)}/offers`, {
+    headers: registrationHeaders(token),
+  });
+
+export const selectSellerSignupOffer = (
+  id: string,
+  token: string,
+  planId: string,
+  addonIds: string[],
+) =>
+  request<SellerOfferSnapshot>(`/auth/register/${encodeURIComponent(id)}/offer`, {
+    method: 'PUT',
+    headers: registrationHeaders(token),
+    body: JSON.stringify({ planId, addonIds }),
+  });
+
+export const getMySellerOffer = (token: string) =>
+  request<SellerOfferSnapshot>('/auth/seller-offer', {
+    headers: authed(token),
+  });
+
+export const addRegistrationPhone = (
+  id: string,
+  token: string,
+  input: { prenom: string; nom: string; telephone: string },
+) =>
+  request<RegistrationStart | RegistrationVerificationResult>(`/auth/register/${encodeURIComponent(id)}/phone`, {
+    method: 'POST',
+    headers: registrationHeaders(token),
+    body: JSON.stringify(input),
+  });
+
+export const continueRegistration = (id: string, token: string) =>
+  request<RegistrationVerificationResult>(
+    `/auth/register/${encodeURIComponent(id)}/continue`,
+    {
+      method: 'POST',
+      headers: registrationHeaders(token),
+    },
+  );
+
+export const verifyRegistrationCode = (
+  id: string,
+  token: string,
+  channel: 'email' | 'phone',
+  code: string,
+) =>
+  request<RegistrationVerificationResult>(
+    `/auth/register/${encodeURIComponent(id)}/verify-${channel}`,
+    {
+    method: 'POST',
+    headers: registrationHeaders(token),
+    body: JSON.stringify({ code }),
+    },
+  );
+
+export const resendRegistrationCode = (
+  id: string,
+  token: string,
+  channel: 'EMAIL' | 'SMS',
+) =>
+  request<{ sent: boolean; retryAfterSeconds: number }>(
+    `/auth/register/${encodeURIComponent(id)}/resend`,
+    {
+      method: 'POST',
+      headers: registrationHeaders(token),
+      body: JSON.stringify({ channel }),
+    },
+  );
+
+export const submitSellerApplication = (
+  id: string,
+  token: string,
+  form: FormData,
+) =>
+  request<{ result: 'PENDING'; user: AuthUser; accessToken: string }>(
+    `/auth/register/${encodeURIComponent(id)}/seller-application`,
+    {
+      method: 'POST',
+      headers: registrationHeaders(token),
+      body: form,
+    },
+  );
 
 export const fetchMe = (token: string) =>
   request<AuthUser>('/auth/me', { headers: authed(token) });
 
-export const syncClerkUser = (token: string, accountType?: AccountType) =>
+export const syncClerkUser = (token: string) =>
   request<AuthUser>('/auth/clerk/sync', {
     method: 'POST',
     headers: authed(token),
-    body: JSON.stringify({ accountType }),
   });
 
 export const updateProfile = (token: string, patch: ProfilePatch) =>

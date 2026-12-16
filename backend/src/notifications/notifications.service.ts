@@ -56,7 +56,7 @@ export class NotificationsService {
         where: { id: notificationId, utilisateur_id: userId },
         select: { id: true },
       });
-      if (!exists) throw new NotFoundException('Notification not found');
+      if (!exists) throw new NotFoundException('Notification introuvable.');
       return this.prisma.notification.findUniqueOrThrow({
         where: { id: notificationId },
         select: { id: true, statut: true, lu_le: true },

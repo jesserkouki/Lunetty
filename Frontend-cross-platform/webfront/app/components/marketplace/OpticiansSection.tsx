@@ -170,7 +170,7 @@ export default function OpticiansSection({ stores, frames, loading, error }: Pro
         <div>
           <p className="mb-3 text-xs font-semibold uppercase tracking-[0.22em] text-accent">À proximité</p>
           <h2 className="font-serif text-4xl text-stone-900 dark:text-[#f5f0e7] sm:text-5xl">
-            Opticiens près de chez vous
+            Vendeurs près de chez vous
           </h2>
           <p className="mt-3 max-w-2xl text-base leading-7 text-stone-700 dark:text-stone-200">
             Découvrez les maisons optiques et les montures disponibles autour de vous.
@@ -180,7 +180,7 @@ export default function OpticiansSection({ stores, frames, loading, error }: Pro
           href="/opticiens?tri=proximite"
           className="inline-flex min-h-11 shrink-0 items-center gap-2 text-sm font-semibold text-stone-900 transition-opacity hover:opacity-70 dark:text-[#f5f0e7]"
         >
-          Voir tous les opticiens
+          Voir tous les vendeurs
           <MoveRight aria-hidden="true" className="h-4 w-4" />
         </Link>
       </div>
@@ -285,7 +285,7 @@ export default function OpticiansSection({ stores, frames, loading, error }: Pro
             </div>
           ) : (
             <p className="my-8 rounded-2xl border border-stone-300 bg-[#f9f6f0] px-5 py-10 text-center text-base text-stone-700 dark:border-white/10 dark:bg-[#211e19] dark:text-stone-200">
-              Aucun opticien dans cette ville, essayez une autre ville.
+              Aucun vendeur dans cette ville, essayez une autre ville.
             </p>
           )}
         </div>
@@ -305,7 +305,7 @@ export default function OpticiansSection({ stores, frames, loading, error }: Pro
             </>
           ) : (
             <p className="my-8 rounded-2xl border border-stone-300 bg-[#f9f6f0] px-5 py-10 text-center text-base text-stone-700 dark:border-white/10 dark:bg-[#211e19] dark:text-stone-200">
-              Aucun opticien dans cette ville, essayez une autre ville.
+              Aucun vendeur dans cette ville, essayez une autre ville.
             </p>
           )}
         </div>

@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { json, urlencoded } from 'express'; // AJOUT
 import { AppModule, ObserveInstrument } from './app.module';
+import { createValidationException } from './common/validation-messages';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -25,13 +26,14 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
       transform: true,
       transformOptions: { enableImplicitConversion: true },
+      exceptionFactory: createValidationException,
     }),
   );
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('Lunetty API')
+    .setTitle('API Lunetty')
     .setDescription(
-      'Lunetty business API. Platform administration requires an active SUPER_ADMIN bearer token.',
+      'API métier de Lunetty. L’administration de la plateforme nécessite un jeton d’accès actif pour un compte super-administrateur.',
     )
     .setVersion('1.0')
     .addBearerAuth()

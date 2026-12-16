@@ -22,7 +22,7 @@ export default function Footer({
             <LogoWordmark variant={dark ? "gold" : "dark"} size="sm" as="div" spacing="0.14em" />
           </div>
           <p className={`text-sm mt-4 max-w-xs leading-relaxed ${muted}`}>
-            Essayez vos lunettes en 3D et réservez chez un opticien près de chez vous.
+            Essayez vos lunettes en 3D et réservez chez un vendeur près de chez vous.
           </p>
         </div>
         <div className="flex flex-col gap-3">
@@ -32,8 +32,8 @@ export default function Footer({
           <button className={link} onClick={() => onNavigate("catalog")}>Catalogue</button>
         </div>
         <div className="flex flex-col gap-3">
-          <span className={`text-xs font-bold uppercase tracking-widest ${head}`}>Opticiens</span>
-          <button className={link} onClick={() => onNavigate("landing")}>Trouver un opticien</button>
+          <span className={`text-xs font-bold uppercase tracking-widest ${head}`}>Vendeurs</span>
+          <button className={link} onClick={() => onNavigate("landing")}>Trouver un vendeur</button>
           <button className={link} onClick={() => onNavigate("optician-dashboard")}>Espace professionnel</button>
         </div>
         <div className="flex flex-col gap-3">

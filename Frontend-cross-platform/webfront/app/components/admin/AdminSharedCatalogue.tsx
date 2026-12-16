@@ -264,7 +264,7 @@ export function AdminSharedCatalogue() {
           });
         }
       },
-      draft.id ? "Product updated." : "Product created.",
+      draft.id ? "Produit mis à jour." : "Produit créé.",
       draft.id,
     );
     if (saved) setProductDraft(null);
@@ -288,7 +288,7 @@ export function AdminSharedCatalogue() {
               payload,
             )
           : catalogueAdminService.createVariant(draft.productId, payload),
-      draft.id ? "Variant updated." : "Variant added.",
+      draft.id ? "Variante mise à jour." : "Variante ajoutée.",
       draft.productId,
     );
     if (saved) setVariantDraft(null);
@@ -312,15 +312,15 @@ export function AdminSharedCatalogue() {
         draft.id
           ? catalogueAdminService.updateImage(draft.id, payload)
           : catalogueAdminService.createImage(draft.productId, payload),
-      draft.id ? "Image details updated." : "Image added; verification is still required.",
+      draft.id ? "Informations de l’image mises à jour." : "Image ajoutée ; une vérification reste requise.",
       draft.productId,
     );
     if (saved) setImageDraft(null);
   };
 
   const toggleProduct = async (product: CatalogueProduct) => {
-    const action = product.isActive ? "deactivate" : "activate";
-    if (!window.confirm(`Are you sure you want to ${action} ${product.brand} ${product.reference}?`)) {
+    const action = product.isActive ? "désactiver" : "activer";
+    if (!window.confirm(`Voulez-vous vraiment ${action} ${product.brand} ${product.reference} ?`)) {
       return;
     }
     await runMutation(
@@ -328,14 +328,14 @@ export function AdminSharedCatalogue() {
         catalogueAdminService.updateProduct(product.id, {
           isActive: !product.isActive,
         }),
-      `Product ${product.isActive ? "deactivated" : "activated"}.`,
+      `Produit ${product.isActive ? "désactivé" : "activé"}.`,
     );
   };
 
   const archiveVariant = async (variant: CatalogueVariant) => {
     if (
       !window.confirm(
-        "Archive this variant? Its historical image and inventory associations will be preserved.",
+        "Archiver cette variante ? Ses associations historiques aux images et aux stocks seront conservées.",
       )
     ) {
       return;
@@ -346,7 +346,7 @@ export function AdminSharedCatalogue() {
           variant.catalogueProductId,
           variant.id,
         ),
-      "Variant archived.",
+      "Variante archivée.",
       variant.catalogueProductId,
     );
   };
@@ -357,7 +357,7 @@ export function AdminSharedCatalogue() {
         catalogueAdminService.updateImage(image.id, {
           isVerified: !image.isVerified,
         }),
-      image.isVerified ? "Image verification removed." : "Image verified.",
+      image.isVerified ? "Vérification de l’image retirée." : "Image vérifiée.",
       image.catalogueProductId,
     );
   };
@@ -369,12 +369,12 @@ export function AdminSharedCatalogue() {
     let rejectionReason = "";
     if (decision === "reject") {
       const enteredReason = window.prompt(
-        "Provide a reason for rejecting this contribution:",
+        "Indiquez le motif du rejet de cette contribution :",
       );
       if (enteredReason === null) return;
       rejectionReason = enteredReason.trim();
       if (rejectionReason.length < 3 || rejectionReason.length > 500) {
-        setError("Enter a rejection reason between 3 and 500 characters.");
+        setError("Saisissez un motif de rejet entre 3 et 500 caractères.");
         return;
       }
     }
@@ -393,8 +393,8 @@ export function AdminSharedCatalogue() {
       await refresh();
       setNotice(
         decision === "verify"
-          ? "Image verified and added to shared catalogue search."
-          : "Public image contribution rejected.",
+          ? "Image vérifiée et ajoutée à la recherche du catalogue partagé."
+          : "Contribution publique d’image rejetée.",
       );
     } catch (reason) {
       setError(errorMessage(reason));
@@ -404,12 +404,12 @@ export function AdminSharedCatalogue() {
   };
 
   const deleteImage = async (image: CatalogueImage) => {
-    if (!window.confirm("Delete this catalogue image? This cannot be undone.")) {
+    if (!window.confirm("Supprimer cette image du catalogue ? Cette action est irréversible.")) {
       return;
     }
     await runMutation(
       () => catalogueAdminService.deleteImage(image.id),
-      "Image deleted.",
+      "Image supprimée.",
       image.catalogueProductId,
     );
   };
@@ -459,21 +459,21 @@ export function AdminSharedCatalogue() {
   };
 
   const stats = [
-    { label: "Catalogue products", value: summary?.totalProducts ?? 0, tone: "gold" },
-    { label: "Variants", value: summary?.totalVariants ?? 0, tone: "blue" },
-    { label: "Verified images", value: summary?.totalVerifiedImages ?? 0, tone: "green" },
-    { label: "Without verified images", value: summary?.productsWithoutVerifiedImages ?? 0, tone: "orange" },
-    { label: "Active products", value: summary?.activeProducts ?? 0, tone: "violet" },
-    { label: "Archived products", value: summary?.archivedProducts ?? 0, tone: "slate" },
+    { label: "Produits du catalogue", value: summary?.totalProducts ?? 0, tone: "gold" },
+    { label: "Variantes", value: summary?.totalVariants ?? 0, tone: "blue" },
+    { label: "Images vérifiées", value: summary?.totalVerifiedImages ?? 0, tone: "green" },
+    { label: "Sans image vérifiée", value: summary?.productsWithoutVerifiedImages ?? 0, tone: "orange" },
+    { label: "Produits actifs", value: summary?.activeProducts ?? 0, tone: "violet" },
+    { label: "Produits archivés", value: summary?.archivedProducts ?? 0, tone: "slate" },
   ];
 
   return (
     <div className="admin-content catalogue-admin-content">
       <section className="admin-welcome catalogue-welcome">
         <div>
-          <span className="admin-eyebrow">SHARED EYEWEAR CATALOGUE</span>
-          <h2>One trusted catalogue for every shop.</h2>
-          <p>Manage products, colour variants, image metadata and verification.</p>
+          <span className="admin-eyebrow">CATALOGUE OPTIQUE PARTAGÉ</span>
+          <h2>Un catalogue fiable pour toutes les boutiques.</h2>
+          <p>Gérez les produits, les variantes de couleur, les métadonnées des images et leur vérification.</p>
         </div>
         <div className="admin-welcome-icon"><ShieldCheck size={27} /></div>
       </section>
@@ -493,7 +493,7 @@ export function AdminSharedCatalogue() {
       {error && (
         <div className="admin-message is-error" role="alert">
           <span>{error}</span>
-          <button type="button" onClick={() => void refresh()}>Retry</button>
+          <button type="button" onClick={() => void refresh()}>Réessayer</button>
         </div>
       )}
       {notice && <div className="admin-message is-success" role="status">{notice}</div>}
@@ -501,18 +501,18 @@ export function AdminSharedCatalogue() {
       <section className="admin-panel catalogue-contributions-panel">
         <div className="admin-panel-heading catalogue-panel-heading">
           <div>
-            <h3>Public frame image contributions</h3>
+            <h3>Contributions publiques d’images de montures</h3>
             <p>
                 {imageContributions.length}{" "}
                 {contributionFilter === "PENDING"
-                  ? "awaiting review"
+                  ? "en attente de validation"
                   : contributionFilter === "ALL"
                     ? "contributions"
-                    : contributionFilter.toLowerCase() + " contributions"}
-                {" "}· public images enter shared search only after approval.
+                    : (contributionFilter === "APPROVED" ? "approuvées" : "rejetées")}
+                {" "}· les images publiques rejoignent la recherche partagée uniquement après approbation.
             </p>
           </div>
-          <div className="catalogue-contribution-filters" aria-label="Contribution status">
+          <div className="catalogue-contribution-filters" aria-label="Statut des contributions">
             {(["PENDING", "APPROVED", "REJECTED", "ALL"] as const).map((filter) => (
               <button
                 className={`admin-button ${contributionFilter === filter ? "admin-button-primary" : "admin-button-secondary"}`}
@@ -520,7 +520,7 @@ export function AdminSharedCatalogue() {
                 type="button"
                 onClick={() => setContributionFilter(filter)}
               >
-                {filter === "ALL" ? "All" : filter[0] + filter.slice(1).toLowerCase()}
+                {filter === "ALL" ? "Tout" : filter === "PENDING" ? "En attente" : filter === "APPROVED" ? "Approuvé" : "Rejeté"}
               </button>
             ))}
           </div>
@@ -528,14 +528,14 @@ export function AdminSharedCatalogue() {
         {contributionPreviewError && (
           <div className="admin-message is-error" role="alert">
             <span>{contributionPreviewError}</span>
-            <button type="button" onClick={() => void refresh()}>Retry</button>
+            <button type="button" onClick={() => void refresh()}>Réessayer</button>
           </div>
         )}
         {imageContributions.length === 0 ? (
           <div className="catalogue-empty">
             <ImagePlus size={26} />
-            <strong>No public images awaiting review</strong>
-            <span>Private shop images are never listed here.</span>
+            <strong>Aucune image publique en attente de validation</strong>
+            <span>Les images privées des boutiques ne figurent jamais ici.</span>
           </div>
         ) : (
           <div className="catalogue-image-grid">
@@ -557,41 +557,41 @@ export function AdminSharedCatalogue() {
                 <div className="catalogue-image-details">
                   <span className={`admin-status-badge status-${contribution.reviewStatus.toLowerCase()}`}>
                     {contribution.reviewStatus === "PENDING"
-                      ? "Pending administrator review"
+                      ? "En attente de validation par un administrateur"
                       : contribution.reviewStatus === "APPROVED"
-                        ? "Approved and shared"
-                        : "Rejected · private to source shop"}
+                        ? "Approuvée et partagée"
+                        : "Rejetée · privée pour la boutique source"}
                   </span>
                   <strong>{contribution.brand} · {contribution.reference}</strong>
-                  <span>Model: {contribution.model || "Not provided"}</span>
-                  <span>Colour: {contribution.color || "Not provided"}</span>
-                  <span>EAN: {contribution.ean || "Not provided"}</span>
-                  <span>Shop: {contribution.store.nom}</span>
+                  <span>Modèle : {contribution.model || "Non renseigné"}</span>
+                  <span>Couleur : {contribution.color || "Non renseignée"}</span>
+                  <span>EAN : {contribution.ean || "Non renseigné"}</span>
+                  <span>Boutique : {contribution.store.nom}</span>
                   <span>
-                    Uploaded by {contribution.uploader.prenom}{" "}
+                    Téléversée par {contribution.uploader.prenom}{" "}
                     {contribution.uploader.nom}
                   </span>
                   <span>
-                    Source: optician upload · licence: sharing permission covers
-                    Lunetty only; broader usage rights are unknown.
+                    Source : téléversement vendeur · licence : l’autorisation de partage
+                    couvre uniquement Lunetty ; les droits d’usage plus larges sont inconnus.
                   </span>
                   <span>
-                    Submitted {new Date(contribution.createdAt).toLocaleString()}
+                    Soumise le {new Date(contribution.createdAt).toLocaleString()}
                   </span>
                   <span>
-                    Sharing authorization:{" "}
-                    {contribution.publicConsentAt ? "confirmed" : "missing"}
+                    Autorisation de partage :{" "}
+                    {contribution.publicConsentAt ? "confirmée" : "manquante"}
                   </span>
                   {contribution.reviewedAt && (
                     <span>
-                      Reviewed {new Date(contribution.reviewedAt).toLocaleString()}
+                      Validée le {new Date(contribution.reviewedAt).toLocaleString()}
                       {contribution.reviewer
-                        ? ` by ${contribution.reviewer.prenom} ${contribution.reviewer.nom}`
+                        ? ` par ${contribution.reviewer.prenom} ${contribution.reviewer.nom}`
                         : ""}
                     </span>
                   )}
                   {contribution.rejectionReason && (
-                    <span>Rejection reason: {contribution.rejectionReason}</span>
+                    <span>Motif du rejet : {contribution.rejectionReason}</span>
                   )}
                 </div>
                 {contribution.reviewStatus === "PENDING" && (
@@ -607,7 +607,7 @@ export function AdminSharedCatalogue() {
                     {reviewingContributionId === contribution.id
                       ? <LoaderCircle className="admin-spin" size={14} />
                       : <CheckCircle2 size={14} />}
-                    Verify and share
+                    Vérifier et partager
                   </button>
                   <button
                     className="admin-button admin-button-secondary"
@@ -617,7 +617,7 @@ export function AdminSharedCatalogue() {
                       void reviewImageContribution(contribution.id, "reject")
                     }
                   >
-                    Reject
+                    Rejeter
                   </button>
                 </div>
                 )}
@@ -630,26 +630,26 @@ export function AdminSharedCatalogue() {
       <section className="admin-panel catalogue-products-panel">
         <div className="admin-panel-heading catalogue-panel-heading">
           <div>
-            <h3>Catalogue products</h3>
-            <p>{formatNumber(total)} results · page {page} of {totalPages}</p>
+            <h3>Produits du catalogue</h3>
+            <p>{formatNumber(total)} résultats · page {page} sur {totalPages}</p>
           </div>
           <button className="admin-button admin-button-primary" type="button" onClick={() => openProductDraft()}>
-            <Plus size={15} /> Create product
+            <Plus size={15} /> Créer un produit
           </button>
         </div>
         <div className="catalogue-toolbar">
           <form className="admin-search catalogue-search" onSubmit={submitSearch}>
             <Search size={16} aria-hidden="true" />
             <input
-              aria-label="Search catalogue"
-              placeholder="Search brand, model or reference"
+              aria-label="Rechercher dans le catalogue"
+              placeholder="Rechercher une marque, un modèle ou une référence"
               value={searchText}
               onChange={(event) => setSearchText(event.target.value)}
             />
-            <button type="submit">Search</button>
+            <button type="submit">Rechercher</button>
           </form>
           <label>
-            <span className="catalogue-sr-only">Product type</span>
+            <span className="catalogue-sr-only">Type de produit</span>
             <select
               value={typeFilter}
               onChange={(event) => {
@@ -658,12 +658,12 @@ export function AdminSharedCatalogue() {
                 setPage(1);
               }}
             >
-              <option value="">All product types</option>
+              <option value="">Tous les types de produits</option>
               {productTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           <label>
-            <span className="catalogue-sr-only">Product status</span>
+            <span className="catalogue-sr-only">Statut du produit</span>
             <select
               value={activeFilter}
               onChange={(event) => {
@@ -672,30 +672,30 @@ export function AdminSharedCatalogue() {
                 setPage(1);
               }}
             >
-              <option value="">All statuses</option>
-              <option value="active">Active</option>
-              <option value="archived">Archived</option>
+              <option value="">Tous les statuts</option>
+              <option value="active">Actifs</option>
+              <option value="archived">Archivés</option>
             </select>
           </label>
         </div>
         {loading ? (
-          <div className="catalogue-loading"><LoaderCircle className="admin-spin" size={20} /> Loading catalogue…</div>
+          <div className="catalogue-loading"><LoaderCircle className="admin-spin" size={20} /> Chargement du catalogue…</div>
         ) : products.length === 0 ? (
           <div className="catalogue-empty">
             <ImagePlus size={26} />
-            <strong>No products found</strong>
-            <span>Try changing the filters or create the first catalogue product.</span>
+            <strong>Aucun produit trouvé</strong>
+            <span>Modifiez les filtres ou créez le premier produit du catalogue.</span>
           </div>
         ) : (
           <div className="admin-table-wrap">
             <table className="admin-table catalogue-table">
               <thead>
                 <tr>
-                  <th>Product</th>
+                  <th>Produit</th>
                   <th>Type</th>
-                  <th>Variants</th>
+                  <th>Variantes</th>
                   <th>Images</th>
-                  <th>Status</th>
+                  <th>Statut</th>
                   <th><span className="catalogue-sr-only">Actions</span></th>
                 </tr>
               </thead>
@@ -715,19 +715,19 @@ export function AdminSharedCatalogue() {
                           <span>
                             <strong>{product.brand}</strong>
                             <small>{product.model || product.reference}</small>
-                            <small>Ref. {product.reference}</small>
+                            <small>Réf. {product.reference}</small>
                           </span>
                         </div>
                       </td>
                       <td>{productTypeName(product.productType)}</td>
                       <td>{product.variants.length}</td>
-                      <td><span className={`admin-status-badge ${hasVerifiedImage ? "status-active" : "status-pending_verification"}`}>{hasVerifiedImage ? "Verified image" : "No verified image"}</span></td>
-                      <td><span className={`admin-status-badge ${product.isActive ? "status-active" : "status-deactivated"}`}>{product.isActive ? "Active" : "Archived"}</span></td>
+                      <td><span className={`admin-status-badge ${hasVerifiedImage ? "status-active" : "status-pending_verification"}`}>{hasVerifiedImage ? "Image vérifiée" : "Sans image vérifiée"}</span></td>
+                      <td><span className={`admin-status-badge ${product.isActive ? "status-active" : "status-deactivated"}`}>{product.isActive ? "Actif" : "Archivé"}</span></td>
                       <td>
                         <div className="catalogue-row-actions">
-                          <button className="admin-icon-button" type="button" title="View product details" aria-label={`View ${product.brand} ${product.reference}`} onClick={() => void loadDetail(product.id)}><Eye size={15} /></button>
-                          <button className="admin-icon-button" type="button" title="Edit product" aria-label={`Edit ${product.brand} ${product.reference}`} onClick={() => openProductDraft(product)}><Edit2 size={15} /></button>
-                          <button className="admin-icon-button" type="button" title={product.isActive ? "Deactivate product" : "Activate product"} aria-label={product.isActive ? "Deactivate product" : "Activate product"} onClick={() => void toggleProduct(product)}><Archive size={15} /></button>
+                          <button className="admin-icon-button" type="button" title="Voir les détails du produit" aria-label={`Voir ${product.brand} ${product.reference}`} onClick={() => void loadDetail(product.id)}><Eye size={15} /></button>
+                          <button className="admin-icon-button" type="button" title="Modifier le produit" aria-label={`Modifier ${product.brand} ${product.reference}`} onClick={() => openProductDraft(product)}><Edit2 size={15} /></button>
+                          <button className="admin-icon-button" type="button" title={product.isActive ? "Désactiver le produit" : "Activer le produit"} aria-label={product.isActive ? "Désactiver le produit" : "Activer le produit"} onClick={() => void toggleProduct(product)}><Archive size={15} /></button>
                         </div>
                       </td>
                     </tr>
@@ -738,10 +738,10 @@ export function AdminSharedCatalogue() {
           </div>
         )}
         <div className="catalogue-pagination">
-          <span>Showing {products.length ? (page - 1) * 20 + 1 : 0}–{Math.min(page * 20, total)} of {formatNumber(total)}</span>
+          <span>Affichage {products.length ? (page - 1) * 20 + 1 : 0}–{Math.min(page * 20, total)} sur {formatNumber(total)}</span>
           <div>
-            <button className="admin-icon-button" type="button" aria-label="Previous page" disabled={page <= 1 || loading} onClick={() => { setLoading(true); setPage((current) => current - 1); }}><ChevronLeft size={16} /></button>
-            <button className="admin-icon-button" type="button" aria-label="Next page" disabled={page >= totalPages || loading} onClick={() => { setLoading(true); setPage((current) => current + 1); }}><ChevronRight size={16} /></button>
+            <button className="admin-icon-button" type="button" aria-label="Page précédente" disabled={page <= 1 || loading} onClick={() => { setLoading(true); setPage((current) => current - 1); }}><ChevronLeft size={16} /></button>
+            <button className="admin-icon-button" type="button" aria-label="Page suivante" disabled={page >= totalPages || loading} onClick={() => { setLoading(true); setPage((current) => current + 1); }}><ChevronRight size={16} /></button>
           </div>
         </div>
       </section>
@@ -755,41 +755,41 @@ export function AdminSharedCatalogue() {
         }}>
           <section className="admin-plan-modal catalogue-detail-modal" role="dialog" aria-modal="true" aria-labelledby="catalogue-detail-title">
             {detailLoading || !detail ? (
-              <div className="catalogue-loading"><LoaderCircle className="admin-spin" size={20} /> Loading product…</div>
+              <div className="catalogue-loading"><LoaderCircle className="admin-spin" size={20} /> Chargement du produit…</div>
             ) : (
               <>
                 <div className="admin-modal-heading">
-                  <div><span className="admin-eyebrow">CATALOGUE PRODUCT</span><h2 id="catalogue-detail-title">{detail.brand} · {detail.reference}</h2></div>
-                  <button className="admin-icon-button" type="button" aria-label="Close product details" onClick={() => setDetail(null)}><X size={16} /></button>
+                  <div><span className="admin-eyebrow">PRODUIT DU CATALOGUE</span><h2 id="catalogue-detail-title">{detail.brand} · {detail.reference}</h2></div>
+                  <button className="admin-icon-button" type="button" aria-label="Fermer les détails du produit" onClick={() => setDetail(null)}><X size={16} /></button>
                 </div>
                 <div className="catalogue-detail-summary">
-                  <span><small>Model</small><strong>{detail.model || "—"}</strong></span>
+                  <span><small>Modèle</small><strong>{detail.model || "—"}</strong></span>
                   <span><small>Type</small><strong>{productTypeName(detail.productType)}</strong></span>
-                  <span><small>Status</small><strong>{detail.isActive ? "Active" : "Archived"}</strong></span>
+                  <span><small>Statut</small><strong>{detail.isActive ? "Actif" : "Archivé"}</strong></span>
                 </div>
                 <div className="catalogue-detail-actions">
-                  <button className="admin-button admin-button-secondary" type="button" onClick={() => openProductDraft(detail)}><Edit2 size={14} /> Edit product</button>
-                  <button className="admin-button admin-button-secondary" type="button" onClick={() => openVariantDraft(detail.id)}><Plus size={14} /> Add variant</button>
-                  <button className="admin-button admin-button-primary" type="button" onClick={() => openImageDraft(detail)}><ImagePlus size={14} /> Add image</button>
+                  <button className="admin-button admin-button-secondary" type="button" onClick={() => openProductDraft(detail)}><Edit2 size={14} /> Modifier le produit</button>
+                  <button className="admin-button admin-button-secondary" type="button" onClick={() => openVariantDraft(detail.id)}><Plus size={14} /> Ajouter une variante</button>
+                  <button className="admin-button admin-button-primary" type="button" onClick={() => openImageDraft(detail)}><ImagePlus size={14} /> Ajouter une image</button>
                 </div>
                 <section className="catalogue-detail-section">
-                  <div className="catalogue-subheading"><div><h3>Colour variants</h3><p>Archived variants remain available for historical associations.</p></div></div>
+                  <div className="catalogue-subheading"><div><h3>Variantes de couleur</h3><p>Les variantes archivées restent disponibles pour les associations historiques.</p></div></div>
                   {detail.variants.length === 0 ? (
-                    <div className="catalogue-inline-empty">No variants have been added.</div>
+                    <div className="catalogue-inline-empty">Aucune variante n’a été ajoutée.</div>
                   ) : (
                     <div className="admin-table-wrap">
                       <table className="admin-table catalogue-variant-table">
-                        <thead><tr><th>Colour</th><th>Code</th><th>EAN / barcode</th><th>Images</th><th>Status</th><th><span className="catalogue-sr-only">Actions</span></th></tr></thead>
+                        <thead><tr><th>Couleur</th><th>Code</th><th>EAN / code-barres</th><th>Images</th><th>Statut</th><th><span className="catalogue-sr-only">Actions</span></th></tr></thead>
                         <tbody>{detail.variants.map((variant) => (
                           <tr key={variant.id}>
-                            <td><strong>{variant.colorName || "Unnamed colour"}</strong></td>
+                            <td><strong>{variant.colorName || "Couleur sans nom"}</strong></td>
                             <td>{variant.colorCode || "—"}</td>
                             <td>{variant.ean || "—"}</td>
                             <td>{variant.images.length}</td>
-                            <td><span className={`admin-status-badge ${variant.deletedAt ? "status-deactivated" : variant.isActive ? "status-active" : "status-pending_verification"}`}>{variant.deletedAt ? "Archived" : variant.isActive ? "Active" : "Inactive"}</span></td>
+                            <td><span className={`admin-status-badge ${variant.deletedAt ? "status-deactivated" : variant.isActive ? "status-active" : "status-pending_verification"}`}>{variant.deletedAt ? "Archivée" : variant.isActive ? "Active" : "Inactive"}</span></td>
                             <td><div className="catalogue-row-actions">
-                              <button className="admin-icon-button" type="button" title="Edit variant" aria-label="Edit variant" disabled={Boolean(variant.deletedAt)} onClick={() => openVariantDraft(detail.id, variant)}><Edit2 size={14} /></button>
-                              {!variant.deletedAt && <button className="admin-icon-button" type="button" title="Archive variant" aria-label="Archive variant" onClick={() => void archiveVariant(variant)}><Archive size={14} /></button>}
+                              <button className="admin-icon-button" type="button" title="Modifier la variante" aria-label="Modifier la variante" disabled={Boolean(variant.deletedAt)} onClick={() => openVariantDraft(detail.id, variant)}><Edit2 size={14} /></button>
+                              {!variant.deletedAt && <button className="admin-icon-button" type="button" title="Archiver la variante" aria-label="Archiver la variante" onClick={() => void archiveVariant(variant)}><Archive size={14} /></button>}
                             </div></td>
                           </tr>
                         ))}</tbody>
@@ -798,9 +798,9 @@ export function AdminSharedCatalogue() {
                   )}
                 </section>
                 <section className="catalogue-detail-section">
-                  <div className="catalogue-subheading"><div><h3>Product images</h3><p>Verified images can appear in optician suggestions.</p></div></div>
+                  <div className="catalogue-subheading"><div><h3>Images du produit</h3><p>Les images vérifiées peuvent apparaître dans les suggestions aux vendeurs.</p></div></div>
                   {detail.images.length === 0 ? (
-                    <div className="catalogue-inline-empty">No images have been added.</div>
+                    <div className="catalogue-inline-empty">Aucune image n’a été ajoutée.</div>
                   ) : (
                     <div className="catalogue-image-grid">
                       {detail.images.map((image) => (
@@ -826,14 +826,14 @@ export function AdminSharedCatalogue() {
       {productDraft && (
         <div className="admin-modal-backdrop catalogue-backdrop">
           <form className="admin-plan-modal" onSubmit={(event) => void saveProduct(event)}>
-            <ModalHeading title={productDraft.id ? "Edit product" : "Create product"} onClose={() => setProductDraft(null)} />
+            <ModalHeading title={productDraft.id ? "Modifier le produit" : "Créer un produit"} onClose={() => setProductDraft(null)} />
             <div className="admin-form-grid">
-              <label>Brand<input required maxLength={120} value={productDraft.brand} onChange={(event) => setProductDraft({ ...productDraft, brand: event.target.value })} /></label>
-              <label>Reference<input required maxLength={160} value={productDraft.reference} onChange={(event) => setProductDraft({ ...productDraft, reference: event.target.value })} /></label>
-              <label>Model<input maxLength={160} value={productDraft.model} onChange={(event) => setProductDraft({ ...productDraft, model: event.target.value })} /></label>
-              <label>Product type<select value={productDraft.productType} onChange={(event) => setProductDraft({ ...productDraft, productType: event.target.value as CatalogueProductType })}>{productTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+              <label>Marque<input required maxLength={120} value={productDraft.brand} onChange={(event) => setProductDraft({ ...productDraft, brand: event.target.value })} /></label>
+              <label>Référence<input required maxLength={160} value={productDraft.reference} onChange={(event) => setProductDraft({ ...productDraft, reference: event.target.value })} /></label>
+              <label>Modèle<input maxLength={160} value={productDraft.model} onChange={(event) => setProductDraft({ ...productDraft, model: event.target.value })} /></label>
+              <label>Type de produit<select value={productDraft.productType} onChange={(event) => setProductDraft({ ...productDraft, productType: event.target.value as CatalogueProductType })}>{productTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
             </div>
-            <ModalActions saving={saving} onCancel={() => setProductDraft(null)} submitLabel={productDraft.id ? "Save changes" : "Create product"} />
+            <ModalActions saving={saving} onCancel={() => setProductDraft(null)} submitLabel={productDraft.id ? "Enregistrer les modifications" : "Créer le produit"} />
           </form>
         </div>
       )}
@@ -841,13 +841,13 @@ export function AdminSharedCatalogue() {
       {variantDraft && (
         <div className="admin-modal-backdrop catalogue-backdrop">
           <form className="admin-plan-modal" onSubmit={(event) => void saveVariant(event)}>
-            <ModalHeading title={variantDraft.id ? "Edit variant" : "Add colour variant"} onClose={() => setVariantDraft(null)} />
+            <ModalHeading title={variantDraft.id ? "Modifier la variante" : "Ajouter une variante de couleur"} onClose={() => setVariantDraft(null)} />
             <div className="admin-form-grid">
-              <label>Colour name<input maxLength={100} value={variantDraft.colorName} onChange={(event) => setVariantDraft({ ...variantDraft, colorName: event.target.value })} placeholder="Black / matte" /></label>
-              <label>Colour code<input maxLength={60} value={variantDraft.colorCode} onChange={(event) => setVariantDraft({ ...variantDraft, colorCode: event.target.value })} /></label>
-              <label className="admin-span-two">EAN / barcode<input minLength={8} maxLength={14} value={variantDraft.ean} onChange={(event) => setVariantDraft({ ...variantDraft, ean: event.target.value })} /></label>
+              <label>Nom de couleur<input maxLength={100} value={variantDraft.colorName} onChange={(event) => setVariantDraft({ ...variantDraft, colorName: event.target.value })} placeholder="Noir / mat" /></label>
+              <label>Code couleur<input maxLength={60} value={variantDraft.colorCode} onChange={(event) => setVariantDraft({ ...variantDraft, colorCode: event.target.value })} /></label>
+              <label className="admin-span-two">EAN / code-barres<input minLength={8} maxLength={14} value={variantDraft.ean} onChange={(event) => setVariantDraft({ ...variantDraft, ean: event.target.value })} /></label>
             </div>
-            <ModalActions saving={saving} onCancel={() => setVariantDraft(null)} submitLabel={variantDraft.id ? "Save changes" : "Add variant"} />
+            <ModalActions saving={saving} onCancel={() => setVariantDraft(null)} submitLabel={variantDraft.id ? "Enregistrer les modifications" : "Ajouter la variante"} />
           </form>
         </div>
       )}
@@ -855,18 +855,18 @@ export function AdminSharedCatalogue() {
       {imageDraft && (
         <div className="admin-modal-backdrop catalogue-backdrop">
           <form className="admin-plan-modal" onSubmit={(event) => void saveImage(event)}>
-            <ModalHeading title={imageDraft.id ? "Edit image metadata" : "Add catalogue image"} onClose={() => setImageDraft(null)} />
-            <div className="catalogue-form-note"><CircleAlert size={16} /> New images are unverified and will not appear in optician suggestions until verified.</div>
+            <ModalHeading title={imageDraft.id ? "Modifier les métadonnées de l’image" : "Ajouter une image au catalogue"} onClose={() => setImageDraft(null)} />
+            <div className="catalogue-form-note"><CircleAlert size={16} /> Les nouvelles images ne sont pas vérifiées et n’apparaîtront pas dans les suggestions aux vendeurs avant validation.</div>
             <div className="admin-form-grid">
-              <label className="admin-span-two">Image URL<input type="url" required maxLength={2048} value={imageDraft.imageUrl} onChange={(event) => setImageDraft({ ...imageDraft, imageUrl: event.target.value })} /></label>
-              <label>Storage key (optional)<input maxLength={1024} value={imageDraft.storageKey} onChange={(event) => setImageDraft({ ...imageDraft, storageKey: event.target.value })} /></label>
-              <label>Image source<input required maxLength={40} value={imageDraft.imageSource} onChange={(event) => setImageDraft({ ...imageDraft, imageSource: event.target.value })} placeholder="Licensed / internal" /></label>
-              <label className="admin-span-two">Source URL<input type="url" maxLength={2048} value={imageDraft.sourceUrl} onChange={(event) => setImageDraft({ ...imageDraft, sourceUrl: event.target.value })} /></label>
-              <label className="admin-span-two">Licence information<textarea rows={3} value={imageDraft.licenseInformation} onChange={(event) => setImageDraft({ ...imageDraft, licenseInformation: event.target.value })} /></label>
-              <label className="admin-span-two">Image applies to<select value={imageDraft.variantId} onChange={(event) => setImageDraft({ ...imageDraft, variantId: event.target.value })}><option value="">Whole product</option>{imageDraft.variants.filter((variant) => !variant.deletedAt || variant.id === imageDraft.variantId).map((variant) => <option key={variant.id} value={variant.id}>{variant.colorName || variant.colorCode || "Variant"}{variant.ean ? ` · ${variant.ean}` : ""}{variant.deletedAt ? " · archived" : ""}</option>)}</select></label>
+              <label className="admin-span-two">URL de l’image<input type="url" required maxLength={2048} value={imageDraft.imageUrl} onChange={(event) => setImageDraft({ ...imageDraft, imageUrl: event.target.value })} /></label>
+              <label>Clé de stockage (facultatif)<input maxLength={1024} value={imageDraft.storageKey} onChange={(event) => setImageDraft({ ...imageDraft, storageKey: event.target.value })} /></label>
+              <label>Source de l’image<input required maxLength={40} value={imageDraft.imageSource} onChange={(event) => setImageDraft({ ...imageDraft, imageSource: event.target.value })} placeholder="Sous licence / interne" /></label>
+              <label className="admin-span-two">URL source<input type="url" maxLength={2048} value={imageDraft.sourceUrl} onChange={(event) => setImageDraft({ ...imageDraft, sourceUrl: event.target.value })} /></label>
+              <label className="admin-span-two">Informations sur la licence<textarea rows={3} value={imageDraft.licenseInformation} onChange={(event) => setImageDraft({ ...imageDraft, licenseInformation: event.target.value })} /></label>
+              <label className="admin-span-two">Image applicable à<select value={imageDraft.variantId} onChange={(event) => setImageDraft({ ...imageDraft, variantId: event.target.value })}><option value="">Produit entier</option>{imageDraft.variants.filter((variant) => !variant.deletedAt || variant.id === imageDraft.variantId).map((variant) => <option key={variant.id} value={variant.id}>{variant.colorName || variant.colorCode || "Variante"}{variant.ean ? ` · ${variant.ean}` : ""}{variant.deletedAt ? " · archivée" : ""}</option>)}</select></label>
             </div>
-            <label className="admin-checkbox-row"><input type="checkbox" checked={imageDraft.isPrimary} onChange={(event) => setImageDraft({ ...imageDraft, isPrimary: event.target.checked })} /><span>Set as primary image for this product or variant</span></label>
-            <ModalActions saving={saving} onCancel={() => setImageDraft(null)} submitLabel={imageDraft.id ? "Save changes" : "Add image"} />
+            <label className="admin-checkbox-row"><input type="checkbox" checked={imageDraft.isPrimary} onChange={(event) => setImageDraft({ ...imageDraft, isPrimary: event.target.checked })} /><span>Définir comme image principale de ce produit ou de cette variante</span></label>
+            <ModalActions saving={saving} onCancel={() => setImageDraft(null)} submitLabel={imageDraft.id ? "Enregistrer les modifications" : "Ajouter l’image"} />
           </form>
         </div>
       )}
@@ -894,24 +894,24 @@ function ImageCard({
     <article className="catalogue-image-card">
       <div className="catalogue-image-preview">
         <Image src={image.imageUrl} alt={`${product.brand} ${variant?.colorName ?? ""}`} width={250} height={150} unoptimized />
-        <span className={`admin-status-badge ${image.isVerified ? "status-active" : "status-pending_verification"}`}>{image.isVerified ? "Verified" : "Unverified"}</span>
+        <span className={`admin-status-badge ${image.isVerified ? "status-active" : "status-pending_verification"}`}>{image.isVerified ? "Vérifiée" : "Non vérifiée"}</span>
       </div>
       <div className="catalogue-image-copy">
-        <strong>{image.variantId ? variant?.colorName || variant?.colorCode || "Variant image" : "Product-wide image"}</strong>
-        <small>Source: {image.imageSource}</small>
-        <small>Licence: {image.licenseInformation || "Not specified"}</small>
-        <small>Added: {new Date(image.createdAt).toLocaleString()}</small>
+        <strong>{image.variantId ? variant?.colorName || variant?.colorCode || "Image de variante" : "Image globale du produit"}</strong>
+        <small>Source : {image.imageSource}</small>
+        <small>Licence : {image.licenseInformation || "Non renseignée"}</small>
+        <small>Ajoutée le : {new Date(image.createdAt).toLocaleString()}</small>
         {image.verifiedBy && (
           <small>
-            Last verified by: {image.verifiedBy.prenom} {image.verifiedBy.nom}
+            Dernière vérification par : {image.verifiedBy.prenom} {image.verifiedBy.nom}
           </small>
         )}
-        {image.sourceUrl && <a href={image.sourceUrl} target="_blank" rel="noreferrer">View source</a>}
+        {image.sourceUrl && <a href={image.sourceUrl} target="_blank" rel="noreferrer">Voir la source</a>}
       </div>
       <div className="catalogue-image-actions">
-        <button className="admin-button admin-button-secondary" type="button" disabled={saving} onClick={onEdit}><Edit2 size={13} /> Edit</button>
-        <button className="admin-button admin-button-secondary" type="button" disabled={saving} onClick={onVerify}>{image.isVerified ? "Unverify" : "Verify"}</button>
-        <button className="admin-icon-button" type="button" disabled={saving} aria-label="Delete image" onClick={onDelete}><Trash2 size={14} /></button>
+        <button className="admin-button admin-button-secondary" type="button" disabled={saving} onClick={onEdit}><Edit2 size={13} /> Modifier</button>
+        <button className="admin-button admin-button-secondary" type="button" disabled={saving} onClick={onVerify}>{image.isVerified ? "Retirer la vérification" : "Vérifier"}</button>
+        <button className="admin-icon-button" type="button" disabled={saving} aria-label="Supprimer l’image" onClick={onDelete}><Trash2 size={14} /></button>
       </div>
     </article>
   );
@@ -921,7 +921,7 @@ function ModalHeading({ title, onClose }: { title: string; onClose: () => void }
   return (
     <div className="admin-modal-heading">
       <h2>{title}</h2>
-      <button className="admin-icon-button" type="button" aria-label="Close dialog" onClick={onClose}><X size={16} /></button>
+      <button className="admin-icon-button" type="button" aria-label="Fermer la boîte de dialogue" onClick={onClose}><X size={16} /></button>
     </div>
   );
 }
@@ -937,7 +937,7 @@ function ModalActions({
 }) {
   return (
     <div className="admin-modal-actions">
-      <button className="admin-button admin-button-secondary" type="button" disabled={saving} onClick={onCancel}>Cancel</button>
+      <button className="admin-button admin-button-secondary" type="button" disabled={saving} onClick={onCancel}>Annuler</button>
       <button className="admin-button admin-button-primary" type="submit" disabled={saving}>{saving && <LoaderCircle className="admin-spin" size={14} />}{submitLabel}</button>
     </div>
   );
@@ -967,5 +967,5 @@ function formatNumber(value: number) {
 function errorMessage(reason: unknown) {
   return reason instanceof ApiError
     ? reason.message
-    : "The catalogue request could not be completed. Please retry.";
+    : "La requête du catalogue n’a pas pu être effectuée. Veuillez réessayer.";
 }

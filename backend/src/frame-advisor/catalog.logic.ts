@@ -82,7 +82,7 @@ export function canonicalMaterial(raw?: string | null): string | null {
   return null;
 }
 
-/** Seuils indicatifs sur la largeur de monture (mm). À ajuster avec vos opticiens. */
+/** Seuils indicatifs sur la largeur de monture (mm). À ajuster avec vos vendeurs. */
 export function widthClass(mm?: number | null): 'small' | 'medium' | 'large' | null {
   if (mm == null || !Number.isFinite(mm) || mm <= 0) return null;
   if (mm < 130) return 'small';

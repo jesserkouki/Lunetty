@@ -5,19 +5,23 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Check, ChevronDown, ChevronRight, Circle, Diamond, Glasses, Grid2X2, Heart,
-  LayoutGrid, Search, SlidersHorizontal, X,
+  LayoutGrid, Search, ShoppingBag, SlidersHorizontal, X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FrameCard } from "./MarketplaceUI";
+import type { StorefrontProductAction } from "./ProductCard";
 import PageHero from "./PageHero";
 import { useMarketplaceData } from "./useMarketplaceData";
 import type { Frame } from "../../lib/marketplace-types";
 import { getFrameHref } from "../../lib/marketplace";
 import { useReducedMotion } from "../../../lib/motion/useReducedMotion";
+import { useCart } from "@/contexts/CartContext";
 
 type Filters = {
   query: string;
   shape: string;
+  category: string[];
+  condition: string[];
   style: string[];
   color: string[];
   material: string[];
@@ -32,6 +36,8 @@ type Filters = {
 const EMPTY_FILTERS: Filters = {
   query: "",
   shape: "",
+  category: [],
+  condition: [],
   style: [],
   color: [],
   material: [],
@@ -52,17 +58,19 @@ const SORT_OPTIONS = [
   ["prix-decroissant", "Prix décroissant"],
 ] as const;
 
-function readFiltersFromUrl(minPrice: number, maxPrice: number): Filters {
+function readFiltersFromUrl(minPrice: number, maxPrice: number, shopScoped: boolean): Filters {
   const params = new URLSearchParams(window.location.search);
   const price = params.get("prix")?.split(":").map(Number);
   return {
     query: params.get("q") ?? "",
     shape: params.get("forme") ?? "",
+    category: params.getAll("categorie").flatMap((value) => value.split(",")).filter(Boolean),
+    condition: params.getAll("etat").flatMap((value) => value.split(",")).filter(Boolean),
     style: params.getAll("style").flatMap((value) => value.split(",")).filter(Boolean),
     color: params.getAll("couleur").flatMap((value) => value.split(",")).filter(Boolean),
     material: params.getAll("matiere").flatMap((value) => value.split(",")).filter(Boolean),
     brand: params.get("marque") ?? "",
-    store: params.get("opticien") ?? "",
+    store: shopScoped ? "" : params.get("opticien") ?? "",
     minPrice: price && Number.isFinite(price[0]) ? Math.max(minPrice, price[0]) : minPrice,
     maxPrice: price && Number.isFinite(price[1]) ? Math.min(maxPrice, price[1]) : maxPrice,
     sort: SORT_OPTIONS.some(([value]) => value === params.get("tri"))
@@ -76,6 +84,8 @@ function filtersToSearchParams(filters: Filters, defaults: Filters) {
   const params = new URLSearchParams();
   if (filters.query.trim()) params.set("q", filters.query.trim());
   if (filters.shape) params.set("forme", filters.shape);
+  if (filters.category.length) params.set("categorie", filters.category.join(","));
+  if (filters.condition.length) params.set("etat", filters.condition.join(","));
   if (filters.style.length) params.set("style", filters.style.join(","));
   if (filters.color.length) params.set("couleur", filters.color.join(","));
   if (filters.material.length) params.set("matiere", filters.material.join(","));
@@ -91,10 +101,12 @@ function filtersToSearchParams(filters: Filters, defaults: Filters) {
 
 function matches(frame: Frame, filters: Filters) {
   const search = filters.query.trim().toLocaleLowerCase("fr");
-  const searchable = `${frame.name} ${frame.brand} ${frame.storeName} ${frame.city}`.toLocaleLowerCase("fr");
+  const searchable = `${frame.name} ${frame.brand} ${frame.category} ${frame.condition ?? ""} ${frame.storeName} ${frame.city}`.toLocaleLowerCase("fr");
   if (search && !searchable.includes(search)) return false;
   if (filters.sponsored && !frame.sponsored) return false;
   if (filters.shape && !frame.faceShapes.includes(filters.shape)) return false;
+  if (filters.category.length && !filters.category.includes(frame.category)) return false;
+  if (filters.condition.length && (!frame.condition || !filters.condition.includes(frame.condition))) return false;
   if (filters.style.length && !filters.style.includes(frame.style)) return false;
   if (filters.color.length && !filters.color.includes(frame.color)) return false;
   if (filters.material.length && !filters.material.includes(frame.material)) return false;
@@ -142,6 +154,7 @@ function colorValue(name: string) {
 
 function countActiveFilters(filters: Filters, defaults: Filters) {
   return Number(Boolean(filters.shape)) +
+    filters.category.length + filters.condition.length +
     filters.style.length + filters.color.length + filters.material.length +
     Number(Boolean(filters.brand)) + Number(Boolean(filters.store)) +
     Number(filters.minPrice !== defaults.minPrice || filters.maxPrice !== defaults.maxPrice) +
@@ -161,11 +174,13 @@ function ShapeGlyph({ name }: { name: string }) {
 
 export default function CataloguePage() {
   const data = useMarketplaceData();
-  return <CatalogueExperience {...data} />;
+  const { addItem } = useCart();
+  return <CatalogueExperience {...data} onAddToCart={addItem} />;
 }
 
 export function CatalogueExperience({
-  frames,
+  frames: sourceFrames,
+  storeId,
   isDemo,
   notice,
   error,
@@ -174,8 +189,11 @@ export function CatalogueExperience({
   showIntro = true,
   showDemoNotice = true,
   stickyFilters = true,
+  onManageStorefrontProduct,
+  onAddToCart,
 }: {
   frames: Frame[];
+  storeId?: string;
   isDemo: boolean;
   notice?: string;
   error?: string;
@@ -184,7 +202,18 @@ export function CatalogueExperience({
   showIntro?: boolean;
   showDemoNotice?: boolean;
   stickyFilters?: boolean;
+  onManageStorefrontProduct?: (
+    frame: Frame,
+    action: StorefrontProductAction,
+  ) => void;
+  onAddToCart?: (frame: Frame) => void;
 }) {
+  const frames = useMemo(
+    () => storeId
+      ? sourceFrames.filter((frame) => frame.storeId === storeId)
+      : sourceFrames,
+    [sourceFrames, storeId],
+  );
   const reducedMotion = useReducedMotion();
   const searchRef = useRef<HTMLInputElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
@@ -201,6 +230,23 @@ export function CatalogueExperience({
   const [compact, setCompact] = useState(false);
   const [visibleCount, setVisibleCount] = useState(8);
   const [quickView, setQuickView] = useState<Frame | null>(null);
+  const [addedFrame, setAddedFrame] = useState<Frame | null>(null);
+  const [cartError, setCartError] = useState<string | null>(null);
+
+  const addFrameToCart = (frame: Frame) => {
+    if (!onAddToCart) return;
+    try {
+      onAddToCart(frame);
+      setCartError(null);
+      setAddedFrame(frame);
+    } catch (addError) {
+      setCartError(
+        addError instanceof Error
+          ? addError.message
+          : "Impossible d’ajouter ce produit au panier.",
+      );
+    }
+  };
 
   const priceBounds = useMemo(() => ({
     min: frames.length ? Math.min(...frames.map((frame) => frame.price)) : 0,
@@ -214,21 +260,21 @@ export function CatalogueExperience({
 
   useEffect(() => {
     const initial = window.requestAnimationFrame(() => {
-      const next = readFiltersFromUrl(priceBounds.min, priceBounds.max);
+      const next = readFiltersFromUrl(priceBounds.min, priceBounds.max, Boolean(storeId));
       setFilters(next);
       previousUrl.current = window.location.search;
       initialized.current = true;
     });
     const onPopState = () => {
       previousUrl.current = window.location.search;
-      setFilters(readFiltersFromUrl(priceBounds.min, priceBounds.max));
+      setFilters(readFiltersFromUrl(priceBounds.min, priceBounds.max, Boolean(storeId)));
     };
     window.addEventListener("popstate", onPopState);
     return () => {
       window.cancelAnimationFrame(initial);
       window.removeEventListener("popstate", onPopState);
     };
-  }, [priceBounds]);
+  }, [priceBounds, storeId]);
 
   useEffect(() => {
     if (!initialized.current) return;
@@ -264,8 +310,18 @@ export function CatalogueExperience({
     if (!drawerOpen) {
       return;
     }
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const body = document.body;
+    const root = document.documentElement;
+    const previousBodyOverflow = body.style.overflow;
+    const previousRootOverflow = root.style.overflow;
+    const previousBodyPaddingRight = body.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - root.clientWidth;
+    const bodyPaddingRight = Number.parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+    body.style.overflow = "hidden";
+    root.style.overflow = "hidden";
+    if (scrollbarWidth > 0) {
+      body.style.paddingRight = `${bodyPaddingRight + scrollbarWidth}px`;
+    }
     const panel = drawerRef.current;
     const trigger = drawerTriggerRef.current;
     panel?.querySelector<HTMLElement>("button, input")?.focus();
@@ -291,7 +347,9 @@ export function CatalogueExperience({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      body.style.overflow = previousBodyOverflow;
+      root.style.overflow = previousRootOverflow;
+      body.style.paddingRight = previousBodyPaddingRight;
       window.removeEventListener("keydown", onKeyDown);
       trigger?.focus({ preventScroll: true });
     };
@@ -299,10 +357,12 @@ export function CatalogueExperience({
 
   const options = useMemo(() => ({
     shapes: [...new Set(frames.flatMap((frame) => frame.faceShapes))].sort(),
-    styles: [...new Set(frames.map((frame) => frame.style))].sort(),
+    styles: [...new Set(frames.filter((frame) => !frame.storefrontProduct).map((frame) => frame.style))].sort(),
+    categories: [...new Set(frames.map((frame) => frame.category).filter(Boolean))].sort(),
+    conditions: [...new Set(frames.flatMap((frame) => frame.condition ? [frame.condition] : []))].sort(),
     colors: [...new Set(frames.map((frame) => frame.color).filter((value) => !value.includes("découvrir")))].sort(),
     materials: [...new Set(frames.map((frame) => frame.material).filter((value) => !value.includes("découvrir")))].sort(),
-    brands: [...new Set(frames.map((frame) => frame.brand))].sort(),
+    brands: [...new Set(frames.filter((frame) => !frame.storefrontProduct).map((frame) => frame.brand))].sort(),
     stores: [...new Map(frames.map((frame) => [frame.storeId, frame.storeName])).entries()],
   }), [frames]);
   const visibleFrames = useMemo(
@@ -314,9 +374,10 @@ export function CatalogueExperience({
     if (!query) return [];
     const candidates = [
       ...frames.flatMap((frame) => [
-        { label: frame.name, type: "Monture" },
+        { label: frame.name, type: "Produit" },
         { label: frame.brand, type: "Marque" },
-        { label: frame.storeName, type: "Opticien" },
+        { label: frame.category, type: "Catégorie" },
+        ...(!storeId ? [{ label: frame.storeName, type: "Vendeur" }] : []),
       ]),
     ];
     const unique = new Map<string, { label: string; type: string }>();
@@ -324,13 +385,16 @@ export function CatalogueExperience({
       if (normalizeText(item.label).includes(query)) unique.set(`${item.type}:${item.label}`, item);
     }
     return [...unique.values()].slice(0, 5);
-  }, [filters.query, frames]);
+  }, [filters.query, frames, storeId]);
 
   const setFilter = <K extends keyof Filters>(key: K, value: Filters[K]) => {
     setVisibleCount(8);
     setFilters((current) => ({ ...current, [key]: value }));
   };
-  const toggleMulti = (key: "style" | "color" | "material", value: string) => {
+  const toggleMulti = (
+    key: "category" | "condition" | "style" | "color" | "material",
+    value: string,
+  ) => {
     setFilter(key, filters[key].includes(value)
       ? filters[key].filter((item) => item !== value)
       : [...filters[key], value]);
@@ -346,17 +410,20 @@ export function CatalogueExperience({
   const selectedSort = SORT_OPTIONS.find(([value]) => value === filters.sort)?.[1] ?? "Pertinence";
   const activeCount = countActiveFilters(filters, defaults);
   const Root = showIntro ? "main" : "div";
+  const rootClassName = storeId
+    ? "text-lunetty-ink"
+    : `min-h-screen bg-lunetty-cream px-4 pb-20 text-lunetty-ink sm:px-8 lg:px-12 ${showIntro ? "pt-28" : "pt-10"}`;
   return (
-    <Root id={showIntro ? "contenu" : undefined} className={`min-h-screen bg-lunetty-cream px-4 pb-20 text-lunetty-ink sm:px-8 lg:px-12 ${showIntro ? "pt-28" : "pt-10"}`}>
+    <Root id={showIntro ? "contenu" : undefined} className={rootClassName}>
       {showIntro && (
         <PageHero
           image="/images/lunetty-optician-campaign.jpg"
-          alt="Une cliente découvre des montures chez un opticien Lunetty"
+          alt="Une cliente découvre les produits d’un vendeur Lunetty"
           surtitre="La sélection Lunetty"
-          titre="Toutes les montures"
-          sousTitre="Explorez les créations de nos opticiens partenaires et trouvez la monture qui vous ressemble."
+          titre="Tous les produits"
+          sousTitre="Explorez la sélection de nos vendeurs partenaires et trouvez le produit qui vous correspond."
           imagePosition={{ desktop: "center 40%", mobile: "center 42%" }}
-          statistic={`${frames.length} monture${frames.length === 1 ? "" : "s"}`}
+          statistic={`${frames.length} produit${frames.length === 1 ? "" : "s"}`}
           badge={isDemo && process.env.NODE_ENV !== "production" ? "Démo" : undefined}
           layout="contained"
           imageSizes="(min-width: 1728px) 1664px, calc(100vw - 64px)"
@@ -364,12 +431,12 @@ export function CatalogueExperience({
         />
       )}
       <div className="mx-auto max-w-[1600px]">
-        <div className="mb-10 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          {!showIntro && (
+        <div className={`flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between ${storeId ? "mb-5" : "mb-10"}`}>
+          {!showIntro && !storeId && (
             <div>
               <p className="mb-3 text-xs font-semibold uppercase tracking-[0.22em] text-accent">La sélection Lunetty</p>
-              <h1 className="font-serif text-5xl sm:text-6xl">Toutes les montures</h1>
-              <p className="mt-4 max-w-2xl text-sm leading-6 text-stone-600 dark:text-stone-300">Explorez les créations de nos opticiens partenaires et trouvez la monture qui vous ressemble.</p>
+              <h1 className="font-serif text-5xl sm:text-6xl">Tous les produits</h1>
+              <p className="mt-4 max-w-2xl text-sm leading-6 text-stone-600 dark:text-stone-300">Explorez la sélection de nos vendeurs partenaires et trouvez le produit qui vous correspond.</p>
             </div>
           )}
           <label className="flex items-center gap-3 text-sm font-medium">
@@ -390,6 +457,11 @@ export function CatalogueExperience({
             {error ?? notice}
           </p>
         )}
+        {cartError && (
+          <p role="alert" className="mb-5 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {cartError}
+          </p>
+        )}
 
         {error && (
           <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-lunetty-danger/30 bg-lunetty-danger/5 px-4 py-3 text-sm text-lunetty-danger">
@@ -403,7 +475,7 @@ export function CatalogueExperience({
 
         <div id={showIntro ? "catalogue-search" : undefined} ref={searchSectionRef} className="relative z-40 mb-4 scroll-mt-32">
           <label className="relative block">
-            <span className="sr-only">Rechercher par nom, marque ou opticien</span>
+            <span className="sr-only">{storeId ? "Rechercher un produit ou une marque" : "Rechercher par nom, marque ou vendeur"}</span>
             <Search aria-hidden="true" className="pointer-events-none absolute left-5 top-1/2 h-5 w-5 -translate-y-1/2 text-lunetty-gold-strong" />
             <input
               ref={searchRef}
@@ -418,7 +490,7 @@ export function CatalogueExperience({
                 if (event.key === "Escape") setSuggestionsOpen(false);
                 if (event.key === "Enter" && visibleSuggestions[0]) selectSuggestion(visibleSuggestions[0].label);
               }}
-              placeholder="Nom, marque ou opticien"
+              placeholder={storeId ? "Rechercher un produit ou une marque" : "Nom, marque ou vendeur"}
               role="combobox"
               aria-expanded={suggestionsOpen && visibleSuggestions.length > 0}
               aria-controls="catalog-search-suggestions"
@@ -461,6 +533,18 @@ export function CatalogueExperience({
               ))}
             </div>
             <MultiFilterPopover
+              label="Catégorie"
+              values={options.categories}
+              selected={filters.category}
+              onToggle={(value) => toggleMulti("category", value)}
+            />
+            <MultiFilterPopover
+              label="État"
+              values={options.conditions}
+              selected={filters.condition}
+              onToggle={(value) => toggleMulti("condition", value)}
+            />
+            <MultiFilterPopover
               label="Style"
               values={options.styles}
               selected={filters.style}
@@ -492,28 +576,36 @@ export function CatalogueExperience({
               className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-lunetty-ink px-4 text-sm font-semibold text-lunetty-cream transition hover:bg-lunetty-gold-strong"
             >
               <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
-              Tous les filtres{activeCount ? ` (${activeCount})` : ""}
+              {storeId ? "Plus de filtres" : "Tous les filtres"}{activeCount ? ` (${activeCount})` : ""}
             </button>
           </div>
         </div>
 
         <div className="mb-6 flex items-baseline justify-between">
-          <p className="text-sm text-stone-600 dark:text-stone-300">{visibleFrames.length} monture{visibleFrames.length === 1 ? "" : "s"}</p>
+          <p className="text-sm text-stone-600 dark:text-stone-300">{visibleFrames.length} produit{visibleFrames.length === 1 ? "" : "s"}</p>
         </div>
         {loading ? (
-          <p role="status" className="border-y border-stone-300 py-12 text-center text-stone-600 dark:border-white/10 dark:text-stone-300">Chargement des montures publiées…</p>
+          <p role="status" className="border-y border-stone-300 py-12 text-center text-stone-600 dark:border-white/10 dark:text-stone-300">Chargement des produits publiés…</p>
         ) : visibleFrames.length ? (
           <div className="grid gap-x-5 gap-y-12 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {visibleFrames.map((frame) => <FrameCard key={frame.id} frame={frame} badge={frame.sponsored ? "Sponsorisé" : undefined} />)}
+            {visibleFrames.map((frame) => (
+              <FrameCard
+                key={frame.id}
+                frame={frame}
+                badge={frame.sponsored ? "Sponsorisé" : undefined}
+                onManageStorefrontProduct={onManageStorefrontProduct}
+                onAddToCart={onAddToCart ? addFrameToCart : undefined}
+              />
+            ))}
           </div>
         ) : (
-          <p className="border-y border-stone-300 py-12 text-center text-stone-600 dark:border-white/10 dark:text-stone-300">{frames.length ? "Aucune monture ne correspond à ces filtres." : "Aucune monture n’est publiée pour le moment."}</p>
+          <p className="border-y border-stone-300 py-12 text-center text-stone-600 dark:border-white/10 dark:text-stone-300">{frames.length ? "Aucun produit ne correspond à ces filtres." : "Aucun produit n’est publié pour le moment."}</p>
         )}
       </div>
 
       <AnimatePresence>
         {drawerOpen && (
-          <motion.div className="fixed inset-0 z-[100] bg-black/45 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) setDrawerOpen(false); }}>
+          <motion.div className="fixed inset-0 z-[100] overflow-hidden overscroll-none bg-black/45 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) setDrawerOpen(false); }}>
             <motion.aside
               ref={drawerRef}
               role="dialog"
@@ -523,21 +615,29 @@ export function CatalogueExperience({
               animate={{ x: 0 }}
               exit={reducedMotion ? undefined : { x: "100%" }}
               transition={{ duration: reducedMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-x-0 bottom-0 flex h-[min(94dvh,900px)] flex-col rounded-t-[1.75rem] bg-lunetty-surface shadow-2xl sm:inset-y-0 sm:left-auto sm:right-0 sm:h-full sm:w-[min(540px,94vw)] sm:rounded-none sm:rounded-l-[1.75rem]"
+              className="absolute inset-x-0 bottom-0 flex h-[min(94dvh,900px)] flex-col overflow-hidden overscroll-contain rounded-t-[1.75rem] bg-lunetty-surface shadow-2xl sm:inset-y-0 sm:left-auto sm:right-0 sm:h-full sm:w-[min(540px,94vw)] sm:rounded-none sm:rounded-l-[1.75rem]"
             >
-              <header className="flex items-center justify-between border-b border-lunetty-line px-5 py-5 sm:px-7">
+              <header className="flex shrink-0 items-center justify-between border-b border-lunetty-line px-5 py-5 sm:px-7">
                 <div>
-                  <p className="text-sm font-bold uppercase tracking-[0.16em] text-lunetty-gold-strong">Personnalisez votre sélection</p>
-                  <h2 id="catalog-filter-title" className="mt-1 text-2xl font-bold">Tous les filtres</h2>
+                  <p className="text-sm font-bold uppercase tracking-[0.16em] text-lunetty-gold-strong">Affinez votre recherche</p>
+                  <h2 id="catalog-filter-title" className="mt-1 text-2xl font-bold">Filtrer les produits</h2>
                 </div>
                 <button type="button" aria-label="Fermer les filtres" onClick={() => setDrawerOpen(false)} className="grid h-11 w-11 place-items-center rounded-full hover:bg-lunetty-cream"><X aria-hidden="true" className="h-5 w-5" /></button>
               </header>
-              <div className="flex-1 space-y-7 overflow-y-auto px-5 py-6 sm:px-7">
+              <div data-lenis-prevent className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain px-5 py-6 sm:px-7">
                 <FilterSection title="Forme du visage">
                   <div className="flex flex-wrap gap-2">
                     {options.shapes.map((shape) => <button key={shape} type="button" aria-pressed={filters.shape === shape} onClick={() => setFilter("shape", filters.shape === shape ? "" : shape)} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm ${filters.shape === shape ? "border-lunetty-gold bg-lunetty-gold/15 text-lunetty-gold-strong" : "border-lunetty-line"}`}><ShapeGlyph name={shape} />{shape}</button>)}
                   </div>
                 </FilterSection>
+                <FilterSection title="Catégorie">
+                  <ChoiceList values={options.categories} selected={filters.category} onToggle={(value) => toggleMulti("category", value)} />
+                </FilterSection>
+                {options.conditions.length > 0 && (
+                  <FilterSection title="État du produit">
+                    <ChoiceList values={options.conditions} selected={filters.condition} onToggle={(value) => toggleMulti("condition", value)} />
+                  </FilterSection>
+                )}
                 <FilterSection title="Style">
                   <ChoiceList values={options.styles} selected={filters.style} onToggle={(value) => toggleMulti("style", value)} />
                 </FilterSection>
@@ -550,20 +650,24 @@ export function CatalogueExperience({
                 <FilterSection title="Marque">
                   <SearchableChoices label="Rechercher une marque" query={brandSearch} onQuery={setBrandSearch} options={options.brands} value={filters.brand} onSelect={(value) => setFilter("brand", value)} />
                 </FilterSection>
-                <FilterSection title="Opticien">
-                  <SearchableChoices label="Rechercher un opticien" query={storeSearch} onQuery={setStoreSearch} options={options.stores.map(([id, name]) => ({ value: id, label: name }))} value={filters.store} onSelect={(value) => setFilter("store", value)} />
-                </FilterSection>
+                {!storeId && (
+                  <FilterSection title="Vendeur">
+                    <SearchableChoices label="Rechercher un vendeur" query={storeSearch} onQuery={setStoreSearch} options={options.stores.map(([id, name]) => ({ value: id, label: name }))} value={filters.store} onSelect={(value) => setFilter("store", value)} />
+                  </FilterSection>
+                )}
                 <FilterSection title="Budget">
                   <PriceRange min={priceBounds.min} max={priceBounds.max} minValue={filters.minPrice} maxValue={filters.maxPrice} onChange={(minPrice, maxPrice) => setFilters((current) => ({ ...current, minPrice, maxPrice }))} />
                 </FilterSection>
-                <button type="button" role="switch" aria-checked={filters.sponsored} onClick={() => setFilter("sponsored", !filters.sponsored)} className="flex min-h-14 w-full items-center justify-between gap-4 border-t border-lunetty-line pt-4 text-left text-base font-semibold">
-                  <span>Sélection partenaire</span><SwitchThumb checked={filters.sponsored} />
-                </button>
+                {!storeId && (
+                  <button type="button" role="switch" aria-checked={filters.sponsored} onClick={() => setFilter("sponsored", !filters.sponsored)} className="flex min-h-14 w-full items-center justify-between gap-4 border-t border-lunetty-line pt-4 text-left text-base font-semibold">
+                    <span>Produits sponsorisés</span><SwitchThumb checked={filters.sponsored} />
+                  </button>
+                )}
               </div>
-              <footer className="sticky bottom-0 flex items-center gap-3 border-t border-lunetty-line bg-lunetty-surface/95 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-7">
+              <footer className="flex shrink-0 items-center gap-3 border-t border-lunetty-line bg-lunetty-surface/95 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur sm:px-7">
                 <button type="button" onClick={clearFilters} className="inline-flex min-h-12 shrink-0 items-center rounded-full border border-lunetty-line px-5 text-sm font-semibold">Effacer</button>
                 <button type="button" onClick={() => setDrawerOpen(false)} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-lunetty-cream">
-                  Voir {visibleFrames.length} monture{visibleFrames.length === 1 ? "" : "s"}
+                  Voir {visibleFrames.length} produit{visibleFrames.length === 1 ? "" : "s"}
                 </button>
               </footer>
             </motion.aside>
@@ -573,6 +677,55 @@ export function CatalogueExperience({
 
       <AnimatePresence>
         {quickView && <QuickViewModal frame={quickView} onClose={() => setQuickView(null)} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {addedFrame && (
+          <motion.div
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setAddedFrame(null);
+            }}
+          >
+            <motion.section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cart-confirmation-title"
+              initial={{ y: 16, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 16, opacity: 0 }}
+              className="w-full max-w-md rounded-3xl border border-lunetty-line bg-lunetty-surface p-6 text-lunetty-ink shadow-2xl sm:p-8"
+            >
+              <div className="mb-5 grid h-12 w-12 place-items-center rounded-full bg-lunetty-gold/15 text-lunetty-gold-strong">
+                <ShoppingBag aria-hidden="true" className="h-6 w-6" />
+              </div>
+              <p className="text-sm font-semibold uppercase tracking-[0.16em] text-lunetty-gold-strong">
+                Ajouté au panier
+              </p>
+              <h2 id="cart-confirmation-title" className="mt-2 font-serif text-3xl">
+                {addedFrame.name}
+              </h2>
+              <div className="mt-7 grid gap-3">
+                <Link
+                  href="/panier"
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-lunetty-cream transition hover:bg-lunetty-gold-strong"
+                >
+                  <ShoppingBag aria-hidden="true" className="h-4 w-4" />
+                  Voir mon panier
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setAddedFrame(null)}
+                  className="min-h-12 rounded-full border border-lunetty-line px-5 text-sm font-semibold transition hover:bg-lunetty-cream"
+                >
+                  Continuer mes achats
+                </button>
+              </div>
+            </motion.section>
+          </motion.div>
+        )}
       </AnimatePresence>
     </Root>
   );
@@ -794,6 +947,8 @@ function ActiveFilters({
   const chips: { key: keyof Filters | "price"; value: string; label: string }[] = [];
   if (filters.query) chips.push({ key: "query", value: filters.query, label: `Recherche : ${filters.query}` });
   if (filters.shape) chips.push({ key: "shape", value: filters.shape, label: filters.shape });
+  for (const value of filters.category) chips.push({ key: "category", value, label: value });
+  for (const value of filters.condition) chips.push({ key: "condition", value, label: value });
   for (const value of filters.style) chips.push({ key: "style", value, label: value });
   for (const value of filters.color) chips.push({ key: "color", value, label: value });
   for (const value of filters.material) chips.push({ key: "material", value, label: value });

@@ -62,7 +62,7 @@ export default function OpticiansMap({
         zoom={12}
         scrollWheelZoom={false}
         className="h-full w-full"
-        aria-label="Carte interactive des opticiens"
+        aria-label="Carte interactive des vendeurs"
       >
         <MapController center={defaultCenter} />
         <TileLayer

@@ -89,7 +89,7 @@ export class ExternalImageSearchService {
 
     if (!successful.length) {
       throw new ServiceUnavailableException(
-        'Free external image search is currently unavailable.',
+        'La recherche gratuite d’images externes est actuellement indisponible.',
       );
     }
 
@@ -113,7 +113,7 @@ export class ExternalImageSearchService {
     if (cached) return cached;
     if (!this.serpApiProvider.isConfigured()) {
       throw new ServiceUnavailableException(
-        'SerpApi paid image search is not configured on the server.',
+        'La recherche d’images payante SerpApi n’est pas configurée sur le serveur.',
       );
     }
 
@@ -182,7 +182,7 @@ function buildSearchQuery(query: ProductImageSuggestionsDto): string {
     .filter(Boolean);
   if (!identity.length) {
     throw new BadRequestException(
-      'Provide a brand, reference, model, colour, or EAN to search.',
+      'Indiquez une marque, une référence, un modèle, une couleur ou un EAN pour effectuer une recherche.',
     );
   }
   return [...identity, 'eyeglasses frame']

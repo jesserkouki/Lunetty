@@ -197,9 +197,9 @@ export default function OpticiansPage() {
     <main id="contenu" className="min-h-screen bg-lunetty-cream px-4 pb-20 pt-28 text-lunetty-ink sm:px-8 lg:px-12">
       <PageHero
         image="/images/opticiens/boutiques-hero-panorama.jpg"
-        alt="Un opticien conseille une cliente dans une boutique d'optique Lunetty"
-        surtitre="Nos opticiens"
-        titre="Nos opticiens partenaires"
+        alt="Un vendeur conseille une cliente dans une boutique d'optique Lunetty"
+        surtitre="Nos vendeurs"
+        titre="Nos vendeurs partenaires"
         sousTitre="Des boutiques indépendantes près de chez vous, choisies pour leur savoir‑faire."
         imagePosition={{ desktop: "center 30%", mobile: "70% 30%" }}
         layout="contained"
@@ -213,7 +213,7 @@ export default function OpticiansPage() {
         actions={[
           {
             label: "Près de moi",
-            ariaLabel: "Afficher les opticiens près de ma position",
+            ariaLabel: "Afficher les vendeurs près de ma position",
             onClick: requestLocation,
           },
         ]}

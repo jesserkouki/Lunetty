@@ -135,7 +135,7 @@ export class InventoryController {
       fileFilter: (_request, file, callback) => {
         if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
           callback(
-            new BadRequestException('Use a JPEG, PNG, or WebP image.'),
+            new BadRequestException('Utilisez une image JPEG, PNG ou WebP.'),
             false,
           );
           return;
@@ -170,7 +170,7 @@ export class InventoryController {
     @Body() input: CreateFrameImageUploadDto,
     @UploadedFile() file: FrameImageFile | undefined,
   ) {
-    if (!file) throw new BadRequestException('Select an image to upload.');
+    if (!file) throw new BadRequestException('Sélectionnez une image à téléverser.');
     return this.frameImages.upload(user.id, storeId, input, file);
   }
 

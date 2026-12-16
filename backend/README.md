@@ -71,16 +71,40 @@ environment. `GROQ_VISION_MODEL` is optional and defaults to
 `qwen/qwen3.8-27b`; keep the API key on the server and never expose it through
 a `NEXT_PUBLIC_*` variable.
 
-Registration creates an active account because no email-delivery or verification
-flow is configured yet. Passwords are stored as scrypt hashes; access tokens
-expire after 15 minutes.
+E-mail and Google registration create a resumable draft. E-mail registration
+requires e-mail verification; a phone number is required but remains
+unverified by default. Google registration skips e-mail verification when
+Clerk confirms the primary address. Phone verification can be enabled later
+with `PHONE_VERIFICATION_ENABLED=true`. Seller accounts remain pending until
+an administrator approves the application. Passwords are stored as scrypt
+hashes; access tokens expire after 15 minutes.
+
+Configure registration delivery in the private backend environment:
+
+```env
+VERIFICATION_CODE_SECRET=<random secret of at least 32 characters>
+RESEND_API_KEY=<Resend API key>
+RESEND_FROM_EMAIL=<verified sender address>
+EMAIL_VERIFICATION_REQUIRED=false
+PHONE_VERIFICATION_ENABLED=false
+```
+
+E-mail verification is disabled by default; `GET /api/v1/auth/signup-config`
+exposes the setting to the signup form. E-mail/password accounts created while
+it is disabled retain an unverified e-mail, and signup-created accounts record
+their signup method. Verification codes are hashed, expire after 10 minutes,
+allow five attempts, and can be resent after 60 seconds. Signup attempts and
+code sends are limited by e-mail and IP. Phone verification is off unless
+explicitly enabled; only then is `WINSMS_API_KEY` required and SMS delivery
+enabled. Never expose these values through a `NEXT_PUBLIC_*`
+variable.
 
 ### Clerk / Google authentication
 
 The API accepts either its existing 15-minute application JWT or a verified
 Clerk session token. Clerk tokens are checked with `@clerk/backend` and an
 explicit authorized-party allowlist; every protected request then resolves the
-verified Clerk subject to the existing `utilisateurs.clerk_user_id` link and
+verified Clerk subject to an existing `utilisateurs.clerk_user_id` link and
 still applies the database account status, role, and membership rules.
 
 Set these values in the backend's private environment:
@@ -101,10 +125,9 @@ to the frontend. `POST /api/v1/auth/clerk/sync` requires a Clerk bearer token;
 the API verifies the token, fetches the primary email from Clerk, and creates
 or links the existing `Utilisateur` record idempotently. Linking by email is
 allowed only for a verified Clerk email and an unlinked, active application
-user. A conflicting Clerk identity or inactive account is rejected. New users
-receive the existing default `USER` role and `ACTIVE` status; a random,
-unusable local password hash satisfies the existing schema without granting
-password access.
+user. A conflicting Clerk identity or inactive account is rejected. New
+application users are created only through verified registration; Clerk sync
+does not create accounts on its own.
 
 Review and apply the additive migration
 `prisma/migrations/20261117010000_add_clerk_user_id/migration.sql` through the
@@ -141,7 +164,26 @@ the updated stock-creation workflow.
 
 All API routes use the `/api/v1` prefix. Authentication endpoints:
 
-- `POST /api/v1/auth/register` with `{ "prenom", "nom", "email", "password" }`
+- `GET /api/v1/auth/signup-config` returns public signup settings.
+- `POST /api/v1/auth/register` with `role` (`client` or `vendeur`), name,
+  e-mail, phone, and password; starts e-mail verification only when
+  `EMAIL_VERIFICATION_REQUIRED=true`. The phone is stored as unverified unless
+  phone verification is explicitly enabled.
+- `POST /api/v1/auth/register/google` with a verified Clerk bearer token and
+  `role`; starts a Google registration and skips e-mail verification.
+- `GET /api/v1/auth/register/:registrationId` resumes a draft using its
+  registration token.
+- `POST /api/v1/auth/register/:registrationId/continue` continues an older
+  draft paused at e-mail or phone verification when the relevant setting is
+  disabled.
+- `POST /api/v1/auth/register/:registrationId/verify-email` and
+  `/verify-phone` verify e-mail and, when enabled, phone codes.
+- `POST /api/v1/auth/register/:registrationId/resend` resends a code after the
+  cooldown.
+- `POST /api/v1/auth/register/:registrationId/seller-application` submits
+  seller details and private business documents while retaining the
+  configured e-mail verification policy. Seller applications remain pending
+  until admin approval.
 - `POST /api/v1/auth/login` with `{ "email", "password" }`
 - `POST /api/v1/auth/clerk/sync` with a verified Clerk bearer token
 - `GET /api/v1/auth/me` requires a bearer token
@@ -151,7 +193,7 @@ All API routes use the `/api/v1` prefix. Authentication endpoints:
   password before accessing other authenticated endpoints.
 
 
-Implemented modules include users, client and optician profiles, stores and
+Implemented modules include users, client and seller profiles, stores and
 memberships, products and variants, and store-scoped inventory. These use
 domain-specific authorization and workflows instead of generic table CRUD.
 

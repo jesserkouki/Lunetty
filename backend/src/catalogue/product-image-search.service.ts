@@ -55,7 +55,7 @@ export class ProductImageSearchService {
   async suggestions(userId: string, query: ProductImageSuggestionsDto) {
     if (!query.brand && !query.reference && !query.ean) {
       throw new BadRequestException(
-        'Provide at least a brand, reference, or EAN',
+        'Indiquez au moins une marque, une référence ou un EAN.',
       );
     }
 

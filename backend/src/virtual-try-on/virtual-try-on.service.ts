@@ -55,7 +55,7 @@ export class VirtualTryOnService {
         },
         select: { id: true },
       });
-      if (!variant) throw new NotFoundException('Active product variant not found');
+      if (!variant) throw new NotFoundException('Variante de produit active introuvable.');
     }
 
     return this.prisma.sessionEssayage.create({
@@ -93,7 +93,7 @@ export class VirtualTryOnService {
       where: { id: sessionId, utilisateur_id: userId, supprime_le: null },
       select: sessionSelect,
     });
-    if (!session) throw new NotFoundException('Try-on session not found');
+    if (!session) throw new NotFoundException('Session d’essayage virtuel introuvable.');
     return session;
   }
 
@@ -118,7 +118,7 @@ export class VirtualTryOnService {
           consentement: { select: { retire_le: true } },
         },
       });
-      if (!session) throw new NotFoundException('Try-on session not found');
+      if (!session) throw new NotFoundException('Session d’essayage virtuel introuvable.');
       const now = new Date();
       const shouldWithdrawConsent =
         withdraw && session.consentement && !session.consentement.retire_le;
@@ -142,7 +142,7 @@ export class VirtualTryOnService {
     const text = process.env.VIRTUAL_TRYON_CONSENT_TEXT;
     if (!version || !purpose || !text) {
       throw new ServiceUnavailableException(
-        'Virtual try-on consent policy is not configured',
+        'La politique de consentement à l’essayage virtuel n’est pas configurée.',
       );
     }
     return { version, purpose, text };

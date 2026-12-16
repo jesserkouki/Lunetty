@@ -89,7 +89,7 @@ export class UsersService {
       select: publicUserSelect,
     });
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException('Utilisateur introuvable.');
     }
     return user;
   }
@@ -100,7 +100,7 @@ export class UsersService {
       select: privateUserSelect,
     });
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException('Utilisateur introuvable.');
     }
     const { adresses, ...profile } = user;
     return { ...profile, adresse: adresses?.[0] ?? null };
@@ -108,7 +108,7 @@ export class UsersService {
 
   async updateMe(id: string, input: UpdateUserProfileDto) {
     if (Object.keys(input).length === 0) {
-      throw new BadRequestException('At least one profile field is required');
+      throw new BadRequestException('Au moins un champ du profil doit être renseigné.');
     }
     const { adresse, ...profileInput } = input;
     const data: Prisma.UtilisateurUpdateManyMutationInput = {
@@ -128,7 +128,7 @@ export class UsersService {
             where: { id, supprime_le: null },
             data,
           });
-          if (!result.count) throw new NotFoundException('User not found');
+          if (!result.count) throw new NotFoundException('Utilisateur introuvable.');
           const currentAddress = await tx.adresse.findFirst({
             where: {
               utilisateur_id: id,
@@ -164,7 +164,7 @@ export class UsersService {
           where: { id, supprime_le: null },
           data,
         });
-        if (!result.count) throw new NotFoundException('User not found');
+        if (!result.count) throw new NotFoundException('Utilisateur introuvable.');
       }
     } catch (error) {
       if (error instanceof NotFoundException) throw error;
@@ -172,7 +172,7 @@ export class UsersService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException('Username is already in use');
+        throw new ConflictException('Ce nom d’utilisateur est déjà utilisé.');
       }
       throw error;
     }
@@ -181,13 +181,13 @@ export class UsersService {
 
   async uploadAvatar(id: string, file: AvatarUploadFile) {
     if (!isValidAvatar(file)) {
-      throw new BadRequestException('Only valid JPG, PNG, or WebP images are allowed');
+      throw new BadRequestException('Seules les images JPG, PNG ou WebP valides sont autorisées.');
     }
     const user = await this.prisma.utilisateur.findFirst({
       where: { id, supprime_le: null },
       select: { id: true, url_image_profil: true },
     });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('Utilisateur introuvable.');
 
     let image: Buffer;
     try {
@@ -198,7 +198,7 @@ export class UsersService {
         .toBuffer();
     } catch (error) {
       if (error instanceof Error) {
-        throw new BadRequestException('The avatar image could not be decoded');
+        throw new BadRequestException('Impossible de décoder l’image de l’avatar.');
       }
       throw error;
     }
@@ -226,7 +226,7 @@ export class UsersService {
       where: { id, supprime_le: null },
       select: { url_image_profil: true },
     });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('Utilisateur introuvable.');
     await this.prisma.utilisateur.update({
       where: { id },
       data: { url_image_profil: null },
@@ -237,10 +237,10 @@ export class UsersService {
 
   getAvatar(id: string, filename: string) {
     if (!/^[a-f0-9]{32}\.webp$/i.test(filename)) {
-      throw new NotFoundException('Avatar not found');
+      throw new NotFoundException('Avatar introuvable.');
     }
     const path = resolve(this.avatarDirectory, id, filename);
-    if (!existsSync(path)) throw new NotFoundException('Avatar not found');
+    if (!existsSync(path)) throw new NotFoundException('Avatar introuvable.');
     return { stream: createReadStream(path), contentType: 'image/webp' };
   }
 
@@ -313,7 +313,7 @@ export class UsersService {
         },
       },
     });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('Utilisateur introuvable.');
     return { exporte_le: new Date().toISOString(), donnees: user };
   }
 
@@ -322,13 +322,13 @@ export class UsersService {
       where: { id, supprime_le: null },
       select: { id: true },
     });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('Utilisateur introuvable.');
     const result = await this.prisma.utilisateur.updateMany({
       where: { id, supprime_le: null },
       data: { supprime_le: new Date(), statut: 'DESACTIVE' },
     });
     if (result.count === 0) {
-      throw new NotFoundException('User not found');
+      throw new NotFoundException('Utilisateur introuvable.');
     }
     await Promise.all([
       rm(resolve(this.avatarDirectory, id), { recursive: true, force: true }),
@@ -349,7 +349,7 @@ export class UsersService {
       await rm(resolve(this.avatarDirectory, id, match[1]), { force: true });
     } catch {
       throw new InternalServerErrorException(
-        'The profile was updated but the previous avatar could not be removed',
+        'Le profil a été mis à jour, mais l’ancien avatar n’a pas pu être supprimé.',
       );
     }
   }
@@ -398,7 +398,7 @@ export class UsersService {
 
   async follow(followerId: string, followedId: string) {
     if (followerId === followedId) {
-      throw new BadRequestException('Users cannot follow themselves');
+      throw new BadRequestException('Les utilisateurs ne peuvent pas se suivre eux-mêmes.');
     }
     await this.findPublic(followedId);
     try {
@@ -411,7 +411,7 @@ export class UsersService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException('Already following this user');
+        throw new ConflictException('Vous suivez déjà cet utilisateur.');
       }
       throw error;
     }
@@ -422,7 +422,7 @@ export class UsersService {
       where: { abonne_id: followerId, suivi_id: followedId },
     });
     if (result.count === 0) {
-      throw new NotFoundException('Follow relationship not found');
+      throw new NotFoundException('Relation d’abonnement introuvable.');
     }
     return { success: true };
   }
@@ -434,7 +434,7 @@ function cleanName(value: string) {
     .trim()
     .replace(/\s*[.,;:]\s*/g, ' ')
     .replace(/\s+/g, ' ');
-  if (!cleaned) throw new BadRequestException('Name cannot be empty');
+  if (!cleaned) throw new BadRequestException('Le nom ne peut pas être vide.');
   return cleaned;
 }
 

@@ -37,7 +37,7 @@ export class PaymentsService {
       .effectivePermissions(membership)
       .has('transactions.view_refunds');
     if (filters.from && filters.to && filters.from > filters.to) {
-      throw new BadRequestException('The start date must be before the end date');
+      throw new BadRequestException('La date de début doit précéder la date de fin.');
     }
 
     const where: Prisma.PaiementWhereInput = {
@@ -174,6 +174,6 @@ export class PaymentsService {
       where: { id: orderId, utilisateur_id: userId },
       select: { id: true },
     });
-    if (!order) throw new NotFoundException('Order not found');
+    if (!order) throw new NotFoundException('Commande introuvable.');
   }
 }

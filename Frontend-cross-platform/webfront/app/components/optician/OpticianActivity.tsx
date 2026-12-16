@@ -41,6 +41,9 @@ interface OpticianActivityProps {
 
 const ACTION_LABELS: Record<string, string> = {
   "inventory.stock_created": "Article ajouté au stock",
+  "inventory.stock_image_updated": "Image de la monture modifiée",
+  "inventory.stock_price_updated": "Prix de vente modifié",
+  "inventory.stock_publication_updated": "Publication de la monture modifiée",
   "inventory.reorder_threshold_changed": "Seuil d’alerte du stock modifié",
   "inventory.reception": "Stock reçu",
   "inventory.vente": "Article vendu",
@@ -69,6 +72,8 @@ const ACTION_LABELS: Record<string, string> = {
   "listing.variant_updated": "Option d’un article modifiée",
   "listing.price_changed": "Prix d’un article modifié",
   "review.moderated": "Avis client vérifié",
+  "catalogue.image_contribution_approved": "Contribution d’image approuvée",
+  "catalogue.image_contribution_rejected": "Contribution d’image refusée",
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -367,13 +372,13 @@ function translateRole(value: string): string {
   const labels: Record<string, string> = {
     PROPRIETAIRE: "Propriétaire",
     GERANT: "Gérant",
-    OPTICIEN: "Opticien",
+    OPTICIEN: "Vendeur",
     EMPLOYE: "Employé",
   };
   return labels[value] ?? value.replaceAll("_", " ").toLowerCase();
 }
 
-function describeActivity(action: string, description: unknown): string {
+export function describeActivity(action: string, description: unknown): string {
   const label = ACTION_LABELS[action];
   if (label) {
     const orderNumber = typeof description === "string"
@@ -392,17 +397,25 @@ function describeActivity(action: string, description: unknown): string {
 function humanizeDescription(description: string): string {
   const translations: Array<[RegExp, string]> = [
     [/^Inventory record created$/i, "Article ajouté à l’inventaire."],
+    [/^Inventory frame image updated$/i, "Image de la monture modifiée."],
+    [/^Inventory selling price changed$/i, "Prix de vente modifié."],
+    [/^Inventory frame publication changed$/i, "Publication de la monture modifiée."],
     [/^Inventory reorder threshold changed$/i, "Seuil d’alerte du stock modifié."],
     [/^Stock (.+) movement recorded$/i, "Mouvement de stock enregistré."],
     [/^Stock transferred to another store location$/i, "Article déplacé vers un autre emplacement."],
     [/^Stock received from another store location$/i, "Article reçu depuis un autre emplacement."],
     [/^Order (.+) created$/i, "Commande créée."],
     [/^Order (.+) status changed$/i, "Statut de la commande mis à jour."],
+    [/^Order (.+) cancelled$/i, "Commande annulée."],
     [/^Store information updated$/i, "Informations de la boutique modifiées."],
     [/^Store archived$/i, "Boutique fermée."],
     [/^Employee account created for the store$/i, "Compte d’un membre créé."],
     [/^Employee permissions changed$/i, "Autorisations d’un membre modifiées."],
     [/^Employee removed from the store$/i, "Membre retiré de l’équipe."],
+    [/^Employee role changed$/i, "Rôle d’un membre modifié."],
+    [/^Employee status changed$/i, "Accès d’un membre modifié."],
+    [/^Public frame image contribution approved$/i, "Contribution publique d’image approuvée."],
+    [/^Public frame image contribution rejected$/i, "Contribution publique d’image refusée."],
     [/^Store product published$/i, "Article publié dans la boutique."],
     [/^Store product listing created$/i, "Article ajouté à la boutique."],
     [/^Store product listing updated$/i, "Article de la boutique modifié."],
@@ -413,7 +426,6 @@ function humanizeDescription(description: string): string {
     [/^Store review moderation status changed$/i, "Avis sur la boutique vérifié."],
     [/^Store created$/i, "Boutique créée."],
     [/^Store employee membership changed$/i, "Informations d’un membre modifiées."],
-    [/^Employee permissions changed$/i, "Autorisations d’un membre modifiées."],
   ];
   const match = translations.find(([pattern]) => pattern.test(description));
   return match ? match[1] : description;

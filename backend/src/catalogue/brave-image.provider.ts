@@ -35,7 +35,7 @@ export class BraveImageProvider implements ExternalImageProvider {
   ): Promise<ExternalImageRecord[]> {
     if (!this.isConfigured()) {
       throw new ServiceUnavailableException(
-        'Brave image search is not configured.',
+        'La recherche d’images Brave n’est pas configurée.',
       );
     }
 
@@ -51,7 +51,7 @@ export class BraveImageProvider implements ExternalImageProvider {
     });
     if (!isRecord(payload) || !Array.isArray(payload.results)) {
       throw new ServiceUnavailableException(
-        'Brave image search returned an invalid response.',
+        'La recherche d’images Brave a renvoyé une réponse invalide.',
       );
     }
 

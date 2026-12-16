@@ -29,7 +29,7 @@ export class JwtAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const authorization = request.headers.authorization;
     if (!authorization?.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Bearer access token is required');
+      throw new UnauthorizedException('Un jeton d’accès Bearer est obligatoire.');
     }
 
     const token = authorization.slice(7);
@@ -64,7 +64,7 @@ export class JwtAuthGuard implements CanActivate {
       });
     }
     if (!user) {
-      throw new UnauthorizedException('Account is unavailable');
+      throw new UnauthorizedException('Ce compte est indisponible.');
     }
 
 
@@ -74,7 +74,7 @@ export class JwtAuthGuard implements CanActivate {
     );
     if (user.doit_changer_mot_de_passe && !canChangeInitialPassword) {
       throw new ForbiddenException(
-        'You must change your temporary password first',
+        'Vous devez d’abord modifier votre mot de passe temporaire.',
       );
     }
 

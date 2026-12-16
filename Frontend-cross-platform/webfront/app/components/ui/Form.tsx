@@ -9,7 +9,7 @@ export interface Field {
   required?: boolean;
   placeholder?: string;
   defaultValue?: string | number | boolean;
-  options?: string[];
+  options?: Array<string | { value: string; label: string }>;
   help?: string;
   accept?: string;
   upload?: {
@@ -91,7 +91,11 @@ export function Form({
           ) : field.type === "select" ? (
             <select name={field.name} required={field.required} defaultValue={String(field.defaultValue ?? "")}>
               <option value="">Sélectionner…</option>
-              {field.options?.map((option) => <option key={option} value={option}>{option}</option>)}
+              {field.options?.map((option) => {
+                const value = typeof option === "string" ? option : option.value;
+                const label = typeof option === "string" ? option : option.label;
+                return <option key={value} value={value}>{label}</option>;
+              })}
             </select>
           ) : field.upload ? (
             <div className="form-upload-row">

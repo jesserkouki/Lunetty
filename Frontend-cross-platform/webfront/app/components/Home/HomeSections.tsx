@@ -294,7 +294,7 @@ function Card({
             <button
               onClick={() => onReserve(p)}
               disabled={!p.storeId}
-              title={!p.storeId ? "Aucun opticien disponible pour cet article" : undefined}
+              title={!p.storeId ? "Aucun vendeur disponible pour cet article" : undefined}
               className={`h-10 px-4 rounded-full text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors ${
                 dark
                   ? "bg-stone-100 text-stone-950 hover:bg-amber-100"
@@ -480,7 +480,7 @@ export function HomeSectionsTop({
           image="/videos/hero-poster.png"
           kicker="Offre de lancement"
           title="Essayez en 3D. Réservez en boutique."
-          text="Trouvez la monture qui vous va vraiment, puis retirez-la chez un opticien près de chez vous. Essai virtuel offert."
+          text="Trouvez la monture qui vous va vraiment, puis retirez-la chez un vendeur près de chez vous. Essai virtuel offert."
           cta="Essayer maintenant"
           onClick={() => products[0] ? onTryOn(products[0]) : onCatalog()}
           position="50% 25%"
@@ -558,7 +558,7 @@ export function HomeSectionsBottom({
 }) {
   const dark = themeMode === "dark";
 
-  // Opticiens indépendants : petites boutiques
+  // Vendeurs indépendants : petites boutiques
   const small = useMemo(
     () => stores.filter((s) => s.availableModelsCount <= 60),
     [stores]
@@ -595,7 +595,7 @@ export function HomeSectionsBottom({
         <Head
           dark={dark}
           eyebrow="Boutiques de quartier"
-          title="Découvrez les opticiens indépendants"
+          title="Découvrez les vendeurs indépendants"
           rule="Mise en avant équilibrée des petites boutiques"
         />
 
@@ -691,7 +691,7 @@ export function HomeSectionsBottom({
               image="https://images.unsplash.com/photo-1511499767150-a48a237f0083?auto=format&fit=crop&q=80&w=1400"
               kicker="Verres Lumière Bleue"
               title="-20% sur vos verres écran"
-              text="Protégez vos yeux au quotidien. Offre réservée aux opticiens partenaires Lunetty, jusqu'au 31 décembre."
+              text="Protégez vos yeux au quotidien. Offre réservée aux vendeurs partenaires Lunetty, jusqu'au 31 décembre."
               cta="Profiter de l'offre"
               onClick={onCatalog}
             />

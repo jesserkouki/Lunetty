@@ -21,7 +21,7 @@ describe('SuperAdminGuard', () => {
       guard.canActivate(contextWithRole(RolePlateforme.ADMIN)),
     ).toThrow(ForbiddenException);
     expect(() =>
-      guard.canActivate(contextWithRole(RolePlateforme.USER)),
+      guard.canActivate(contextWithRole(RolePlateforme.CLIENT)),
     ).toThrow(ForbiddenException);
   });
 });

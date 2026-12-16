@@ -230,7 +230,7 @@ describe('ExternalImageSearchService', () => {
 
   it('checks shop inventory permission before accessing providers', async () => {
     storeAuthorization.requirePermission.mockRejectedValue(
-      new ForbiddenException('Store permission is required'),
+      new ForbiddenException('Une autorisation de la boutique est obligatoire.'),
     );
 
     await expect(

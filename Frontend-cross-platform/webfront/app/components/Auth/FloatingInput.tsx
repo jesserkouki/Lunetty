@@ -5,16 +5,17 @@ import { useState, type ReactNode } from "react";
 type Props = {
   id: string;
   label: string;
-  type?: "email" | "password" | "text";
+  type?: "email" | "password" | "text" | "tel";
   value: string;
   onChange: (value: string) => void;
   onBlur?: () => void;
   autoComplete?: string;
-  inputMode?: "email" | "text";
+  inputMode?: "email" | "text" | "tel" | "numeric";
   error?: string;
   required?: boolean;
   maxLength?: number;
   endAdornment?: ReactNode;
+  readOnly?: boolean;
 };
 
 export default function FloatingInput({
@@ -30,6 +31,7 @@ export default function FloatingInput({
   required = false,
   maxLength,
   endAdornment,
+  readOnly = false,
 }: Props) {
   const [focused, setFocused] = useState(false);
   const floating = focused || value.length > 0;
@@ -51,6 +53,7 @@ export default function FloatingInput({
           value={value}
           required={required}
           maxLength={maxLength}
+          readOnly={readOnly}
           autoComplete={autoComplete}
           inputMode={inputMode}
           placeholder=" "

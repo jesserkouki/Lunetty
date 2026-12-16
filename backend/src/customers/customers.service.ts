@@ -39,7 +39,7 @@ export class CustomersService {
         : {}),
     };
     if (Object.keys(data).length === 0) {
-      throw new BadRequestException('At least one client profile field is required');
+      throw new BadRequestException('Au moins un champ du profil client doit être renseigné.');
     }
     return this.prisma.profilClient.upsert({
       where: { utilisateur_id: userId },

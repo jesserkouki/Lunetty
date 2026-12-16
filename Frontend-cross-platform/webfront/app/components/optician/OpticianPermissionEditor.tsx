@@ -10,6 +10,45 @@ import {
 import { Notice } from "../ui/DataView";
 
 const CUSTOM_PRESET = "custom";
+const PRESET_LABELS: Record<string, string> = {
+  read_only: "Lecture seule",
+  stock_manager: "Gestion du stock",
+  order_manager: "Gestion des commandes",
+  customer_service: "Service client",
+  custom: "Personnalisé",
+};
+const MODULE_LABELS: Record<string, string> = {
+  dashboard: "Tableau de bord",
+  inventory: "Stock",
+  orders: "Commandes",
+  customers: "Clients",
+  employees: "Équipe",
+  transactions: "Transactions",
+  shop: "Boutique",
+  activity: "Activité",
+  appointments: "Rendez-vous",
+};
+const ACTION_LABELS: Record<string, string> = {
+  view: "Consulter",
+  view_financials: "Consulter les finances",
+  create: "Créer",
+  update: "Modifier",
+  adjust_stock: "Ajuster le stock",
+  view_history: "Consulter l’historique",
+  manage_locations: "Gérer les emplacements",
+  accept: "Accepter",
+  update_status: "Modifier le statut",
+  cancel: "Annuler",
+  view_contact: "Consulter les coordonnées",
+  view_order_history: "Consulter l’historique des commandes",
+  view_address: "Consulter l’adresse",
+  remove: "Retirer",
+  manage_permissions: "Gérer les autorisations",
+  view_refunds: "Consulter les remboursements",
+  manage_products: "Gérer les produits",
+  view_all: "Consulter toute l’activité",
+  view_own: "Consulter sa propre activité",
+};
 
 interface OpticianPermissionEditorProps {
   memberId: string;
@@ -146,19 +185,23 @@ export function OpticianPermissionEditor({
                     setSelected(findPreset(catalog.presets, nextPreset)?.permissions ?? []);
                   }}
                 >
+                  {catalog.presets.map((item) => (
+                    <option key={item.code} value={item.code}>
+                      {PRESET_LABELS[item.code] ?? "Préréglage personnalisé"}
+                    </option>
+                  ))}
                   {!catalog.presets.some((item) => item.code === CUSTOM_PRESET) && (
-                    <option value={CUSTOM_PRESET}>Custom</option>
+                    <option value={CUSTOM_PRESET}>{PRESET_LABELS[CUSTOM_PRESET]}</option>
                   )}
-                  {catalog.presets.map((item) => <option key={item.code} value={item.code}>{item.code}</option>)}
                 </select>
               </label>
               <div className="permission-list">
                 {groups.map(([module, permissions]) => (
                   <fieldset className="permission-group" key={module}>
-                    <legend>{module}</legend>
+                    <legend>{MODULE_LABELS[module] ?? "Autorisations"}</legend>
                     {permissions.map((permission) => (
                       <label className="permission-row" key={permission.code}>
-                        <span><strong>{permission.action}</strong><small>{permission.code}</small></span>
+                        <span><strong>{ACTION_LABELS[permission.action] ?? "Autre autorisation"}</strong></span>
                         <input
                           className="permission-switch"
                           type="checkbox"
@@ -205,5 +248,5 @@ function sameCodes(left: string[], right: string[]): boolean {
 function formatUpdatedAt(value: string | null): string {
   if (!value) return "Jamais";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("fr-FR");
 }

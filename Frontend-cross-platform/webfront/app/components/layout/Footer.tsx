@@ -17,7 +17,7 @@ export default function Footer() {
         <div className="footer__brand flex flex-col items-start gap-3">
           <Logo />
           <p className="max-w-sm text-sm leading-7 text-muted">
-            L&apos;optique, autrement. Montures, verres et opticiens réunis
+            L&apos;optique, autrement. Montures, verres et vendeurs réunis
             dans une même expérience.
           </p>
         </div>

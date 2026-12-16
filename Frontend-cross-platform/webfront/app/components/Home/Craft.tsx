@@ -15,7 +15,7 @@ const STEPS = [
   {
     n: "02",
     title: "Les verres",
-    text: "Mesures, centrage, traitements : l'opticien ajuste chaque verre à votre vision.",
+    text: "Mesures, centrage, traitements : le vendeur en optique ajuste chaque verre à votre vision.",
     image: "/images/craft-2.svg",
     alt: "Contrôle de précision des verres",
   },

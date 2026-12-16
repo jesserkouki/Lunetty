@@ -2,6 +2,7 @@
 
 import { HandleSSOCallback } from '@clerk/nextjs';
 import { useRouter } from 'next/navigation';
+import { PENDING_SIGNUP_ROLE_KEY } from '@/lib/auth';
 
 export default function SSOCallbackPage() {
   const router = useRouter();
@@ -22,7 +23,10 @@ export default function SSOCallbackPage() {
             router.replace(url);
           }
         }}
-        navigateToSignIn={() => router.replace('/sign-in?error=sso')}
+        navigateToSignIn={() => {
+          window.sessionStorage.removeItem(PENDING_SIGNUP_ROLE_KEY);
+          router.replace('/sign-in?provider=google');
+        }}
         navigateToSignUp={() =>
           router.replace('/sign-in?mode=signup&error=additional-requirement')
         }

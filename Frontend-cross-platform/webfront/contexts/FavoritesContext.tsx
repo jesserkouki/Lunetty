@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth-context";
 import {
   isFavoriteProductId,
   LOCAL_FAVORITES_KEY,
+  LOCAL_STOREFRONT_FAVORITES_KEY,
 } from "@/lib/favorites";
 import { FavoriteProduct, featuresService } from "@/services/features.service";
 import {
@@ -28,11 +29,17 @@ type FavoriteEntry = {
 
 type FavoritesContextValue = {
   favorites: FavoriteEntry[];
+  storefrontFavorites: FavoriteEntry[];
   isLoading: boolean;
   pendingProductIds: ReadonlySet<string>;
   error: string | null;
   isFavorite: (productId: string) => boolean;
+  isStorefrontFavorite: (productId: string) => boolean;
   toggleFavorite: (
+    productId: string,
+    product: CatalogProduct,
+  ) => Promise<void>;
+  toggleStorefrontFavorite: (
     productId: string,
     product: CatalogProduct,
   ) => Promise<void>;
@@ -108,6 +115,42 @@ function readLocalFavoriteState(): LocalFavoriteState {
 
 function readLocalFavoriteIds(): string[] {
   return readLocalFavoriteState().ids;
+}
+
+function readLocalStorefrontFavorites(): FavoriteEntry[] {
+  const stored = window.localStorage.getItem(LOCAL_STOREFRONT_FAVORITES_KEY);
+  if (!stored) return [];
+
+  let value: unknown;
+  try {
+    value = JSON.parse(stored);
+  } catch {
+    throw new Error("La liste locale des favoris boutique est illisible.");
+  }
+  if (!Array.isArray(value)) {
+    throw new Error("La liste locale des favoris boutique est invalide.");
+  }
+
+  return value.flatMap((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+    const favorite = entry as Record<string, unknown>;
+    if (
+      typeof favorite.id !== "string" ||
+      typeof favorite.cree_le !== "string" ||
+      !isCatalogProduct(favorite.produit) ||
+      favorite.produit.id !== favorite.id ||
+      favorite.produit.storefrontProduct !== true
+    ) {
+      return [];
+    }
+    return [
+      {
+        id: favorite.id,
+        cree_le: favorite.cree_le,
+        produit: favorite.produit,
+      },
+    ];
+  });
 }
 
 async function getLocalProductFavorites(
@@ -199,6 +242,12 @@ export function FavoritesProvider({
   const [localFavorites, setLocalFavorites] = useState<FavoriteEntry[]>([]);
   const [localFavoritesLoaded, setLocalFavoritesLoaded] = useState(false);
   const [localFallback, setLocalFallback] = useState(false);
+  const [storefrontFavorites, setStorefrontFavorites] = useState<
+    FavoriteEntry[]
+  >([]);
+  const [storefrontFavoritesLoaded, setStorefrontFavoritesLoaded] =
+    useState(false);
+  const [storefrontError, setStorefrontError] = useState<string | null>(null);
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [pendingProductIds, setPendingProductIds] = useState<Set<string>>(
     new Set(),
@@ -219,6 +268,7 @@ export function FavoritesProvider({
   ]);
   const isLoading =
     status === "loading" ||
+    !storefrontFavoritesLoaded ||
     (status === "guest" && !localFavoritesLoaded) ||
     (isAuthenticatedUser && loadedUserId !== currentUserId);
 
@@ -273,7 +323,18 @@ export function FavoritesProvider({
     [currentUserId, isAuthenticatedUser],
   );
 
-  const refresh = useCallback(() => loadFavorites(), [loadFavorites]);
+  const refresh = useCallback(async () => {
+    await loadFavorites();
+    try {
+      setStorefrontFavorites(readLocalStorefrontFavorites());
+      setStorefrontError(null);
+    } catch (loadError) {
+      setStorefrontFavorites([]);
+      setStorefrontError(errorMessage(loadError));
+    } finally {
+      setStorefrontFavoritesLoaded(true);
+    }
+  }, [loadFavorites]);
 
   useEffect(() => {
     if (status === "loading") return;
@@ -284,10 +345,38 @@ export function FavoritesProvider({
     };
   }, [loadFavorites, status]);
 
+  useEffect(() => {
+    if (status === "loading") return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      try {
+        const result = readLocalStorefrontFavorites();
+        if (!active) return;
+        setStorefrontFavorites(result);
+        setStorefrontError(null);
+      } catch (loadError) {
+        if (!active) return;
+        setStorefrontFavorites([]);
+        setStorefrontError(errorMessage(loadError));
+      } finally {
+        if (active) setStorefrontFavoritesLoaded(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [status]);
+
   const isFavorite = useCallback(
     (productId: string) =>
       favorites.some((favorite) => favorite.produit.id === productId),
     [favorites],
+  );
+
+  const isStorefrontFavorite = useCallback(
+    (productId: string) =>
+      storefrontFavorites.some((favorite) => favorite.id === productId),
+    [storefrontFavorites],
   );
 
   const toggleFavorite = useCallback(
@@ -347,15 +436,64 @@ export function FavoritesProvider({
     [isAuthenticatedUser, isFavorite, localFallback, refresh],
   );
 
-  const clearError = useCallback(() => setError(null), []);
+  const toggleStorefrontFavorite = useCallback(
+    async (productId: string, product: CatalogProduct) => {
+      if (!isFavoriteProductId(productId) || product.id !== productId) {
+        setStorefrontError("Un identifiant de produit valide est requis.");
+        return;
+      }
+
+      setPendingProductIds((current) => new Set(current).add(productId));
+      try {
+        const current = readLocalStorefrontFavorites();
+        const wasFavorite = current.some(
+          (favorite) => favorite.id === productId,
+        );
+        const next = wasFavorite
+          ? current.filter((favorite) => favorite.id !== productId)
+          : [
+              ...current,
+              {
+                id: productId,
+                cree_le: new Date().toISOString(),
+                produit: { ...product, storefrontProduct: true },
+              },
+            ];
+        window.localStorage.setItem(
+          LOCAL_STOREFRONT_FAVORITES_KEY,
+          JSON.stringify(next),
+        );
+        setStorefrontFavorites(next);
+        setStorefrontFavoritesLoaded(true);
+        setStorefrontError(null);
+      } catch (toggleError) {
+        setStorefrontError(errorMessage(toggleError));
+      } finally {
+        setPendingProductIds((current) => {
+          const next = new Set(current);
+          next.delete(productId);
+          return next;
+        });
+      }
+    },
+    [],
+  );
+
+  const clearError = useCallback(() => {
+    setError(null);
+    setStorefrontError(null);
+  }, []);
   const value = useMemo(
     () => ({
       favorites,
+      storefrontFavorites,
       isLoading,
       pendingProductIds,
-      error,
+      error: error ?? storefrontError,
       isFavorite,
+      isStorefrontFavorite,
       toggleFavorite,
+      toggleStorefrontFavorite,
       refresh,
       clearError,
     }),
@@ -364,10 +502,14 @@ export function FavoritesProvider({
       error,
       favorites,
       isFavorite,
+      isStorefrontFavorite,
       isLoading,
       pendingProductIds,
       refresh,
+      storefrontError,
+      storefrontFavorites,
       toggleFavorite,
+      toggleStorefrontFavorite,
     ],
   );
 

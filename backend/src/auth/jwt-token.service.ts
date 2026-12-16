@@ -26,14 +26,14 @@ export class JwtTokenService {
   verify(token: string): AuthPrincipal {
     const [headerPart, payloadPart, signature, extra] = token.split('.');
     if (!headerPart || !payloadPart || !signature || extra !== undefined) {
-      throw new UnauthorizedException('Invalid access token');
+      throw new UnauthorizedException('Jeton d’accès invalide.');
     }
 
     const unsigned = `${headerPart}.${payloadPart}`;
     const expected = Buffer.from(this.sign(unsigned), 'base64url');
     const actual = Buffer.from(signature, 'base64url');
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-      throw new UnauthorizedException('Invalid access token');
+      throw new UnauthorizedException('Jeton d’accès invalide.');
     }
 
     const header = this.decode(headerPart);
@@ -45,7 +45,7 @@ export class JwtTokenService {
       typeof claims.exp !== 'number' ||
       claims.exp <= Math.floor(Date.now() / 1000)
     ) {
-      throw new UnauthorizedException('Invalid or expired access token');
+      throw new UnauthorizedException('Le jeton d’accès est invalide ou a expiré.');
     }
 
     return { id: claims.id, role: claims.role as RolePlateforme };
@@ -59,7 +59,7 @@ export class JwtTokenService {
     const secret = process.env.AUTH_JWT_SECRET;
     if (!secret || secret.length < 32) {
       throw new InternalServerErrorException(
-        'AUTH_JWT_SECRET must be configured with at least 32 characters',
+        'AUTH_JWT_SECRET doit être configuré avec au moins 32 caractères.',
       );
     }
     return secret;
@@ -79,7 +79,7 @@ export class JwtTokenService {
       }
       return decoded as Record<string, unknown>;
     } catch {
-      throw new UnauthorizedException('Invalid access token');
+      throw new UnauthorizedException('Jeton d’accès invalide.');
     }
   }
 }

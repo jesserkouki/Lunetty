@@ -94,7 +94,7 @@ export class StoreOrdersService {
       .effectivePermissions(membership)
       .has('customers.view_address');
     if (filters.from && filters.to && filters.from > filters.to) {
-      throw new BadRequestException('The start date must be before the end date');
+      throw new BadRequestException('La date de début doit précéder la date de fin.');
     }
     const where: Prisma.CommandeWhereInput = {
       magasin_id: storeId,
@@ -134,7 +134,7 @@ export class StoreOrdersService {
       where: { id: orderId, magasin_id: storeId },
       select: orderDetailsFor(includeDeliveryAddress),
     });
-    if (!order) throw new NotFoundException('Order not found');
+    if (!order) throw new NotFoundException('Commande introuvable.');
     return order;
   }
 
@@ -151,10 +151,10 @@ export class StoreOrdersService {
         where: { id: orderId, magasin_id: storeId },
         select: { id: true, numero_commande: true, statut: true },
       });
-      if (!current) throw new NotFoundException('Order not found');
+      if (!current) throw new NotFoundException('Commande introuvable.');
       if (expectedStatus && current.statut !== expectedStatus) {
         throw new ConflictException(
-          'Order status changed since the proposal was prepared; reload and retry',
+          'Le statut de la commande a changé depuis la préparation de la proposition. Rechargez la page et réessayez.',
         );
       }
       await this.authorize(
@@ -172,7 +172,7 @@ export class StoreOrdersService {
         .has('customers.view_address');
       if (!this.isAllowedTransition(current.statut, input.status)) {
         throw new ConflictException(
-          `Order cannot transition from ${current.statut} to ${input.status}`,
+          `La commande ne peut pas passer du statut ${current.statut} au statut ${input.status}`,
         );
       }
 
@@ -188,7 +188,7 @@ export class StoreOrdersService {
         },
       });
       if (update.count !== 1) {
-        throw new ConflictException('Order status changed concurrently; reload and retry');
+        throw new ConflictException('Le statut de la commande a été modifié entre-temps. Rechargez la page et réessayez.');
       }
       await tx.historiqueStatutCommande.create({
         data: {
@@ -205,7 +205,7 @@ export class StoreOrdersService {
         action: input.status === StatutCommande.ANNULE ? 'order.cancelled' : 'order.status_changed',
         entityType: 'order',
         entityId: current.id,
-        description: `Order ${current.numero_commande} status changed`,
+        description: `Statut de la commande ${current.numero_commande} modifié`,
         before: { status: current.statut },
         after: { status: input.status },
         reason: input.note,
@@ -248,7 +248,7 @@ export class StoreOrdersService {
         },
       });
       if (!stock || stock.quantite_reservee < reservation.quantite) {
-        throw new ConflictException('Order stock reservation is inconsistent');
+        throw new ConflictException('La réservation de stock de la commande est incohérente.');
       }
       const updated = await tx.stock.updateMany({
         where: {
@@ -258,7 +258,7 @@ export class StoreOrdersService {
         },
         data: { quantite_reservee: { decrement: reservation.quantite } },
       });
-      if (updated.count !== 1) throw new ConflictException('Inventory changed concurrently');
+      if (updated.count !== 1) throw new ConflictException('Le stock a été modifié entre-temps.');
       await tx.mouvementStock.create({
         data: {
           stock_id: stock.id,

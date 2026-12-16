@@ -32,7 +32,7 @@ export class ReviewsService {
       where: { id: productId, statut: StatutProduit.ACTIVE, supprime_le: null },
       select: { id: true },
     });
-    if (!product) throw new NotFoundException('Active product not found');
+    if (!product) throw new NotFoundException('Produit actif introuvable.');
     const where = {
       produit_id: productId,
       statut: StatutAvis.PUBLIE,
@@ -55,7 +55,7 @@ export class ReviewsService {
       where: { id: storeId, statut: StatutMagasin.ACTIVE, supprime_le: null },
       select: { id: true },
     });
-    if (!store) throw new NotFoundException('Active store not found');
+    if (!store) throw new NotFoundException('Boutique active introuvable.');
     const where = { magasin_id: storeId, statut: StatutAvis.PUBLIE };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.avisMagasin.findMany({
@@ -85,7 +85,7 @@ export class ReviewsService {
       where: { id: productId, statut: StatutProduit.ACTIVE, supprime_le: null },
       select: { id: true },
     });
-    if (!product) throw new NotFoundException('Active product not found');
+    if (!product) throw new NotFoundException('Produit actif introuvable.');
     const completedPurchase = await this.prisma.articleCommande.findFirst({
       where: {
         order: { utilisateur_id: userId, statut: StatutCommande.TERMINE },
@@ -111,7 +111,7 @@ export class ReviewsService {
       where: { id: storeId, statut: StatutMagasin.ACTIVE, supprime_le: null },
       select: { id: true },
     });
-    if (!store) throw new NotFoundException('Active store not found');
+    if (!store) throw new NotFoundException('Boutique active introuvable.');
     if (input.commande_id) {
       const completedOrder = await this.prisma.commande.findFirst({
         where: {
@@ -123,7 +123,7 @@ export class ReviewsService {
         select: { id: true },
       });
       if (!completedOrder) {
-        throw new NotFoundException('Completed order for this store was not found');
+        throw new NotFoundException('Commande terminée pour cette boutique introuvable.');
       }
     }
     try {
@@ -150,7 +150,7 @@ export class ReviewsService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException('This order already has a store review');
+        throw new ConflictException('Cette commande comporte déjà un avis sur la boutique.');
       }
       throw error;
     }
@@ -158,7 +158,7 @@ export class ReviewsService {
 
   async update(userId: string, reviewId: string, input: UpdateReviewDto) {
     if (Object.keys(input).length === 0) {
-      throw new BadRequestException('At least one review field is required');
+      throw new BadRequestException('Au moins un champ de l’avis doit être renseigné.');
     }
     const productReview = await this.prisma.avisProduit.findFirst({
       where: { id: reviewId, utilisateur_id: userId },
@@ -183,7 +183,7 @@ export class ReviewsService {
       where: { id: reviewId, utilisateur_id: userId },
       select: { id: true },
     });
-    if (!storeReview) throw new NotFoundException('Review not found');
+    if (!storeReview) throw new NotFoundException('Avis introuvable.');
     return this.prisma.avisMagasin.update({
       where: { id: reviewId },
       data: {
@@ -211,7 +211,7 @@ export class ReviewsService {
     const store = await this.prisma.avisMagasin.deleteMany({
       where: { id: reviewId, utilisateur_id: userId },
     });
-    if (!store.count) throw new NotFoundException('Review not found');
+    if (!store.count) throw new NotFoundException('Avis introuvable.');
     return { success: true };
   }
 }

@@ -56,7 +56,7 @@ export class ClerkIdentityService {
 
     if (!secretKey || !authorizedParties?.length) {
       throw new InternalServerErrorException(
-        'CLERK_SECRET_KEY and CLERK_AUTHORIZED_PARTIES must be configured',
+        'CLERK_SECRET_KEY et CLERK_AUTHORIZED_PARTIES doivent être configurées.',
       );
     }
 
@@ -68,7 +68,7 @@ export class ClerkIdentityService {
         throw error;
       }
       if (error.reason === TokenVerificationErrorReason.InvalidSecretKey) {
-        throw new InternalServerErrorException('CLERK_SECRET_KEY is invalid');
+        throw new InternalServerErrorException('CLERK_SECRET_KEY est invalide.');
       }
       if (
         error.reason ===
@@ -77,10 +77,10 @@ export class ClerkIdentityService {
         error.reason === TokenVerificationErrorReason.JWKFailedToResolve
       ) {
         throw new ServiceUnavailableException(
-          'Unable to verify the Clerk session right now',
+          'Impossible de vérifier la session Clerk pour le moment.',
         );
       }
-      throw new UnauthorizedException('Invalid or expired Clerk session token');
+      throw new UnauthorizedException('Le jeton de session Clerk est invalide ou a expiré.');
     }
     const errors =
       'errors' in result && Array.isArray(result.errors)
@@ -97,7 +97,7 @@ export class ClerkIdentityService {
         )
       ) {
         throw new InternalServerErrorException(
-          'CLERK_SECRET_KEY is invalid',
+          'CLERK_SECRET_KEY est invalide.',
         );
       }
       const unavailable = errors.some((error: unknown) => {
@@ -112,13 +112,13 @@ export class ClerkIdentityService {
       });
       if (unavailable) {
         throw new ServiceUnavailableException(
-          'Unable to verify the Clerk session right now',
+          'Impossible de vérifier la session Clerk pour le moment.',
         );
       }
-      throw new UnauthorizedException('Invalid or expired Clerk session token');
+      throw new UnauthorizedException('Le jeton de session Clerk est invalide ou a expiré.');
     }
     if (!result.sub) {
-      throw new UnauthorizedException('Clerk session has no user identity');
+      throw new UnauthorizedException('La session Clerk ne contient aucune identité utilisateur.');
     }
     return result.sub;
   }
@@ -127,7 +127,7 @@ export class ClerkIdentityService {
     try {
       const user = await this.getClient().users.getUser(clerkUserId);
       if (user.banned || user.locked) {
-        throw new ForbiddenException('This Clerk account is unavailable');
+        throw new ForbiddenException('Ce compte Clerk est indisponible.');
       }
 
       const email = user.emailAddresses.find(
@@ -135,7 +135,7 @@ export class ClerkIdentityService {
       );
       if (!email || email.verification?.status !== 'verified') {
         throw new ForbiddenException(
-          'A verified primary email address is required',
+          'Une adresse e-mail principale vérifiée est obligatoire.',
         );
       }
 
@@ -148,7 +148,7 @@ export class ClerkIdentityService {
       };
     } catch (error) {
       if (isClerkAPIResponseError(error) && error.status === 404) {
-        throw new UnauthorizedException('Clerk user no longer exists');
+        throw new UnauthorizedException('L’utilisateur Clerk n’existe plus.');
       }
       throw error;
     }
@@ -158,7 +158,7 @@ export class ClerkIdentityService {
     const secretKey = process.env.CLERK_SECRET_KEY;
     if (!secretKey) {
       throw new InternalServerErrorException(
-        'CLERK_SECRET_KEY must be configured',
+        'CLERK_SECRET_KEY doit être configurée.',
       );
     }
     this.clerkClient ??= createClerkClient({ secretKey });

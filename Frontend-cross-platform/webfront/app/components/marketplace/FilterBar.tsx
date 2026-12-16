@@ -58,8 +58,8 @@ export default function FilterBar({
 
         <p aria-live="polite" className="px-1 text-sm font-semibold text-stone-800 dark:text-stone-100">
           {loading
-            ? "Chargement des opticiens…"
-            : `${count} opticien${count === 1 ? "" : "s"}`}
+            ? "Chargement des vendeurs…"
+            : `${count} vendeur${count === 1 ? "" : "s"}`}
         </p>
       </div>
 

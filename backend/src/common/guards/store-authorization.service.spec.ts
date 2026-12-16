@@ -65,12 +65,25 @@ describe('StoreAuthorizationService', () => {
     let allowed = true;
     const prisma = {
       membreMagasin: {
-        findFirst: jest.fn().mockImplementation(async () => ({
-          id: 'membership-id',
-          role: RoleMembre.EMPLOYE,
-          permission_preset: 'custom',
-          permissions: [{ code: 'inventory.adjust_stock', autorise: allowed }],
-        })),
+        findFirst: jest.fn().mockImplementation(
+          async (args: { select?: { utilisateur?: unknown } }) =>
+            args.select?.utilisateur
+              ? {
+                  utilisateur: {
+                    offre_vendeur_snapshot: {
+                      features: { stock_management: true },
+                    },
+                  },
+                }
+              : {
+                  id: 'membership-id',
+                  role: RoleMembre.EMPLOYE,
+                  permission_preset: 'custom',
+                  permissions: [
+                    { code: 'inventory.adjust_stock', autorise: allowed },
+                  ],
+                },
+        ),
       },
     };
     const service = new StoreAuthorizationService(prisma as unknown as PrismaService);
@@ -83,24 +96,35 @@ describe('StoreAuthorizationService', () => {
     await expect(
       service.requirePermission('employee-id', 'store-id', 'inventory.adjust_stock'),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.membreMagasin.findFirst).toHaveBeenCalledTimes(2);
+    expect(prisma.membreMagasin.findFirst).toHaveBeenCalledTimes(3);
   });
 
-  it('does not restrict granted permissions based on an assigned plan', async () => {
+  it('blocks stock permissions when the seller offer lacks stock management', async () => {
     const prisma = {
       membreMagasin: {
-        findFirst: jest.fn().mockResolvedValue({
-          id: 'membership-id',
-          role: RoleMembre.PROPRIETAIRE,
-          permission_preset: null,
-          permissions: [],
-        }),
+        findFirst: jest.fn().mockImplementation(
+          async (args: { select?: { utilisateur?: unknown } }) =>
+            args.select?.utilisateur
+              ? {
+                  utilisateur: {
+                    offre_vendeur_snapshot: {
+                      features: { stock_management: false },
+                    },
+                  },
+                }
+              : {
+                  id: 'membership-id',
+                  role: RoleMembre.PROPRIETAIRE,
+                  permission_preset: null,
+                  permissions: [],
+                },
+        ),
       },
     };
     const service = new StoreAuthorizationService(prisma as unknown as PrismaService);
 
     await expect(
       service.requirePermission('owner-id', 'store-id', 'inventory.view'),
-    ).resolves.toMatchObject({ id: 'membership-id' });
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

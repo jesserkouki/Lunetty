@@ -765,7 +765,7 @@ export default function AccountSettingsPage() {
             <FileText aria-hidden="true" className="mt-1 h-5 w-5 text-lunetty-gold-strong" />
             <div>
               <h2 className={`font-serif text-2xl ${heading}`}>Mon ordonnance</h2>
-              <p className={`mt-1 text-sm ${muted}`}>Visible uniquement par vous et l’opticien que vous choisissez.</p>
+              <p className={`mt-1 text-sm ${muted}`}>Visible uniquement par vous et le vendeur que vous choisissez.</p>
             </div>
           </div>
           <div className="mt-5 space-y-3">
@@ -856,7 +856,7 @@ export default function AccountSettingsPage() {
             </div>
             <p className={`mt-3 flex items-center gap-2 text-sm ${muted}`}>
               <LockKeyhole aria-hidden="true" className="h-4 w-4 shrink-0 text-lunetty-gold-strong" />
-              Votre document reste privé et n’est partagé qu’avec l’opticien choisi.
+              Votre document reste privé et n’est partagé qu’avec le vendeur choisi.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <input ref={prescriptionsInput} type="file" multiple accept="image/jpeg,image/png,application/pdf" onChange={(event) => void uploadPrescriptions(event.target.files)} className="sr-only" id="prescription-files" />
@@ -909,7 +909,7 @@ export default function AccountSettingsPage() {
           <div className="mt-5 grid gap-6 sm:grid-cols-2">
             <label className={`text-sm font-semibold ${muted}`}>Langue préférée
               <select value={profile.langue_preferee ?? "fr"} onChange={(event) => void changeLanguage(event.target.value)} className={`${inputStyle} mt-1.5`}>
-                <option value="fr">Français</option><option value="en">English</option><option value="ar">العربية</option>
+                <option value="fr">Français</option><option value="en">Anglais</option><option value="ar">العربية</option>
               </select>
             </label>
             <div>

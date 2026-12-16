@@ -15,6 +15,7 @@ SET "migration_name" = CASE "migration_name"
   WHEN '20261209120000_optician_platform_role' THEN '20261120000900_optician_platform_role'
   WHEN '20261210120000_shared_eyewear_catalogue' THEN '20261120001000_shared_eyewear_catalogue'
   WHEN '20261210130000_catalogue_inventory_integrity' THEN '20261120001100_catalogue_inventory_integrity'
+  WHEN '20261125120000_catalogue_inventory_integrity' THEN '20261120001100_catalogue_inventory_integrity'
   WHEN '20261211120000_idempotent_stock_creation' THEN '20261120001200_idempotent_stock_creation'
   WHEN '20261212120000_frame_image_uploads' THEN '20261120001300_frame_image_uploads'
   WHEN '20261213120000_stock_catalogue_image_and_contribution_reason' THEN '20261120001400_stock_catalogue_image_and_contribution_reason'
@@ -32,10 +33,22 @@ WHERE "migration_name" IN (
   '20261209120000_optician_platform_role',
   '20261210120000_shared_eyewear_catalogue',
   '20261210130000_catalogue_inventory_integrity',
+  '20261125120000_catalogue_inventory_integrity',
   '20261211120000_idempotent_stock_creation',
   '20261212120000_frame_image_uploads',
   '20261213120000_stock_catalogue_image_and_contribution_reason',
   '20261214120000_align_soft_delete_timestamp_types'
 );
+
+DELETE FROM "_prisma_migrations" AS failed
+WHERE failed."migration_name" = '20261120001100_catalogue_inventory_integrity'
+  AND failed."finished_at" IS NULL
+  AND failed."rolled_back_at" IS NULL
+  AND EXISTS (
+    SELECT 1 FROM "_prisma_migrations" AS applied
+    WHERE applied."migration_name" = failed."migration_name"
+      AND applied."finished_at" IS NOT NULL
+      AND applied."rolled_back_at" IS NULL
+  );
 
 COMMIT;

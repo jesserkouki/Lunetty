@@ -83,7 +83,7 @@ export class UsersController {
       fileFilter: (_request, file, callback) => {
         if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
           callback(
-            new BadRequestException('Only JPG, PNG, or WebP images are allowed'),
+            new BadRequestException('Seules les images JPG, PNG ou WebP sont autorisées.'),
             false,
           );
           return;
@@ -104,7 +104,7 @@ export class UsersController {
     @CurrentUser() user: AuthenticatedRequest['user'],
     @UploadedFile() file: AvatarUploadFile | undefined,
   ) {
-    if (!file) throw new BadRequestException('An avatar image is required');
+    if (!file) throw new BadRequestException('Une image d’avatar est obligatoire.');
     return this.users.uploadAvatar(user.id, file);
   }
 

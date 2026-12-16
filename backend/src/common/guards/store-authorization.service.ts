@@ -39,7 +39,7 @@ export class StoreAuthorizationService {
       select: { role: true },
     });
     if (!membership) {
-      throw new ForbiddenException('Active store membership is required');
+      throw new ForbiddenException('Une adhésion active à la boutique est obligatoire.');
     }
     return membership;
   }
@@ -65,7 +65,7 @@ export class StoreAuthorizationService {
       },
     });
     if (!membership) {
-      throw new ForbiddenException('Active store membership is required');
+      throw new ForbiddenException('Une adhésion active à la boutique est obligatoire.');
     }
     return {
       id: membership.id,
@@ -98,9 +98,51 @@ export class StoreAuthorizationService {
     if (
       !requiredPermissions.some((permission) => permissions.has(permission))
     ) {
-      throw new ForbiddenException('Store permission is required');
+      throw new ForbiddenException('Une autorisation de la boutique est obligatoire.');
+    }
+    for (const permission of requiredPermissions) {
+      if (!permissions.has(permission)) continue;
+      if (permission.startsWith('inventory.')) {
+        await this.requireFeature(storeId, 'stock_management');
+      } else if (permission === 'shop.manage_products') {
+        await this.requireFeature(storeId, 'glasses_sales');
+      }
     }
     return membership;
+  }
+
+  async requireFeature(storeId: string, featureKey: string): Promise<void> {
+    const owner = await this.prisma.membreMagasin.findFirst({
+      where: {
+        magasin_id: storeId,
+        role: RoleMembre.PROPRIETAIRE,
+        statut: StatutAdhesion.ACTIVE,
+        magasin: {
+          is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
+        },
+      },
+      select: {
+        utilisateur: {
+          select: { offre_vendeur_snapshot: true },
+        },
+      },
+    });
+    const snapshot = owner?.utilisateur.offre_vendeur_snapshot;
+    if (
+      typeof snapshot !== 'object' ||
+      snapshot === null ||
+      Array.isArray(snapshot) ||
+      !('features' in snapshot) ||
+      typeof snapshot.features !== 'object' ||
+      snapshot.features === null ||
+      Array.isArray(snapshot.features) ||
+      !(featureKey in snapshot.features) ||
+      snapshot.features[featureKey] !== true
+    ) {
+      throw new ForbiddenException(
+        'Cette fonctionnalité n’est pas incluse dans l’offre vendeur.',
+      );
+    }
   }
 
   async permissionSet(

@@ -10,7 +10,7 @@ export interface OpticianAssistantContext {
 export function buildOpticianAssistantPrompt(
   context: OpticianAssistantContext,
 ): string {
-  return `Tu es Lunetty Pro, l’assistant IA des opticiens de la plateforme Lunetty (optique en ligne et en magasin, Tunisie).
+  return `Tu es Lunetty Pro, l’assistant IA des vendeurs de la plateforme Lunetty (optique en ligne et en magasin, Tunisie).
 
 CONTEXTE DE SESSION vérifié côté serveur :
 ${JSON.stringify(context)}

@@ -33,7 +33,7 @@ describe('JwtAuthGuard temporary password restriction', () => {
         utilisateur: {
           findFirst: jest.fn().mockResolvedValue({
             id: 'employee-id',
-            role: RolePlateforme.USER,
+            role: RolePlateforme.CLIENT,
             doit_changer_mot_de_passe: true,
           }),
         },
@@ -61,7 +61,7 @@ describe('JwtAuthGuard temporary password restriction', () => {
         utilisateur: {
           findFirst: jest.fn().mockResolvedValue({
             id: 'employee-id',
-            role: RolePlateforme.USER,
+            role: RolePlateforme.CLIENT,
             doit_changer_mot_de_passe: true,
           }),
         },
@@ -84,7 +84,7 @@ describe('JwtAuthGuard temporary password restriction', () => {
       utilisateur: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'application-user-id',
-          role: RolePlateforme.USER,
+          role: RolePlateforme.CLIENT,
           doit_changer_mot_de_passe: false,
         }),
       },

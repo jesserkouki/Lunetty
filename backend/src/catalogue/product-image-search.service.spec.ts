@@ -199,7 +199,7 @@ describe('ProductImageSearchService', () => {
 
   it('enforces shop inventory-create permission before searching', async () => {
     storeAuthorization.requirePermission.mockRejectedValue(
-      new ForbiddenException('Store permission is required'),
+      new ForbiddenException('Une autorisation de la boutique est obligatoire.'),
     );
 
     await expect(

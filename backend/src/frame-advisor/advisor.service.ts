@@ -50,22 +50,22 @@ export class FrameAdvisorService {
   /** Valide l'historique reçu du navigateur et le convertit au format Groq. */
   private sanitize(messages: unknown): { msgs: any[]; hasImage: boolean } {
     if (!Array.isArray(messages) || messages.length === 0) {
-      throw new BadRequestException('messages manquants');
+      throw new BadRequestException('Messages manquants.');
     }
     const trimmed = (messages as ChatMessage[]).slice(-MAX_TURNS);
     while (trimmed.length && trimmed[0].role !== 'user') trimmed.shift();
-    if (!trimmed.length) throw new BadRequestException('aucun message utilisateur');
+    if (!trimmed.length) throw new BadRequestException('Aucun message utilisateur.');
 
     let hasImage = false;
     const msgs = trimmed.map((m, idx) => {
       if (!['user', 'assistant'].includes(m?.role) || typeof m.content !== 'string') {
-        throw new BadRequestException('message invalide');
+        throw new BadRequestException('Message invalide.');
       }
       const text = m.content.slice(0, 2000);
       const isLast = idx === trimmed.length - 1;
       if (m.role === 'user' && isLast && m.image) {
         if (!IMAGE_TYPES.includes(m.image.media_type) || typeof m.image.data !== 'string') {
-          throw new BadRequestException('image invalide');
+          throw new BadRequestException('Image invalide.');
         }
         hasImage = true;
         return {

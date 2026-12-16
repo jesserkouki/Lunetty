@@ -10,6 +10,7 @@ import Footer from "./components/layout/Footer";
 import { AuthProvider } from "@/lib/auth-context";
 import { PortalAuthProvider } from "@/contexts/AuthContext";
 import { FavoritesProvider } from "@/contexts/FavoritesContext";
+import { CartProvider } from "@/contexts/CartContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { ClerkProvider } from "@clerk/nextjs";
 
@@ -55,14 +56,14 @@ export const metadata: Metadata = {
     template: "%s · Lunetty",
   },
   description:
-    "Lunetty réunit montures, verres et opticiens dans une expérience d'optique moderne : collections sélectionnées, conseil expert et boutiques partenaires.",
+    "Lunetty réunit montures, verres et vendeurs dans une expérience d'optique moderne : collections sélectionnées, conseil expert et boutiques partenaires.",
   openGraph: {
     type: "website",
     locale: "fr_FR",
     siteName: "Lunetty",
     title: "Lunetty — L'optique, autrement",
     description:
-      "Collections de lunettes sélectionnées, conseil d'opticiens et boutiques partenaires.",
+      "Collections de lunettes sélectionnées, conseils de vendeurs et boutiques partenaires.",
   },
   twitter: { card: "summary_large_image" },
 };
@@ -82,18 +83,20 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AuthProvider>
             <ThemeProvider>
               <FavoritesProvider>
-                <PortalAuthProvider>
-                  <SmoothScroll />
-                  <Suspense fallback={null}>
-                    <Header />
-                  </Suspense>
-                  <main id="contenu" className="flex-1">
-                    {children}
-                  </main>
-                  <Suspense fallback={null}>
-                    <Footer />
-                  </Suspense>
-                </PortalAuthProvider>
+                <CartProvider>
+                  <PortalAuthProvider>
+                    <SmoothScroll />
+                    <Suspense fallback={null}>
+                      <Header />
+                    </Suspense>
+                    <main id="contenu" className="flex-1">
+                      {children}
+                    </main>
+                    <Suspense fallback={null}>
+                      <Footer />
+                    </Suspense>
+                  </PortalAuthProvider>
+                </CartProvider>
               </FavoritesProvider>
             </ThemeProvider>
           </AuthProvider>

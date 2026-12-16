@@ -171,7 +171,7 @@ export class FavouritesService {
       },
     });
     if (!stock || stock.quantite_disponible <= stock.quantite_reservee) {
-      throw new NotFoundException('Active product not found');
+      throw new NotFoundException('Produit actif introuvable.');
     }
     return this.prisma.stockFavori.upsert({
       where: {
@@ -227,7 +227,7 @@ export class FavouritesService {
       }),
     ]);
     if (!productResult.count && !stockResult.count) {
-      throw new NotFoundException('Favorite product not found');
+      throw new NotFoundException('Produit favori introuvable.');
     }
     return { success: true };
   }
@@ -261,7 +261,7 @@ export class FavouritesService {
       where: { id: storeId, statut: StatutMagasin.ACTIVE, supprime_le: null },
       select: { id: true },
     });
-    if (!store) throw new NotFoundException('Active store not found');
+    if (!store) throw new NotFoundException('Boutique active introuvable.');
     try {
       return await this.prisma.magasinFavori.create({
         data: { utilisateur_id: userId, magasin_id: storeId },
@@ -269,7 +269,7 @@ export class FavouritesService {
       });
     } catch (error) {
       if (isUniqueConflict(error)) {
-        throw new ConflictException('Store is already in favorites');
+        throw new ConflictException('Cette boutique figure déjà dans les favoris.');
       }
       throw error;
     }
@@ -279,7 +279,7 @@ export class FavouritesService {
     const result = await this.prisma.magasinFavori.deleteMany({
       where: { utilisateur_id: userId, magasin_id: storeId },
     });
-    if (!result.count) throw new NotFoundException('Favorite store not found');
+    if (!result.count) throw new NotFoundException('Boutique favorite introuvable.');
     return { success: true };
   }
 }

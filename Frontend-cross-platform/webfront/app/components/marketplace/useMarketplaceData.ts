@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { DEMO_FRAMES, DEMO_STORES } from "../../data/marketplace-demo";
-import type { Frame, OpticianStore } from "../../lib/marketplace-types";
+import type {
+  Frame,
+  OpticianStore,
+} from "../../lib/marketplace-types";
 import { loadMarketplaceData } from "../../lib/marketplace";
 
 type MarketplaceState = {

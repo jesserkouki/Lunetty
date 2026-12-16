@@ -106,12 +106,12 @@ export class StorePermissionsService {
         },
       },
     });
-    if (!member) throw new NotFoundException('Store membership not found');
+    if (!member) throw new NotFoundException('Adhésion à la boutique introuvable.');
     if (
       member.role === RoleMembre.PROPRIETAIRE &&
       actor.role !== RoleMembre.PROPRIETAIRE
     ) {
-      throw new ForbiddenException('Owner permissions are restricted');
+      throw new ForbiddenException('Les autorisations du propriétaire sont limitées.');
     }
     const updater = member.permissions_modifie_par
       ? await this.prisma.utilisateur.findUnique({
@@ -147,7 +147,7 @@ export class StorePermissionsService {
         ? [updater.prenom, updater.nom].filter(Boolean).join(' ') ||
           updater.nom_utilisateur
         : member.permissions_modifie_par
-          ? 'Deleted user'
+          ? 'Membre supprimé'
           : null,
     };
   }
@@ -170,32 +170,32 @@ export class StorePermissionsService {
         permissions: { select: { code: true, autorise: true } },
       },
     });
-    if (!target) throw new NotFoundException('Store membership not found');
+    if (!target) throw new NotFoundException('Adhésion à la boutique introuvable.');
     if (
       target.role === RoleMembre.PROPRIETAIRE ||
       target.utilisateur_id === actorId
     ) {
       throw new ForbiddenException(
-        'Owner and self permissions cannot be changed here',
+        'Les autorisations du propriétaire et les vôtres ne peuvent pas être modifiées ici.',
       );
     }
     if (target.statut === StatutAdhesion.RETIRE) {
       throw new ForbiddenException(
-        'Removed memberships cannot receive permissions',
+        'Les adhésions supprimées ne peuvent pas recevoir d’autorisations.',
       );
     }
     if (!isStorePermissionPreset(input.preset)) {
-      throw new BadRequestException('Unknown permission preset');
+      throw new BadRequestException('Modèle d’autorisations inconnu.');
     }
 
     const seen = new Set<string>();
     for (const override of input.overrides) {
       if (!isStorePermissionCode(override.code)) {
-        throw new BadRequestException(`Unknown permission: ${override.code}`);
+        throw new BadRequestException(`Autorisation inconnue : ${override.code}`);
       }
       if (seen.has(override.code)) {
         throw new BadRequestException(
-          `Duplicate permission override: ${override.code}`,
+          `Remplacement d’autorisation en double : ${override.code}`,
         );
       }
       seen.add(override.code);
@@ -212,7 +212,7 @@ export class StorePermissionsService {
       [...requestedEffective].some((code) => !actorPermissions.has(code))
     ) {
       throw new ForbiddenException(
-        'You cannot delegate permissions you do not have',
+        'Vous ne pouvez pas déléguer des autorisations que vous ne possédez pas.',
       );
     }
 
@@ -242,7 +242,7 @@ export class StorePermissionsService {
       const updatedBy = actorProfile
         ? [actorProfile.prenom, actorProfile.nom].filter(Boolean).join(' ') ||
           actorProfile.nom_utilisateur
-        : 'Deleted user';
+        : 'Membre supprimé';
       await tx.membreMagasin.update({
         where: { id: memberId },
         data: {
@@ -280,7 +280,7 @@ export class StorePermissionsService {
         action: 'employee.permissions_changed',
         entityType: 'store_membership',
         entityId: memberId,
-        description: 'Employee permissions changed',
+        description: 'Autorisations de l’employé modifiées',
         before,
         after,
       });
@@ -305,7 +305,7 @@ export class StorePermissionsService {
         .has('employees.manage_permissions')
     ) {
       throw new ForbiddenException(
-        'Managing employee permissions is not allowed',
+        'La gestion des autorisations des employés n’est pas permise.',
       );
     }
     return actor;

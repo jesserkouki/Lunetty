@@ -3,9 +3,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, StatutProduit } from '@prisma/client';
+import {
+  CibleSignalementProduit,
+  Prisma,
+  StatutMagasin,
+  StatutProduit,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { paginated } from '../common/dto/pagination.dto';
+import {
+  PaginationDto,
+  paginated,
+} from '../common/dto/pagination.dto';
+import { CreateProductReportDto } from './dto/create-product-report.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { CreateProductVariantDto } from './dto/create-product-variant.dto';
 import { QueryProductsDto } from './dto/query-products.dto';
@@ -120,10 +129,156 @@ export class ProductsService {
         },
       });
       if (!product) {
-        throw new NotFoundException('Product not found');
+        throw new NotFoundException('Produit introuvable.');
       }
       return product;
     });
+  }
+
+  async reportProduct(
+    productId: string,
+    userId: string,
+    input: CreateProductReportDto,
+  ) {
+    let reportTarget:
+      | { produit_id: string; stock_id: null; produit_vitrine_id: null }
+      | { produit_id: null; stock_id: string; produit_vitrine_id: null }
+      | { produit_id: null; stock_id: null; produit_vitrine_id: string };
+    if (input.target === CibleSignalementProduit.CATALOG) {
+      const product = await this.prisma.produit.findFirst({
+        where: {
+          id: productId,
+          statut: StatutProduit.ACTIVE,
+          supprime_le: null,
+        },
+        select: { id: true },
+      });
+      if (!product) throw new NotFoundException('Produit introuvable.');
+      reportTarget = {
+        produit_id: product.id,
+        stock_id: null,
+        produit_vitrine_id: null,
+      };
+    } else if (input.target === CibleSignalementProduit.STOCK) {
+      const stock = await this.prisma.stock.findFirst({
+        where: {
+          id: productId,
+          est_publie: true,
+          location: {
+            magasin: {
+              is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
+            },
+          },
+        },
+        select: { id: true },
+      });
+      if (!stock) throw new NotFoundException('Produit introuvable.');
+      reportTarget = {
+        produit_id: null,
+        stock_id: stock.id,
+        produit_vitrine_id: null,
+      };
+    } else {
+      const storefrontProduct = await this.prisma.produitVitrine.findFirst({
+        where: {
+          id: productId,
+          supprime_le: null,
+          magasin: {
+            is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
+          },
+        },
+        select: { id: true },
+      });
+      if (!storefrontProduct) {
+        throw new NotFoundException('Produit introuvable.');
+      }
+      reportTarget = {
+        produit_id: null,
+        stock_id: null,
+        produit_vitrine_id: storefrontProduct.id,
+      };
+    }
+
+    return this.prisma.signalementProduit.create({
+      data: {
+        ...reportTarget,
+        cible: input.target,
+        utilisateur_id: userId,
+        type: input.type,
+        details:
+          input.type === 'OTHER' ? input.details?.trim() || null : null,
+      },
+      select: {
+        id: true,
+        type: true,
+        cree_le: true,
+      },
+    });
+  }
+
+  async myReports(userId: string, pagination: PaginationDto) {
+    const where: Prisma.SignalementProduitWhereInput = {
+      utilisateur_id: userId,
+    };
+    const [reports, total] = await this.prisma.$transaction([
+      this.prisma.signalementProduit.findMany({
+        where,
+        select: {
+          id: true,
+          cible: true,
+          type: true,
+          details: true,
+          statut: true,
+          reponse_publique: true,
+          cree_le: true,
+          modere_le: true,
+          produit: { select: { nom: true } },
+          stock: {
+            select: {
+              marque_reference: true,
+              location: {
+                select: { magasin: { select: { nom: true } } },
+              },
+            },
+          },
+          produit_vitrine: {
+            select: {
+              titre: true,
+              magasin: { select: { nom: true } },
+            },
+          },
+        },
+        orderBy: { cree_le: 'desc' },
+        skip: pagination.skip,
+        take: pagination.limit,
+      }),
+      this.prisma.signalementProduit.count({ where }),
+    ]);
+
+    return paginated(
+      reports.map((report) => ({
+        id: report.id,
+        targetKind: report.cible,
+        type: report.type,
+        details: report.details,
+        status: report.statut,
+        response: report.reponse_publique,
+        createdAt: report.cree_le,
+        moderatedAt: report.modere_le,
+        productTitle:
+          report.produit?.nom ??
+          report.stock?.marque_reference ??
+          report.produit_vitrine?.titre ??
+          'Produit signalé',
+        storeName:
+          report.stock?.location.magasin.nom ??
+          report.produit_vitrine?.magasin.nom ??
+          null,
+      })),
+      total,
+      pagination.page,
+      pagination.limit,
+    );
   }
 
   async create(input: CreateProductDto) {
@@ -136,7 +291,7 @@ export class ProductsService {
       return product;
     } catch (error) {
       if (isUniqueConflict(error)) {
-        throw new ConflictException('Product slug is already in use');
+        throw new ConflictException('Cet identifiant d’URL de produit est déjà utilisé.');
       }
       throw error;
     }
@@ -153,10 +308,10 @@ export class ProductsService {
       return product;
     } catch (error) {
       if (isNotFound(error)) {
-        throw new NotFoundException('Product not found');
+        throw new NotFoundException('Produit introuvable.');
       }
       if (isUniqueConflict(error)) {
-        throw new ConflictException('Product slug is already in use');
+        throw new ConflictException('Cet identifiant d’URL de produit est déjà utilisé.');
       }
       throw error;
     }
@@ -171,7 +326,7 @@ export class ProductsService {
       await this.cache.invalidateProduct(id);
     } catch (error) {
       if (isNotFound(error)) {
-        throw new NotFoundException('Product not found');
+        throw new NotFoundException('Produit introuvable.');
       }
       throw error;
     }
@@ -198,7 +353,7 @@ export class ProductsService {
       select: { id: true },
     });
     if (!product) {
-      throw new NotFoundException('Product not found');
+      throw new NotFoundException('Produit introuvable.');
     }
     try {
       const variant = await this.prisma.varianteProduit.create({
@@ -220,7 +375,7 @@ export class ProductsService {
     } catch (error) {
       if (isUniqueConflict(error)) {
         throw new ConflictException(
-          'Variant reference or barcode is already in use',
+          'Cette référence ou ce code-barres de variante est déjà utilisé.',
         );
       }
       throw error;

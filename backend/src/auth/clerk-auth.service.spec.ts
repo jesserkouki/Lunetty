@@ -1,6 +1,5 @@
 import { ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { PasswordHasher } from './password-hasher.service';
 import { ClerkAuthService } from './clerk-auth.service';
 import { ClerkIdentityService } from './clerk-identity.service';
 
@@ -13,12 +12,11 @@ const profile = {
 };
 
 describe('ClerkAuthService', () => {
-  it('creates an active default-role user from the verified Clerk profile', async () => {
-    const createdUser = { id: 'db-user-1', email: profile.email };
+  it('does not create an application account outside verified registration', async () => {
     const transaction = {
       utilisateur: {
         findUnique: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue(createdUser),
+        create: jest.fn(),
       },
     };
     const prisma = {
@@ -29,35 +27,33 @@ describe('ClerkAuthService', () => {
     };
     const service = new ClerkAuthService(
       prisma as unknown as PrismaService,
-      { hash: jest.fn().mockResolvedValue('scrypt$random$hash') } as unknown as PasswordHasher,
       {
         verifySessionToken: jest.fn().mockResolvedValue(profile.clerkUserId),
         getVerifiedProfile: jest.fn().mockResolvedValue(profile),
       } as unknown as ClerkIdentityService,
     );
 
-    await expect(service.synchronize('clerk-session-token')).resolves.toEqual(
-      createdUser,
+    await expect(service.synchronize('clerk-session-token')).rejects.toBeInstanceOf(
+      ConflictException,
     );
-    expect(transaction.utilisateur.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          clerk_user_id: profile.clerkUserId,
-          email: profile.email,
-          prenom: profile.firstName,
-          nom: profile.lastName,
-          statut: 'ACTIVE',
-          email_verifie_le: expect.any(Date),
-        }),
-      }),
-    );
+    expect(transaction.utilisateur.create).not.toHaveBeenCalled();
   });
 
-  it('creates an optician role for a new Clerk pro signup', async () => {
+  it('links a verified Clerk identity to the matching unlinked email account', async () => {
+    const emailUser = {
+      id: 'db-user-1',
+      clerk_user_id: null,
+      email: profile.email,
+      email_verifie_le: null,
+      statut: 'ACTIVE',
+      supprime_le: null,
+    };
     const transaction = {
       utilisateur: {
-        findUnique: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue({ id: 'optician-user' }),
+        findUnique: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(emailUser),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: emailUser.id }),
+        create: jest.fn(),
       },
     };
     const prisma = {
@@ -68,19 +64,22 @@ describe('ClerkAuthService', () => {
     };
     const service = new ClerkAuthService(
       prisma as unknown as PrismaService,
-      { hash: jest.fn().mockResolvedValue('scrypt$random$hash') } as unknown as PasswordHasher,
       {
         verifySessionToken: jest.fn().mockResolvedValue(profile.clerkUserId),
         getVerifiedProfile: jest.fn().mockResolvedValue(profile),
       } as unknown as ClerkIdentityService,
     );
 
-    await service.synchronize('clerk-session-token', 'OPTICIAN');
-    expect(transaction.utilisateur.create).toHaveBeenCalledWith(
+    await expect(service.synchronize('clerk-session-token')).resolves.toEqual({
+      id: emailUser.id,
+    });
+    expect(transaction.utilisateur.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ role: 'OPTICIEN' }),
+        where: { id: emailUser.id, clerk_user_id: null },
+        data: expect.objectContaining({ clerk_user_id: profile.clerkUserId }),
       }),
     );
+    expect(transaction.utilisateur.create).not.toHaveBeenCalled();
   });
 
   it('reuses the existing Clerk-linked user without creating a duplicate', async () => {
@@ -107,7 +106,6 @@ describe('ClerkAuthService', () => {
     };
     const service = new ClerkAuthService(
       prisma as unknown as PrismaService,
-      {} as PasswordHasher,
       {
         verifySessionToken: jest.fn().mockResolvedValue(profile.clerkUserId),
         getVerifiedProfile: jest.fn().mockResolvedValue(profile),
@@ -143,7 +141,6 @@ describe('ClerkAuthService', () => {
     };
     const service = new ClerkAuthService(
       prisma as unknown as PrismaService,
-      {} as PasswordHasher,
       {
         verifySessionToken: jest.fn().mockResolvedValue(profile.clerkUserId),
         getVerifiedProfile: jest.fn().mockResolvedValue(profile),

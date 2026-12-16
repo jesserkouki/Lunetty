@@ -24,12 +24,14 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AuthenticatedRequest } from '../auth/auth.types';
 import { ExternalImageSearchService } from '../catalogue/external-image-search.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { PaginationDto } from '../common/dto/pagination.dto';
 import { PlatformRoles } from '../common/decorators/platform-roles.decorator';
 import { PlatformRolesGuard } from '../common/guards/platform-roles.guard';
 import { ProductImageSearchService } from '../catalogue/product-image-search.service';
 import { FrameImageUploadService } from '../catalogue/frame-image-upload.service';
 import { ProductImageSuggestionsDto } from '../catalogue/dto/product-image-suggestions.dto';
 import { CreateProductDto } from './dto/create-product.dto';
+import { CreateProductReportDto } from './dto/create-product-report.dto';
 import { CreateProductVariantDto } from './dto/create-product-variant.dto';
 import { QueryProductsByIdsDto } from './dto/query-products-by-ids.dto';
 import { QueryProductsDto } from './dto/query-products.dto';
@@ -113,6 +115,17 @@ export class ProductsController {
     return this.products.findPublicByIds(query.ids);
   }
 
+  @Get('reports/me')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List the authenticated user’s product reports' })
+  myReports(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Query() query: PaginationDto,
+  ) {
+    return this.products.myReports(user.id, query);
+  }
+
   @Get(':productId')
   @ApiOperation({
     summary: 'Get an active product with variants and specifications',
@@ -120,6 +133,22 @@ export class ProductsController {
   @ApiParam({ name: 'productId', format: 'uuid' })
   find(@Param('productId', ParseUUIDPipe) productId: string) {
     return this.products.findPublic(productId);
+  }
+
+  @Post(':productId/reports')
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Submit an authenticated report about an active product',
+  })
+  @ApiParam({ name: 'productId', format: 'uuid' })
+  report(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('productId', ParseUUIDPipe) productId: string,
+    @Body() input: CreateProductReportDto,
+  ) {
+    return this.products.reportProduct(productId, user.id, input);
   }
 
   @UseGuards(JwtAuthGuard, PlatformRolesGuard)

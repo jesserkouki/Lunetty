@@ -7,7 +7,9 @@ import {
 } from '@nestjs/common';
 import {
   Prisma,
+  RolePlateforme,
   RoleMembre,
+  StatutDemandeVendeur,
   StatutAdhesion,
   StatutMagasin,
   StatutUtilisateur,
@@ -133,13 +135,29 @@ export class StoresService {
   async create(userId: string, input: CreateStoreDto) {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const applicant = await tx.utilisateur.findUnique({
+          where: { id: userId },
+          select: {
+            role: true,
+            demande_vendeur: { select: { statut: true } },
+          },
+        });
+        if (
+          applicant?.role === RolePlateforme.VENDEUR &&
+          applicant.demande_vendeur !== null &&
+          applicant.demande_vendeur.statut !== StatutDemandeVendeur.APPROUVEE
+        ) {
+          throw new ForbiddenException(
+            'Votre demande vendeur doit être approuvée avant de créer une boutique.',
+          );
+        }
         const platformControls = await tx.parametresPlateforme.findUnique({
           where: { id: 'global' },
           select: { inscriptions_magasins: true },
         });
         if (platformControls && !platformControls.inscriptions_magasins) {
           throw new ForbiddenException(
-            'New shop registrations are temporarily disabled',
+            'Les nouvelles inscriptions de boutiques sont temporairement désactivées.',
           );
         }
         const store = await tx.magasin.create({
@@ -183,7 +201,7 @@ export class StoresService {
           action: 'store.created',
           entityType: 'store',
           entityId: store.id,
-          description: 'Store created',
+          description: 'Boutique créée',
           after: {
             name: store.nom,
             slug: store.slug,
@@ -240,7 +258,7 @@ export class StoresService {
       select: publicStoreSelect,
     });
     if (!store) {
-      throw new NotFoundException('Store not found');
+      throw new NotFoundException('Boutique introuvable.');
     }
     return store;
   }
@@ -260,7 +278,7 @@ export class StoresService {
       select: managedStoreSelect,
     });
     if (!store) {
-      throw new NotFoundException('Store not found');
+      throw new NotFoundException('Boutique introuvable.');
     }
     return store;
   }
@@ -281,7 +299,7 @@ export class StoresService {
           },
           select: publicStoreSelect,
         });
-        if (!before) throw new NotFoundException('Store not found');
+        if (!before) throw new NotFoundException('Boutique introuvable.');
         const updated = await tx.magasin.update({
           where: { id: storeId },
           data: input,
@@ -299,7 +317,7 @@ export class StoresService {
             action: 'store.profile_updated',
             entityType: 'store',
             entityId: storeId,
-            description: 'Store information updated',
+            description: 'Informations de la boutique mises à jour',
             before: Object.fromEntries(
               changedFields.map((field) => [
                 field,
@@ -321,13 +339,13 @@ export class StoresService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2025'
       ) {
-        throw new NotFoundException('Store not found');
+        throw new NotFoundException('Boutique introuvable.');
       }
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException('Store slug is already in use');
+        throw new ConflictException('Cet identifiant d’URL de boutique est déjà utilisé.');
       }
       throw error;
     }
@@ -345,7 +363,7 @@ export class StoresService {
       'shop.update',
     );
     if (imageType !== 'logo' && imageType !== 'cover') {
-      throw new BadRequestException('Image type must be logo or cover');
+      throw new BadRequestException('Le type d’image doit être logo ou cover.');
     }
 
     const extensions: Record<string, string> = {
@@ -356,10 +374,10 @@ export class StoresService {
     };
     const extension = extensions[file.mimetype];
     if (!extension) {
-      throw new BadRequestException('Unsupported image type');
+      throw new BadRequestException('Type d’image non pris en charge.');
     }
     if (!file.buffer.length || !hasValidImageSignature(file)) {
-      throw new BadRequestException('Image contents do not match the file type');
+      throw new BadRequestException('Le contenu de l’image ne correspond pas au type de fichier.');
     }
 
     const filename = `${randomUUID().replace(/-/g, '')}${extension}`;
@@ -374,11 +392,11 @@ export class StoresService {
 
   getBrandingImage(storeId: string, filename: string) {
     if (!/^[a-f0-9]{32}\.(?:png|jpe?g|webp|avif)$/i.test(filename)) {
-      throw new NotFoundException('Store image not found');
+      throw new NotFoundException('Image de la boutique introuvable.');
     }
     const filePath = resolve(this.brandingDirectory, storeId, filename);
     if (!existsSync(filePath)) {
-      throw new NotFoundException('Store image not found');
+      throw new NotFoundException('Image de la boutique introuvable.');
     }
     const contentTypes: Record<string, string> = {
       '.png': 'image/png',
@@ -407,7 +425,7 @@ export class StoresService {
           },
           select: { id: true, statut: true },
         });
-        if (!store) throw new NotFoundException('Store not found');
+        if (!store) throw new NotFoundException('Boutique introuvable.');
         await tx.magasin.update({
           where: { id: storeId },
           data: { statut: StatutMagasin.FERME },
@@ -418,7 +436,7 @@ export class StoresService {
           action: 'store.archived',
           entityType: 'store',
           entityId: storeId,
-          description: 'Store archived',
+          description: 'Boutique archivée',
           before: { status: store.statut },
           after: { status: StatutMagasin.FERME },
         });
@@ -428,7 +446,7 @@ export class StoresService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2025'
       ) {
-        throw new NotFoundException('Store not found');
+        throw new NotFoundException('Boutique introuvable.');
       }
       throw error;
     }
@@ -490,22 +508,22 @@ export class StoresService {
     );
     if (actor.role !== RoleMembre.PROPRIETAIRE) {
       throw new ForbiddenException(
-        'Only the store owner can create employee accounts',
+        'Seul le propriétaire de la boutique peut créer des comptes employés.',
       );
     }
     const preset = input.preset ?? 'read_only';
     if (!isStorePermissionPreset(preset)) {
-      throw new BadRequestException('Unknown permission preset');
+      throw new BadRequestException('Modèle d’autorisations inconnu.');
     }
     const overrides = input.overrides ?? [];
     const seenPermissions = new Set<string>();
     for (const override of overrides) {
       if (!isStorePermissionCode(override.code)) {
-        throw new BadRequestException(`Unknown permission: ${override.code}`);
+        throw new BadRequestException(`Autorisation inconnue : ${override.code}`);
       }
       if (seenPermissions.has(override.code)) {
         throw new BadRequestException(
-          `Duplicate permission override: ${override.code}`,
+          `Remplacement d’autorisation en double : ${override.code}`,
         );
       }
       seenPermissions.add(override.code);
@@ -519,11 +537,11 @@ export class StoresService {
     const nom = input.nom.trim();
     const temporaryPassword = input.temporaryPassword.trim();
     if (!prenom || !nom) {
-      throw new BadRequestException('Employee name is required');
+      throw new BadRequestException('Le nom de l’employé est obligatoire.');
     }
     if (temporaryPassword.length < 12) {
       throw new BadRequestException(
-        'Temporary password must be at least 12 characters',
+        'Le mot de passe temporaire doit comporter au moins 12 caractères.',
       );
     }
     const passwordHash = await this.passwordHasher.hash(
@@ -582,7 +600,7 @@ export class StoresService {
           action: 'employee.created',
           entityType: 'store_membership',
           entityId: member.id,
-          description: 'Employee account created for the store',
+          description: 'Compte employé créé pour la boutique',
           after: {
             role: member.role,
             status: member.statut,
@@ -603,7 +621,7 @@ export class StoresService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException('An account already exists for that email');
+        throw new ConflictException('Un compte existe déjà pour cette adresse e-mail.');
       }
       throw error;
     }
@@ -620,7 +638,7 @@ export class StoresService {
       select: { id: true, utilisateur_id: true, role: true, statut: true },
     });
     if (!member) {
-      throw new NotFoundException('Store membership not found');
+      throw new NotFoundException('Adhésion à la boutique introuvable.');
     }
 
     const isSelfAcceptingInvite =
@@ -630,7 +648,7 @@ export class StoresService {
       input.role === undefined;
     if (member.utilisateur_id === actorId && !isSelfAcceptingInvite) {
       throw new ForbiddenException(
-        'You cannot change your own store membership',
+        'Vous ne pouvez pas modifier votre propre adhésion à la boutique.',
       );
     }
     const actor = isSelfAcceptingInvite
@@ -649,15 +667,15 @@ export class StoresService {
         member.role === RoleMembre.GERANT
       ) {
         throw new ForbiddenException(
-          'Only the store owner can change a manager membership',
+          'Seul le propriétaire de la boutique peut modifier l’adhésion d’un gérant.',
         );
       }
       if (member.role === RoleMembre.PROPRIETAIRE) {
-        throw new ForbiddenException('Owner membership cannot be changed here');
+        throw new ForbiddenException('L’adhésion du propriétaire ne peut pas être modifiée ici.');
       }
       if (input.role === RoleMembre.PROPRIETAIRE) {
         throw new ForbiddenException(
-          'Use an explicit ownership transfer operation',
+          'Utilisez une opération explicite de transfert de propriété.',
         );
       }
       if (
@@ -665,7 +683,7 @@ export class StoresService {
         actor?.role !== RoleMembre.PROPRIETAIRE
       ) {
         throw new ForbiddenException(
-          'Only the store owner can assign the manager role',
+          'Seul le propriétaire de la boutique peut attribuer le rôle de gérant.',
         );
       }
     }
@@ -677,7 +695,7 @@ export class StoresService {
       if (input.statut === StatutAdhesion.ACTIVE) data.rejoint_le = new Date();
     }
     if (Object.keys(data).length === 0) {
-      throw new ConflictException('At least one membership field is required');
+      throw new ConflictException('Au moins un champ de l’adhésion doit être renseigné.');
     }
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.membreMagasin.update({
@@ -699,7 +717,7 @@ export class StoresService {
           : 'employee.status_changed',
         entityType: 'store_membership',
         entityId: memberId,
-        description: 'Store employee membership changed',
+        description: 'Adhésion de l’employé à la boutique modifiée',
         before: { role: member.role, status: member.statut },
         after: { role: updated.role, status: updated.statut },
       });
@@ -715,7 +733,7 @@ export class StoresService {
       select: { id: true, utilisateur_id: true, role: true },
     });
     if (!member) {
-      throw new NotFoundException('Store membership not found');
+      throw new NotFoundException('Adhésion à la boutique introuvable.');
     }
     if (
       member.utilisateur_id !== actorId &&
@@ -732,7 +750,7 @@ export class StoresService {
       member.role === RoleMembre.GERANT &&
       actorMembership.role !== RoleMembre.PROPRIETAIRE
     ) {
-      throw new ForbiddenException('Only the store owner can remove a manager');
+      throw new ForbiddenException('Seul le propriétaire de la boutique peut retirer un gérant.');
     }
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "magasins" WHERE "id" = ${storeId}::uuid FOR UPDATE`;
@@ -741,7 +759,7 @@ export class StoresService {
         select: { id: true, utilisateur_id: true, role: true, statut: true },
       });
       if (!currentMember)
-        throw new NotFoundException('Store membership not found');
+        throw new NotFoundException('Adhésion à la boutique introuvable.');
       if (
         currentMember.role === RoleMembre.PROPRIETAIRE &&
         currentMember.statut === StatutAdhesion.ACTIVE
@@ -754,7 +772,7 @@ export class StoresService {
           },
         });
         if (ownerCount <= 1) {
-          throw new ConflictException('The store must retain an active owner');
+          throw new ConflictException('La boutique doit conserver un propriétaire actif.');
         }
       }
       await tx.membreMagasin.delete({ where: { id: memberId } });
@@ -764,7 +782,7 @@ export class StoresService {
         action: 'employee.removed',
         entityType: 'store_membership',
         entityId: memberId,
-        description: 'Employee removed from the store',
+        description: 'Employé retiré de la boutique',
         before: {
           userId: currentMember.utilisateur_id,
           role: currentMember.role,

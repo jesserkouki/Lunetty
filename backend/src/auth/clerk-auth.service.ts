@@ -3,10 +3,8 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Prisma, RolePlateforme, StatutUtilisateur } from '@prisma/client';
-import { randomBytes } from 'node:crypto';
+import { Prisma, StatutUtilisateur } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { PasswordHasher } from './password-hasher.service';
 import { ClerkIdentityService } from './clerk-identity.service';
 
 const userSelect = {
@@ -22,6 +20,7 @@ const userSelect = {
   statut: true,
   doit_changer_mot_de_passe: true,
   langue_preferee: true,
+  offre_vendeur_snapshot: true,
   cree_le: true,
   modifie_le: true,
 } satisfies Prisma.UtilisateurSelect;
@@ -36,18 +35,17 @@ const activeUserSelect = {
 export class ClerkAuthService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly passwordHasher: PasswordHasher,
     private readonly clerkIdentity: ClerkIdentityService,
   ) {}
 
-  async synchronize(token: string, requestedAccountType?: unknown) {
+  async synchronize(token: string) {
     const clerkUserId =
       await this.clerkIdentity.verifySessionToken(token);
     const profile = await this.clerkIdentity.getVerifiedProfile(clerkUserId);
     const email = profile.email.trim().toLowerCase();
     if (!email || email.length > 255) {
       throw new ConflictException(
-        'The verified Clerk email is not supported by this application',
+        'L’adresse e-mail vérifiée par Clerk n’est pas prise en charge par cette application.',
       );
     }
 
@@ -83,7 +81,7 @@ export class ClerkAuthService {
           this.assertActive(emailUser);
           if (emailUser.clerk_user_id) {
             throw new ConflictException(
-              'This email is linked to a different Clerk identity',
+              'Cette adresse e-mail est associée à une autre identité Clerk.',
             );
           }
 
@@ -109,7 +107,7 @@ export class ClerkAuthService {
               });
             }
             throw new ConflictException(
-              'This email was linked to another identity; sign in again',
+              'Cette adresse e-mail a été associée à une autre identité. Veuillez vous reconnecter.',
             );
           }
 
@@ -119,26 +117,9 @@ export class ClerkAuthService {
           });
         }
 
-        return transaction.utilisateur.create({
-          data: {
-            clerk_user_id: clerkUserId,
-            email,
-            prenom: profile.firstName?.trim().slice(0, 100) || 'Utilisateur',
-            nom: profile.lastName?.trim().slice(0, 100) || '',
-            url_image_profil:
-              profile.imageUrl && profile.imageUrl.length <= 2048
-                ? profile.imageUrl
-                : null,
-            empreinte_mot_de_passe: await this.passwordHasher.hash(
-              randomBytes(48).toString('base64url'),
-            ),
-            email_verifie_le: new Date(),
-            derniere_connexion_le: new Date(),
-            statut: StatutUtilisateur.ACTIVE,
-            role: this.clerkRegistrationRole(requestedAccountType),
-          },
-          select: userSelect,
-        });
+        throw new ConflictException(
+          'Aucun compte Lunetty n’est associé à cette identité. Inscrivez-vous d’abord.',
+        );
       });
     } catch (error) {
       if (
@@ -153,7 +134,7 @@ export class ClerkAuthService {
           this.assertActive(linkedUser);
           if (linkedUser.email.toLowerCase() !== email) {
             throw new ConflictException(
-              'The Clerk email is already used by another application account',
+              'L’adresse e-mail Clerk est déjà utilisée par un autre compte de l’application.',
             );
           }
 
@@ -163,21 +144,11 @@ export class ClerkAuthService {
           });
         }
         throw new ConflictException(
-          'An account already exists for that email or Clerk identity',
+          'Un compte existe déjà pour cette adresse e-mail ou cette identité Clerk.',
         );
       }
       throw error;
     }
-  }
-
-  private clerkRegistrationRole(value: unknown): RolePlateforme {
-    if (value === undefined || value === null || value === 'CLIENT') {
-      return RolePlateforme.USER;
-    }
-    if (value === 'OPTICIAN' || value === 'OPTICIEN') {
-      return RolePlateforme.OPTICIEN;
-    }
-    throw new ConflictException('Unsupported account type');
   }
 
   private assertActive(user: {
@@ -188,7 +159,7 @@ export class ClerkAuthService {
       user.statut !== StatutUtilisateur.ACTIVE ||
       user.supprime_le !== null
     ) {
-      throw new UnauthorizedException('Account is unavailable');
+      throw new UnauthorizedException('Ce compte est indisponible.');
     }
   }
 }

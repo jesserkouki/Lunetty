@@ -97,7 +97,7 @@ export function OpticianMembers({
     setError("");
     setLoadingCatalog(true);
     try {
-      if (!storeId) throw new Error("Select a store first.");
+      if (!storeId) throw new Error("Sélectionnez d’abord une boutique.");
       const result = await employeeService.catalog(storeId);
       setCatalog(result);
       setPresets(result.presets);
@@ -306,7 +306,7 @@ export function OpticianMembers({
                     <span>Rôle</span>
                     <select value={role} onChange={(event) => setRole(event.target.value)}>
                       <option value="EMPLOYE">Employé</option>
-                      <option value="OPTICIEN">Opticien</option>
+                      <option value="OPTICIEN">Vendeur</option>
                       <option value="GERANT">Gérant</option>
                     </select>
                   </label>
@@ -392,7 +392,7 @@ export function OpticianMembers({
                     <span>Rôle</span>
                     <select value={memberEditor.role} onChange={(event) => setMemberEditor({ ...memberEditor, role: event.target.value })}>
                       <option value="GERANT">Gérant</option>
-                      <option value="OPTICIEN">Opticien</option>
+                      <option value="OPTICIEN">Vendeur</option>
                       <option value="EMPLOYE">Employé</option>
                     </select>
                   </label>

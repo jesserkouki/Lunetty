@@ -12,8 +12,15 @@ type Props = {
 };
 
 export default function FavoritesPage({ dark, onBrowse, onReserve }: Props) {
-  const { favorites, isLoading, error, refresh } = useFavorites();
-  const products = favorites.map((favorite) => favorite.produit);
+  const { favorites, storefrontFavorites, isLoading, error, refresh } =
+    useFavorites();
+  const productsById = new Map(
+    [...favorites, ...storefrontFavorites].map((favorite) => [
+      favorite.id,
+      favorite.produit,
+    ]),
+  );
+  const products = [...productsById.values()];
   const title = dark ? "text-white" : "text-stone-900";
   const muted = dark ? "text-stone-400" : "text-stone-600";
 
@@ -27,7 +34,7 @@ export default function FavoritesPage({ dark, onBrowse, onReserve }: Props) {
           Mes favoris
         </h1>
         <p className={`mt-1 text-sm ${muted}`}>
-          Retrouvez ici les montures que vous avez enregistrées.
+          Retrouvez ici les produits que vous avez enregistrés.
         </p>
       </div>
 
@@ -78,7 +85,7 @@ export default function FavoritesPage({ dark, onBrowse, onReserve }: Props) {
             Aucun favori pour le moment
           </h2>
           <p className={`mx-auto mt-2 max-w-md text-sm ${muted}`}>
-            Explorez le catalogue et touchez le cœur d’une monture pour la
+            Explorez la boutique et touchez le cœur d’un produit pour le
             retrouver ici.
           </p>
           <button

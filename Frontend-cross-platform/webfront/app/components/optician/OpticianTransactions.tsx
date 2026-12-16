@@ -47,7 +47,7 @@ export function OpticianTransactions({
     { value: "REUSSI", label: "Réussi / Encaissé" },
     { value: "EN_TRAITEMENT", label: "En cours" },
     { value: "REMBOURSE", label: "Remboursé" },
-    { value: "PARTIELLEMENT_REMBOURSE", label: "Part. remboursé" },
+    { value: "PARTIELLEMENT_REMBOURSE", label: "Partiellement remboursé" },
     { value: "ECHOUE", label: "Échoué" },
   ];
 

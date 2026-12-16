@@ -46,7 +46,7 @@ export class AuditService {
     const actorIdentity = actor
       ? [actor.prenom, actor.nom].filter(Boolean).join(' ') ||
         actor.nom_utilisateur
-      : 'Deleted user';
+      : 'Utilisateur supprimé';
 
     return tx.journalAudit.create({
       data: {
@@ -77,10 +77,10 @@ export class AuditService {
       membership.role === RoleMembre.PROPRIETAIRE ||
       permissions.has('activity.view_all');
     if (!canViewAll && !permissions.has('activity.view_own')) {
-      throw new ForbiddenException('Store activity permission is required');
+      throw new ForbiddenException('L’autorisation de consulter l’activité de la boutique est obligatoire.');
     }
     if (filters.from && filters.to && filters.from > filters.to) {
-      throw new BadRequestException('The start date must be before the end date');
+      throw new BadRequestException('La date de début doit précéder la date de fin.');
     }
 
     const where: Prisma.JournalAuditWhereInput = {
@@ -145,7 +145,7 @@ export class AuditService {
       membership.role === RoleMembre.PROPRIETAIRE ||
       permissions.has('activity.view_all');
     if (!canViewAll && !permissions.has('activity.view_own')) {
-      throw new ForbiddenException('Store activity permission is required');
+      throw new ForbiddenException('L’autorisation de consulter l’activité de la boutique est obligatoire.');
     }
     const activity = await this.prisma.journalAudit.findFirst({
       where: { id: activityId, magasin_id: storeId },
@@ -164,9 +164,9 @@ export class AuditService {
         cree_le: true,
       },
     });
-    if (!activity) throw new NotFoundException('Activity not found');
+    if (!activity) throw new NotFoundException('Activité introuvable.');
     if (!canViewAll && activity.acteur_id !== userId) {
-      throw new NotFoundException('Activity not found');
+      throw new NotFoundException('Activité introuvable.');
     }
     return activity;
   }

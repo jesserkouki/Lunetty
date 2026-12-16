@@ -1,5 +1,11 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { RoleMembre, StatutAdhesion, StatutMagasin } from '@prisma/client';
+import {
+  RoleMembre,
+  RolePlateforme,
+  StatutAdhesion,
+  StatutDemandeVendeur,
+  StatutMagasin,
+} from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
@@ -111,6 +117,7 @@ describe('StoresService', () => {
   it('creates the store and owner membership atomically', async () => {
     const store = { id: 'store-id', nom: 'Optique', slug: 'optique' };
     const tx = {
+      utilisateur: { findUnique: jest.fn().mockResolvedValue(null) },
       parametresPlateforme: {
         findUnique: jest.fn().mockResolvedValue(null),
       },
@@ -170,6 +177,7 @@ describe('StoresService', () => {
   it('creates a shop without an RNE code while verification is bypassed', async () => {
     const store = { id: 'store-id', nom: 'Optique', slug: 'optique' };
     const tx = {
+      utilisateur: { findUnique: jest.fn().mockResolvedValue(null) },
       parametresPlateforme: {
         findUnique: jest.fn().mockResolvedValue(null),
       },
@@ -213,6 +221,7 @@ describe('StoresService', () => {
     const first = { id: 'store-1', nom: 'Optique 1', slug: 'optique-1' };
     const second = { id: 'store-2', nom: 'Optique 2', slug: 'optique-2' };
     const tx = {
+      utilisateur: { findUnique: jest.fn().mockResolvedValue(null) },
       parametresPlateforme: {
         findUnique: jest.fn().mockResolvedValue(null),
       },
@@ -259,6 +268,41 @@ describe('StoresService', () => {
 
     expect(tx.magasin.create).toHaveBeenCalledTimes(2);
     expect(tx.membreMagasin.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('blocks a vendeur with an unapproved application from creating a shop', async () => {
+    const tx = {
+      utilisateur: {
+        findUnique: jest.fn().mockResolvedValue({
+          role: RolePlateforme.VENDEUR,
+          demande_vendeur: { statut: StatutDemandeVendeur.EN_ATTENTE },
+        }),
+      },
+      parametresPlateforme: { findUnique: jest.fn() },
+      magasin: { create: jest.fn() },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const service = new StoresService(
+      prisma as unknown as PrismaService,
+      {} as StoreAuthorizationService,
+      { record: jest.fn() } as never,
+      passwordHasher as never,
+    );
+
+    await expect(
+      service.create('seller-id', {
+        nom: 'Boutique',
+        adresse_ligne_1: '10 rue de la République',
+        adresse_ville: 'Tunis',
+      }),
+    ).rejects.toThrow('Votre demande vendeur doit être approuvée avant de créer une boutique.');
+
+    expect(tx.parametresPlateforme.findUnique).not.toHaveBeenCalled();
+    expect(tx.magasin.create).not.toHaveBeenCalled();
   });
 
   it('closes a shop without deleting its database record', async () => {
@@ -536,7 +580,7 @@ describe('StoresService', () => {
         preset: 'read_only',
         overrides: [],
       }),
-    ).rejects.toThrow('Only the store owner can create employee accounts');
+    ).rejects.toThrow('Seul le propriétaire de la boutique peut créer des comptes employés.');
   });
 
   it('rejects whitespace-only employee names and temporary passwords', async () => {
@@ -561,7 +605,7 @@ describe('StoresService', () => {
         preset: 'read_only',
         overrides: [],
       }),
-    ).rejects.toThrow('Employee name is required');
+    ).rejects.toThrow('Le nom de l’employé est obligatoire.');
 
     await expect(
       service.createEmployee('owner-id', 'store-id', {
@@ -574,7 +618,7 @@ describe('StoresService', () => {
         overrides: [],
       }),
     ).rejects.toThrow(
-      'Temporary password must be at least 12 characters',
+      'Le mot de passe temporaire doit comporter au moins 12 caractères.',
     );
   });
 });

@@ -43,7 +43,7 @@ export function OpticianProfile({
       <div className="opt-card">
         <div className="opt-card-header">
           <div>
-            <h3>Profil professionnel de l&apos;opticien</h3>
+            <h3>Profil professionnel du vendeur</h3>
             <p className="opt-card-sub">
               Titres académiques, numéro d&apos;agrément d&apos;exercice et présentation de vos spécialités
             </p>
@@ -52,7 +52,7 @@ export function OpticianProfile({
 
         {successNotice && (
           <div className="notice success">
-            <IconCheck height={16} width={16} /> Profil d&apos;opticien mis à jour avec succès.
+            <IconCheck height={16} width={16} /> Profil vendeur mis à jour avec succès.
           </div>
         )}
 
@@ -64,7 +64,7 @@ export function OpticianProfile({
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Ex: Opticien-Lunetier & Optométriste D.E."
+                  placeholder="Ex. : Vendeur en optique"
                 />
               </div>
 
