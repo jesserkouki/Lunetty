@@ -293,11 +293,14 @@ export function AppShell({
                   : "Lunetty, espace client"
             }
           >
-            <div className="opt-logo-icon">
-              <IconEyeglasses height={22} width={22} />
-            </div>
-            <div>
-              <LogoWordmark variant="auto" size="sm" as="div" />
+            <div className="opt-brand-copy">
+              <LogoWordmark
+                className="opt-sidebar-wordmark"
+                spacing="0.25em"
+                variant="auto"
+                size="sm"
+                as="div"
+              />
               <span className="opt-brand-eyebrow">
                 {portal === "optician"
                   ? "ATELIER OPTIQUE"
@@ -306,6 +309,7 @@ export function AppShell({
                     : "PORTAIL EMPLOYÉ"}
               </span>
             </div>
+            <span className="opt-brand-collapsed-mark" aria-hidden="true">L</span>
           </Link>
           <button
             aria-expanded={!isSidebarCollapsed}
