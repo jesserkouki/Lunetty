@@ -94,11 +94,7 @@ export class StorefrontProductsService {
     images: StorefrontProductFile[],
     video?: StorefrontProductFile,
   ) {
-    await this.authorization.requirePermission(
-      userId,
-      storeId,
-      'shop.manage_products',
-    );
+    await this.authorization.requireStorefrontProductPermission(userId, storeId);
     if (images.length < 1 || images.length > 6) {
       throw new BadRequestException(
         'Ajoutez entre 1 et 6 photos du produit.',
@@ -230,11 +226,7 @@ export class StorefrontProductsService {
     productId: string,
     input: UpdateStorefrontProductDto,
   ) {
-    await this.authorization.requirePermission(
-      userId,
-      storeId,
-      'shop.manage_products',
-    );
+    await this.authorization.requireStorefrontProductPermission(userId, storeId);
     const existing = await this.prisma.produitVitrine.findFirst({
       where: { id: productId, magasin_id: storeId, supprime_le: null },
       select: productSelect,
@@ -323,11 +315,7 @@ export class StorefrontProductsService {
   }
 
   async remove(userId: string, storeId: string, productId: string) {
-    await this.authorization.requirePermission(
-      userId,
-      storeId,
-      'shop.manage_products',
-    );
+    await this.authorization.requireStorefrontProductPermission(userId, storeId);
     const product = await this.prisma.produitVitrine.findFirst({
       where: { id: productId, magasin_id: storeId, supprime_le: null },
       select: productSelect,

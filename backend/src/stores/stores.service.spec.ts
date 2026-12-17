@@ -1,9 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
   RoleMembre,
-  RolePlateforme,
   StatutAdhesion,
-  StatutDemandeVendeur,
   StatutMagasin,
 } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
@@ -18,7 +16,7 @@ describe('StoresService', () => {
     hash: jest.fn().mockResolvedValue('hashed-temporary-password'),
   };
 
-  it('rejects attempts to change a store name or address after creation', async () => {
+  it('accepts edits to a store name and address', async () => {
     const input = plainToInstance(UpdateStoreDto, {
       nom: 'Autre nom',
       adresse_ligne_1: 'Nouvelle adresse',
@@ -31,10 +29,86 @@ describe('StoresService', () => {
       forbidNonWhitelisted: true,
     });
 
-    expect(errors.map((error) => error.property)).toEqual(
-      expect.arrayContaining(['nom', 'adresse_ligne_1', 'adresse_ville']),
+    expect(errors).toHaveLength(0);
+  });
+
+  it('updates public shop details and its registered address together', async () => {
+    const before = {
+      id: 'store-id',
+      nom: 'Optique',
+      slug: 'optique',
+      description: null,
+      url_logo: null,
+      url_image_couverture: null,
+      email: null,
+      telephone: null,
+      url_site_web: null,
+      fuseau_horaire: 'Africa/Tunis',
+      devise: 'TND',
+      adresses: [
+        {
+          ligne_1: '10 rue de la République',
+          ville: 'Tunis',
+          region: null,
+          code_postal: null,
+        },
+      ],
+    };
+    const after = { ...before, nom: 'Optique du Centre' };
+    const tx = {
+      magasin: {
+        findFirst: jest.fn().mockResolvedValue(before),
+        update: jest.fn().mockResolvedValue(after),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(after),
+      },
+      adresse: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'address-id' }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const authorization = {
+      requirePermission: jest.fn().mockResolvedValue({
+        role: RoleMembre.PROPRIETAIRE,
+      }),
+    };
+    const service = new StoresService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+      passwordHasher as never,
     );
-    expect(errors.map((error) => error.property)).not.toContain('description');
+
+    await expect(
+      service.update('owner-id', 'store-id', {
+        nom: 'Optique du Centre',
+        adresse_ligne_1: '12 avenue Habib Bourguiba',
+        adresse_ville: 'Tunis',
+      }),
+    ).resolves.toEqual(after);
+
+    expect(authorization.requirePermission).toHaveBeenCalledWith(
+      'owner-id',
+      'store-id',
+      'shop.update',
+    );
+    expect(tx.magasin.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'store-id' },
+        data: { nom: 'Optique du Centre' },
+      }),
+    );
+    expect(tx.adresse.update).toHaveBeenCalledWith({
+      where: { id: 'address-id' },
+      data: {
+        ligne_1: '12 avenue Habib Bourguiba',
+        ville: 'Tunis',
+      },
+    });
   });
 
   it('blocks verification until the official RNE integration is configured', async () => {
@@ -153,7 +227,10 @@ describe('StoresService', () => {
 
     expect(tx.magasin.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ code_enregistrement: 'RNE-123456' }),
+        data: expect.objectContaining({
+          code_enregistrement: 'RNE-123456',
+          statut: StatutMagasin.ACTIVE,
+        }),
       }),
     );
     expect(tx.adresse.create).toHaveBeenCalledWith({
@@ -270,16 +347,15 @@ describe('StoresService', () => {
     expect(tx.membreMagasin.create).toHaveBeenCalledTimes(2);
   });
 
-  it('blocks a vendeur with an unapproved application from creating a shop', async () => {
+  it('creates a vendor shop without waiting for application approval', async () => {
     const tx = {
-      utilisateur: {
-        findUnique: jest.fn().mockResolvedValue({
-          role: RolePlateforme.VENDEUR,
-          demande_vendeur: { statut: StatutDemandeVendeur.EN_ATTENTE },
-        }),
+      parametresPlateforme: { findUnique: jest.fn().mockResolvedValue(null) },
+      magasin: {
+        create: jest.fn().mockResolvedValue({ id: 'store-id' }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'store-id' }),
       },
-      parametresPlateforme: { findUnique: jest.fn() },
-      magasin: { create: jest.fn() },
+      adresse: { create: jest.fn().mockResolvedValue({}) },
+      membreMagasin: { create: jest.fn().mockResolvedValue({}) },
     };
     const prisma = {
       $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) =>
@@ -293,16 +369,16 @@ describe('StoresService', () => {
       passwordHasher as never,
     );
 
-    await expect(
-      service.create('seller-id', {
+    await expect(service.create('seller-id', {
         nom: 'Boutique',
         adresse_ligne_1: '10 rue de la République',
         adresse_ville: 'Tunis',
+      })).resolves.toMatchObject({ id: 'store-id' });
+    expect(tx.magasin.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ statut: StatutMagasin.ACTIVE }),
       }),
-    ).rejects.toThrow('Votre demande vendeur doit être approuvée avant de créer une boutique.');
-
-    expect(tx.parametresPlateforme.findUnique).not.toHaveBeenCalled();
-    expect(tx.magasin.create).not.toHaveBeenCalled();
+    );
   });
 
   it('closes a shop without deleting its database record', async () => {

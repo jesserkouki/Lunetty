@@ -778,22 +778,20 @@ export default function RegisterForm({
       setResendSeconds(60);
     }, "Le code n’a pas pu être renvoyé.");
 
-  const submitSellerApplication = () =>
+  const submitSellerApplication = (withoutPaidOffer = false) =>
     run(async () => {
       if (!registration) throw new Error("Votre inscription doit être reprise avant d’envoyer votre dossier.");
-      if (!savedOfferSnapshot || savedOfferSnapshot.planId !== selectedOfferId) {
-        throw new Error("Choisissez une offre et enregistrez votre choix avant d’envoyer le dossier.");
-      }
       const form = new FormData();
       form.set("nom_magasin", shopName);
       form.set("adresse_ligne_1", shopAddress);
       form.set("adresse_ville", shopCity);
+      if (withoutPaidOffer) form.set("without_offer", "true");
       businessDocuments.forEach((document) => form.append("documents", document));
       const response = await sendSellerApplication(registration.id, registration.token, form);
       clearSignupStorage();
       setRegistration(null);
       await onSuccess(response);
-    }, "Votre dossier n’a pas pu être envoyé. Vérifiez les informations et les documents.");
+    }, "La création de votre boutique a échoué. Vérifiez les informations et réessayez.");
 
   const saveSellerOffer = (planId: string, addonIds: string[]) =>
     run(async () => {
@@ -1208,7 +1206,7 @@ export default function RegisterForm({
         <section aria-labelledby="signup-seller-title" className="space-y-4">
           <div>
             <h2 id="signup-seller-title" className="text-lg font-semibold text-foreground">Présentez votre boutique</h2>
-            <p className="mt-1 text-sm text-muted">Votre dossier sera vérifié par notre équipe avant l’activation de l’espace vendeur.</p>
+            <p className="mt-1 text-sm text-muted">Votre boutique sera créée immédiatement. Vous pourrez la modifier et vendre depuis sa vitrine.</p>
           </div>
           <FloatingInput
             id="signup-shop-name"
@@ -1237,7 +1235,7 @@ export default function RegisterForm({
           />
           <div className="space-y-2">
             <label htmlFor="signup-business-documents" className="block text-sm font-semibold text-foreground">
-              Documents professionnels <span aria-hidden="true">*</span>
+              Documents professionnels (facultatif)
             </label>
             <input
               id="signup-business-documents"
@@ -1247,15 +1245,15 @@ export default function RegisterForm({
               onChange={(event) => setBusinessDocuments(Array.from(event.target.files ?? []))}
               className="block min-h-12 w-full rounded-xl border border-line bg-white/70 p-3 text-sm text-foreground file:mr-3 file:rounded-full file:border-0 file:bg-foreground file:px-4 file:py-2 file:text-xs file:font-bold file:text-background dark:bg-white/[0.04]"
             />
-            <p className="text-xs text-muted">PDF, JPG ou PNG. Ajoutez les justificatifs de votre activité.</p>
+            <p className="text-xs text-muted">PDF, JPG ou PNG. Vous pouvez ajouter des justificatifs si vous le souhaitez.</p>
           </div>
           <button
             type="button"
-            disabled={busy || working || !shopName.trim() || !shopAddress.trim() || !shopCity.trim() || businessDocuments.length === 0}
+            disabled={busy || working || !shopName.trim() || !shopAddress.trim() || !shopCity.trim()}
             onClick={() => setStep("OFFER")}
             className="min-h-12 w-full rounded-full bg-foreground px-5 text-sm font-bold text-background transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Continuer vers mon offre
+            Continuer
           </button>
         </section>
       )}
@@ -1263,9 +1261,9 @@ export default function RegisterForm({
       {step === "OFFER" && role === "vendeur" && (
         <section aria-labelledby="signup-offer-title" className="space-y-4">
           <div>
-            <h2 id="signup-offer-title" className="text-lg font-semibold text-foreground">Choisissez votre offre</h2>
+            <h2 id="signup-offer-title" className="text-lg font-semibold text-foreground">Espace Pro (facultatif)</h2>
             <p className="mt-1 text-sm text-muted">
-              Votre dossier restera en attente de validation après son envoi.
+              Vous pouvez créer votre boutique gratuitement et vendre depuis votre vitrine. L’Espace Pro est optionnel.
             </p>
           </div>
           {offerLoading ? (
@@ -1274,7 +1272,7 @@ export default function RegisterForm({
             </p>
           ) : sellerOffers.length === 0 && !savedOfferSnapshot ? (
             <p className="rounded-xl border border-line p-4 text-sm text-muted" role="status">
-              Aucune offre vendeur n’est disponible pour le moment. Vous ne pouvez pas envoyer votre dossier tant qu’une offre n’a pas été publiée.
+              Aucune offre n’est disponible pour le moment. Vous pouvez tout de même créer votre boutique et commencer à vendre.
             </p>
           ) : (
             <div className="space-y-3">
@@ -1407,7 +1405,7 @@ export default function RegisterForm({
             </div>
           )}
           <p className="text-xs text-muted">
-            Vous pourrez renvoyer les documents en revenant au dossier si vous reprenez l’inscription après une interruption.
+            Votre boutique sera activée dès sa création. Vous pourrez souscrire à l’Espace Pro plus tard.
           </p>
           <button
             type="button"
@@ -1419,13 +1417,20 @@ export default function RegisterForm({
               savedOfferSnapshot.planId !== selectedOfferId ||
               !shopName.trim() ||
               !shopAddress.trim() ||
-              !shopCity.trim() ||
-              businessDocuments.length === 0
+              !shopCity.trim()
             }
             onClick={() => void submitSellerApplication()}
             className="min-h-12 w-full rounded-full bg-foreground px-5 text-sm font-bold text-background transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Envoyer ma demande vendeur
+            Créer ma boutique avec cette offre
+          </button>
+          <button
+            type="button"
+            disabled={busy || working || !shopName.trim() || !shopAddress.trim() || !shopCity.trim()}
+            onClick={() => void submitSellerApplication(true)}
+            className="min-h-12 w-full rounded-full border border-line px-5 text-sm font-bold text-foreground transition hover:bg-foreground/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Créer ma boutique sans souscrire à l’Espace Pro
           </button>
         </section>
       )}

@@ -181,7 +181,7 @@ export default function Header() {
         : isVendorApplicationAccount(accountType)
           ? "/vendeur/en-attente"
           : isApprovedVendor(accountType)
-            ? "/optician/dashboard"
+            ? "/profile"
             : "/client/dashboard",
     );
   };
@@ -194,10 +194,13 @@ export default function Header() {
   const accountMenuItems = [
     { href: "/mes-signalements", label: "Mes signalements", Icon: Flag },
     ...(user?.role === "ADMIN" || user?.role === "SUPER_ADMIN"
-      ? [{ href: "/admin", label: "Administration", Icon: ShieldCheck }]
+      ? [
+          { href: "/admin", label: "Administration", Icon: ShieldCheck },
+          { href: "/profile", label: "Mon profil et mes commandes", Icon: UserRound },
+        ]
       : isApprovedVendor(user?.accountType)
         ? [
-            { href: "/optician/profile", label: "Profil professionnel", Icon: UserRound },
+            { href: "/profile", label: "Mon profil et mes commandes", Icon: UserRound },
             { href: "/client/favorites", label: "Mes favoris", Icon: Heart },
           ]
         : isVendorApplicationAccount(user?.accountType)
@@ -210,9 +213,11 @@ export default function Header() {
                     : "Suivi de ma demande",
                 Icon: Store,
               },
+              { href: "/profile", label: "Mon profil et mes commandes", Icon: UserRound },
               { href: "/account/settings", label: "Profil et paramètres", Icon: Settings },
             ]
         : [
+            { href: "/profile", label: "Mon profil et mes commandes", Icon: UserRound },
             { href: "/client/favorites", label: "Mes favoris", Icon: Heart },
             { href: "/account/settings", label: "Profil et paramètres", Icon: Settings },
           ]),

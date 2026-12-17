@@ -7,9 +7,7 @@ import {
 } from '@nestjs/common';
 import {
   Prisma,
-  RolePlateforme,
   RoleMembre,
-  StatutDemandeVendeur,
   StatutAdhesion,
   StatutMagasin,
   StatutUtilisateur,
@@ -34,6 +32,7 @@ import { CreateStoreMemberDto } from './dto/create-store-member.dto';
 import { UpdateStoreDto } from './dto/update-store.dto';
 import { UpdateStoreMemberDto } from './dto/update-store-member.dto';
 import { RneVerificationService } from './rne-verification.service';
+import { createStoreSlug } from './store-slug';
 
 const publicStoreSelect = {
   id: true,
@@ -47,11 +46,6 @@ const publicStoreSelect = {
   url_site_web: true,
   fuseau_horaire: true,
   devise: true,
-} satisfies Prisma.MagasinSelect;
-
-const managedStoreSelect = {
-  ...publicStoreSelect,
-  code_enregistrement: true,
   adresses: {
     where: { type: TypeAdresse.STORE },
     take: 1,
@@ -62,6 +56,11 @@ const managedStoreSelect = {
       code_postal: true,
     },
   },
+} satisfies Prisma.MagasinSelect;
+
+const managedStoreSelect = {
+  ...publicStoreSelect,
+  code_enregistrement: true,
 } satisfies Prisma.MagasinSelect;
 
 export interface StoreImageFile {
@@ -135,22 +134,6 @@ export class StoresService {
   async create(userId: string, input: CreateStoreDto) {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const applicant = await tx.utilisateur.findUnique({
-          where: { id: userId },
-          select: {
-            role: true,
-            demande_vendeur: { select: { statut: true } },
-          },
-        });
-        if (
-          applicant?.role === RolePlateforme.VENDEUR &&
-          applicant.demande_vendeur !== null &&
-          applicant.demande_vendeur.statut !== StatutDemandeVendeur.APPROUVEE
-        ) {
-          throw new ForbiddenException(
-            'Votre demande vendeur doit être approuvée avant de créer une boutique.',
-          );
-        }
         const platformControls = await tx.parametresPlateforme.findUnique({
           where: { id: 'global' },
           select: { inscriptions_magasins: true },
@@ -163,7 +146,8 @@ export class StoresService {
         const store = await tx.magasin.create({
           data: {
             nom: input.nom,
-            slug: input.slug ?? this.generateStoreSlug(input.nom),
+            slug: input.slug ?? createStoreSlug(input.nom),
+            statut: StatutMagasin.ACTIVE,
             code_enregistrement: input.code_enregistrement,
             description: input.description,
             email: input.email,
@@ -205,7 +189,7 @@ export class StoresService {
           after: {
             name: store.nom,
             slug: store.slug,
-            status: 'DRAFT',
+            status: StatutMagasin.ACTIVE,
           },
         });
         return tx.magasin.findUniqueOrThrow({
@@ -235,17 +219,6 @@ export class StoresService {
 
   verifyRegistrationCode(code: string) {
     return this.rneVerification.verifyRegistrationCode(code);
-  }
-
-  private generateStoreSlug(name: string): string {
-    const base = name
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 150) || 'boutique';
-    return `${base}-${randomUUID().replace(/-/g, '').slice(0, 8)}`;
   }
 
   async find(storeId: string) {
@@ -300,9 +273,60 @@ export class StoresService {
           select: publicStoreSelect,
         });
         if (!before) throw new NotFoundException('Boutique introuvable.');
-        const updated = await tx.magasin.update({
+        const {
+          adresse_ligne_1,
+          adresse_ville,
+          adresse_region,
+          adresse_code_postal,
+          ...storeInput
+        } = input;
+        await tx.magasin.update({
           where: { id: storeId },
-          data: input,
+          data: storeInput,
+          select: { id: true },
+        });
+        if (
+          adresse_ligne_1 !== undefined ||
+          adresse_ville !== undefined ||
+          adresse_region !== undefined ||
+          adresse_code_postal !== undefined
+        ) {
+          const address = await tx.adresse.findFirst({
+            where: { magasin_id: storeId, type: TypeAdresse.STORE },
+            select: { id: true },
+          });
+          const addressInput = {
+            ...(adresse_ligne_1 !== undefined ? { ligne_1: adresse_ligne_1 } : {}),
+            ...(adresse_ville !== undefined ? { ville: adresse_ville } : {}),
+            ...(adresse_region !== undefined ? { region: adresse_region } : {}),
+            ...(adresse_code_postal !== undefined
+              ? { code_postal: adresse_code_postal }
+              : {}),
+          };
+          if (address) {
+            await tx.adresse.update({
+              where: { id: address.id },
+              data: addressInput,
+            });
+          } else if (adresse_ligne_1 && adresse_ville) {
+            await tx.adresse.create({
+              data: {
+                magasin_id: storeId,
+                type: TypeAdresse.STORE,
+                ligne_1: adresse_ligne_1,
+                ville: adresse_ville,
+                region: adresse_region,
+                code_postal: adresse_code_postal,
+              },
+            });
+          } else {
+            throw new BadRequestException(
+              'La rue et la ville sont obligatoires pour créer une adresse de boutique.',
+            );
+          }
+        }
+        const updated = await tx.magasin.findUniqueOrThrow({
+          where: { id: storeId },
           select: publicStoreSelect,
         });
         const changedFields = Object.keys(input).filter(
@@ -310,6 +334,12 @@ export class StoresService {
             before[field as keyof typeof before] !==
             updated[field as keyof typeof updated],
         );
+        if (
+          JSON.stringify(before.adresses) !== JSON.stringify(updated.adresses) &&
+          !changedFields.includes('adresses')
+        ) {
+          changedFields.push('adresses');
+        }
         if (changedFields.length > 0) {
           await this.audit.record(tx, {
             storeId,

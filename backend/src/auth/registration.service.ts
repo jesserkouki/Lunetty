@@ -13,8 +13,13 @@ import {
   EtapeInscription,
   ModeInscription,
   Prisma,
+  RoleMembre,
   RolePlateforme,
+  StatutAdhesion,
+  StatutDemandeVendeur,
+  StatutMagasin,
   StatutUtilisateur,
+  TypeAdresse,
 } from '@prisma/client';
 import {
   createHash,
@@ -32,6 +37,7 @@ import { JwtTokenService } from './jwt-token.service';
 import { ClerkIdentityService } from './clerk-identity.service';
 import { VerificationDeliveryService } from './verification-delivery.service';
 import { registrationDraftExpiryCutoff } from './registration-draft-expiry';
+import { createStoreSlug } from '../stores/store-slug';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const CODE_RESEND_MS = 60 * 1000;
@@ -506,24 +512,23 @@ export class RegistrationService {
     const registration = await this.requireRegistration(id, token);
     if (
       registration.role !== RolePlateforme.VENDEUR ||
-      registration.etape !== EtapeInscription.OFFRE ||
+      (registration.etape !== EtapeInscription.VENDEUR &&
+        registration.etape !== EtapeInscription.OFFRE) ||
       (emailVerificationRequired() &&
         registration.mode_inscription !== ModeInscription.GOOGLE &&
         !registration.email_verifie_le) ||
       !registration.telephone ||
-      !registration.offre_vendeur_id ||
-      !isRecord(registration.offre_vendeur_snapshot) ||
       (phoneVerificationEnabled() && !registration.telephone_verifie_le)
     ) {
       throw new ConflictException(
         phoneVerificationEnabled()
-          ? 'Les deux coordonnées doivent être vérifiées avant de déposer une demande.'
-          : 'L’adresse e-mail et le numéro de téléphone sont obligatoires avant de déposer une demande.',
+          ? 'Les deux coordonnées doivent être vérifiées avant de créer votre boutique.'
+          : 'L’adresse e-mail et le numéro de téléphone sont obligatoires avant de créer votre boutique.',
       );
     }
-    if (!files.length || files.length > MAX_DOCUMENTS) {
+    if (files.length > MAX_DOCUMENTS) {
       throw new BadRequestException(
-        `Ajoutez entre 1 et ${MAX_DOCUMENTS} justificatifs.`,
+        `Vous pouvez ajouter jusqu’à ${MAX_DOCUMENTS} justificatifs.`,
       );
     }
 
@@ -534,10 +539,13 @@ export class RegistrationService {
       adresse_region: optionalString(input.adresse_region, 100),
       adresse_code_postal: optionalString(input.adresse_code_postal, 20),
     };
+    const withoutPaidOffer = input.without_offer === 'true';
     const storedFiles = files.map(validateSellerDocument);
     const applicationId = randomUUID();
     const directory = resolve(this.documentDirectory, applicationId);
-    await mkdir(directory, { recursive: true });
+    if (storedFiles.length > 0) {
+      await mkdir(directory, { recursive: true });
+    }
 
     const documentRows = storedFiles.map((file) => ({
       cle_stockage: `${randomBytes(16).toString('hex')}${file.extension}`,
@@ -573,9 +581,15 @@ export class RegistrationService {
             email_verifie_le: registration.email_verifie_le,
             telephone_verifie_le: registration.telephone_verifie_le,
             clerk_user_id: registration.clerk_user_id,
-            offre_vendeur_id: registration.offre_vendeur_id,
+            offre_vendeur_id: withoutPaidOffer
+              ? null
+              : registration.offre_vendeur_id,
             offre_vendeur_snapshot:
-              registration.offre_vendeur_snapshot as Prisma.InputJsonValue,
+              !withoutPaidOffer &&
+              registration.offre_vendeur_snapshot &&
+              isRecord(registration.offre_vendeur_snapshot)
+                ? (registration.offre_vendeur_snapshot as Prisma.InputJsonValue)
+                : Prisma.JsonNull,
             empreinte_mot_de_passe:
               registration.empreinte_mot_de_passe ??
               (await this.passwordHasher.hash(
@@ -585,11 +599,42 @@ export class RegistrationService {
           },
           select: userSelect,
         });
+        const store = await transaction.magasin.create({
+          data: {
+            nom: application.nom_magasin,
+            slug: createStoreSlug(application.nom_magasin),
+            statut: StatutMagasin.ACTIVE,
+            email: registration.email,
+            telephone: registration.telephone,
+          },
+          select: { id: true },
+        });
+        await transaction.adresse.create({
+          data: {
+            magasin_id: store.id,
+            type: TypeAdresse.STORE,
+            ligne_1: application.adresse_ligne_1,
+            ville: application.adresse_ville,
+            region: application.adresse_region,
+            code_postal: application.adresse_code_postal,
+          },
+        });
+        await transaction.membreMagasin.create({
+          data: {
+            magasin_id: store.id,
+            utilisateur_id: user.id,
+            role: RoleMembre.PROPRIETAIRE,
+            statut: StatutAdhesion.ACTIVE,
+            rejoint_le: new Date(),
+          },
+        });
         await transaction.demandeVendeur.create({
           data: {
             id: applicationId,
             utilisateur_id: user.id,
+            magasin_id: store.id,
             ...application,
+            statut: StatutDemandeVendeur.APPROUVEE,
             documents: { create: documentRows },
           },
         });
@@ -599,7 +644,7 @@ export class RegistrationService {
         return user;
       });
       return {
-        result: 'PENDING',
+        result: 'ACTIVE',
         user: result,
         accessToken: this.tokens.issue({ id: result.id, role: result.role }),
       };

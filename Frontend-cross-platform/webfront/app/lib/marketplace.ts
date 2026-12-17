@@ -41,6 +41,10 @@ function colorSwatch(color: string) {
 
 function mapStore(value: JsonRecord): OpticianStore {
   const id = text(value.id, "boutique");
+  const addresses = Array.isArray(value.adresses)
+    ? value.adresses.filter(isRecord)
+    : [];
+  const address = addresses[0] ?? {};
   const photoCandidate = text(
     value.url_image_couverture,
     text(value.photo, text(value.image_couverture)),
@@ -50,9 +54,9 @@ function mapStore(value: JsonRecord): OpticianStore {
     id,
     slug: text(value.slug, id),
     name: text(value.nom, "Vendeur partenaire"),
-    city: text(value.ville ?? value.adresse_ville, "Ville non renseignée"),
-    district: text(value.quartier ?? value.region, ""),
-    address: text(value.adresse ?? value.adresse_ligne_1, ""),
+    city: text(value.ville ?? value.adresse_ville ?? address.ville, "Ville non renseignée"),
+    district: text(value.quartier ?? value.region ?? address.region, ""),
+    address: text(value.adresse ?? value.adresse_ligne_1 ?? address.ligne_1, ""),
     phone: text(value.telephone, ""),
     hours: text(value.horaires, "Horaires à confirmer en boutique"),
     description: text(value.description, "Découvrez la sélection de ce vendeur partenaire."),

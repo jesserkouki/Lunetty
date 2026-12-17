@@ -50,7 +50,7 @@ function SignInContent() {
           ? '/vendeur/en-attente'
           : savedRedirect ??
             (accountType === 'VENDEUR'
-              ? '/optician/dashboard'
+            ? '/profile'
               : '/'),
     );
   };

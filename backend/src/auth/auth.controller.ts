@@ -260,7 +260,6 @@ export class AuthController {
         'nom_magasin',
         'adresse_ligne_1',
         'adresse_ville',
-        'documents',
       ],
       properties: {
         nom_magasin: { type: 'string', maxLength: 160 },
@@ -268,6 +267,7 @@ export class AuthController {
         adresse_ville: { type: 'string', maxLength: 100 },
         adresse_region: { type: 'string', maxLength: 100 },
         adresse_code_postal: { type: 'string', maxLength: 20 },
+        without_offer: { type: 'string', enum: ['true'] },
         documents: {
           type: 'array',
           items: { type: 'string', format: 'binary' },

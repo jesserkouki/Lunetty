@@ -472,7 +472,7 @@ export const submitSellerApplication = (
   token: string,
   form: FormData,
 ) =>
-  request<{ result: 'PENDING'; user: AuthUser; accessToken: string }>(
+  request<{ result: 'ACTIVE'; user: AuthUser; accessToken: string }>(
     `/auth/register/${encodeURIComponent(id)}/seller-application`,
     {
       method: 'POST',
