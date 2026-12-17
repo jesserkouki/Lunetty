@@ -15,8 +15,10 @@ import {
   Mail,
   MapPin,
   Navigation,
+  Pencil,
   Phone,
   Plus,
+  Share2,
   Wrench,
 } from "lucide-react";
 import { DEMO_STORES } from "../../data/marketplace-demo";
@@ -38,6 +40,7 @@ import {
   StorefrontProductDeleteDialog,
   StorefrontProductEditDialog,
 } from "./StorefrontProductDialogs";
+import { StorefrontShopEditDialog } from "./StorefrontShopEditDialog";
 import type { StorefrontProductAction } from "./ProductCard";
 
 const FAVORITES_KEY = "lunetty:favorites:opticians";
@@ -73,14 +76,59 @@ function ShopHero({
   favorite,
   onFavorite,
   onBooking,
+  canPublishProducts,
+  canUpdateStore,
+  onEditStore,
 }: {
   store: OpticianStore;
   favorite: boolean;
   onFavorite: () => void;
   onBooking: () => void;
+  canPublishProducts: boolean;
+  canUpdateStore: boolean;
+  onEditStore: () => void;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
+  const [shareStatus, setShareStatus] = useState("");
   const cover = store.photo || store.cover;
+  const handleShare = async () => {
+    const shareUrl = new URL(getStoreHref(store), window.location.origin).toString();
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: store.name,
+          text: `Découvrez la boutique ${store.name} sur Lunetty`,
+          url: shareUrl,
+        });
+        setShareStatus("Lien partagé.");
+        return;
+      } catch (shareError) {
+        if (shareError instanceof DOMException && shareError.name === "AbortError") return;
+        if (!navigator.clipboard?.writeText) {
+          setShareStatus(
+            shareError instanceof Error
+              ? shareError.message
+              : "Impossible de partager ce lien.",
+          );
+          return;
+        }
+      }
+    }
+
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Le partage n’est pas disponible dans ce navigateur.");
+      }
+      await navigator.clipboard.writeText(shareUrl);
+      setShareStatus("Lien copié. Vous pouvez le partager.");
+    } catch (shareError) {
+      setShareStatus(
+        shareError instanceof Error
+          ? shareError.message
+          : "Impossible de partager ce lien.",
+      );
+    }
+  };
   return (
     <>
       <header className="relative isolate min-h-[440px] overflow-hidden bg-[#241f18] pt-20 text-white sm:min-h-[500px]">
@@ -97,6 +145,30 @@ function ShopHero({
           />
         )}
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_72%_22%,rgba(201,164,92,.2),transparent_44%),linear-gradient(90deg,rgba(17,15,12,.85),rgba(17,15,12,.25)),linear-gradient(0deg,rgba(17,15,12,.92),transparent_72%)]" />
+        {(canPublishProducts || canUpdateStore) && (
+          <div className="absolute right-5 top-24 z-20 flex items-center gap-2 sm:right-8 sm:top-28 lg:right-12">
+            {canPublishProducts && (
+              <Link
+                href={`${getStoreHref(store)}/ajouter-produit`}
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#d1b16e] px-4 text-sm font-bold text-[#1a1713] shadow-lg transition hover:bg-[#e2c786] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-5"
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                Ajouter un produit
+              </Link>
+            )}
+            {canUpdateStore && (
+              <button
+                type="button"
+                onClick={onEditStore}
+                aria-label="Modifier ma boutique"
+                title="Modifier ma boutique"
+                className="grid h-11 w-11 place-items-center rounded-full border border-white/60 bg-white/95 text-lunetty-ink shadow-lg transition hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <Pencil aria-hidden="true" className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        )}
         <div className="relative mx-auto flex min-h-[440px] max-w-[1600px] flex-col justify-end px-5 pb-12 sm:min-h-[500px] sm:px-8 sm:pb-16 lg:px-12">
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.24em] text-[#e2c47d]">Votre boutique d’optique</p>
           <h1 className="max-w-4xl font-sans text-4xl font-semibold leading-tight sm:text-6xl lg:text-7xl">{store.name}</h1>
@@ -118,7 +190,17 @@ function ShopHero({
             <button type="button" onClick={onFavorite} aria-label={favorite ? "Retirer des boutiques favorites" : "Ajouter aux boutiques favorites"} aria-pressed={favorite} className="grid h-12 w-12 place-items-center rounded-full border border-white/45 bg-white/10 backdrop-blur transition hover:bg-white/20">
               <Heart aria-hidden="true" className={`h-5 w-5 ${favorite ? "fill-current text-[#e6bb76]" : ""}`} />
             </button>
+            <button
+              type="button"
+              onClick={() => void handleShare()}
+              aria-label="Partager la boutique"
+              title="Partager la boutique"
+              className="grid h-12 w-12 place-items-center rounded-full border border-white/45 bg-white/10 backdrop-blur transition hover:bg-white/20"
+            >
+              <Share2 aria-hidden="true" className="h-5 w-5" />
+            </button>
           </div>
+          {shareStatus && <p role="status" className="mt-3 text-sm text-white/85">{shareStatus}</p>}
         </div>
       </header>
       <div className="relative z-10 mx-auto -mt-7 flex max-w-[1600px] items-center gap-4 px-5 sm:px-8 lg:px-12">
@@ -276,7 +358,9 @@ export default function OpticianShowcasePage() {
     storeId: string;
     userId: string;
     allowed: boolean;
+    canUpdateStore: boolean;
   } | null>(null);
+  const [shopEditOpen, setShopEditOpen] = useState(false);
   const [productAction, setProductAction] = useState<{
     frame: Frame;
     action: StorefrontProductAction;
@@ -302,6 +386,16 @@ export default function OpticianShowcasePage() {
       publishPermission?.storeId === store.id &&
       publishPermission.userId === user.id &&
       publishPermission.allowed,
+  );
+  const canUpdateStore = Boolean(
+    status === "authenticated" &&
+      user?.accountType === "VENDEUR" &&
+      !isDemo &&
+      user.id &&
+      store &&
+      publishPermission?.storeId === store.id &&
+      publishPermission.userId === user.id &&
+      publishPermission.canUpdateStore,
   );
   const newestProducts = useMemo(
     () => [...shopFrames]
@@ -347,10 +441,18 @@ export default function OpticianShowcasePage() {
         storeId,
         userId: user.id,
         allowed: membership?.permissions.includes("shop.manage_products") ?? false,
+        canUpdateStore: membership?.permissions.includes("shop.update") ?? false,
       });
     }).catch((cause: unknown) => {
       console.error("Impossible de vérifier les droits de publication.", cause);
-      if (active) setPublishPermission({ storeId, userId: user.id, allowed: false });
+      if (active) {
+        setPublishPermission({
+          storeId,
+          userId: user.id,
+          allowed: false,
+          canUpdateStore: false,
+        });
+      }
     });
 
     return () => {
@@ -425,7 +527,15 @@ export default function OpticianShowcasePage() {
 
   return (
     <main id="contenu" className="min-h-screen bg-lunetty-cream pb-12 text-lunetty-ink sm:pb-20">
-      <ShopHero store={store} favorite={favorite} onFavorite={toggleFavorite} onBooking={openBooking} />
+      <ShopHero
+        store={store}
+        favorite={favorite}
+        onFavorite={toggleFavorite}
+        onBooking={openBooking}
+        canPublishProducts={canPublishProducts}
+        canUpdateStore={canUpdateStore}
+        onEditStore={() => setShopEditOpen(true)}
+      />
       <ShopTabs activeId={activeSection} />
       <section id="produits" className="scroll-mt-20 px-4 py-14 sm:px-8 sm:py-20 lg:px-12">
         <div className="mx-auto max-w-[1600px]">
@@ -461,18 +571,7 @@ export default function OpticianShowcasePage() {
           )}
 
           <div id="tous-les-produits" className="mt-14 border-t border-lunetty-line pt-10 scroll-mt-24">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <ShopSectionTitle eyebrow="La sélection de la boutique" title="Tous les produits" description="Recherchez un article ou affinez la sélection pour trouver celui qui vous plaît." />
-              {canPublishProducts && (
-                <Link
-                  href={`${getStoreHref(store)}/ajouter-produit`}
-                  className="mb-7 inline-flex min-h-11 items-center gap-2 rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-white transition hover:bg-lunetty-gold-dark dark:bg-lunetty-gold dark:text-lunetty-ink"
-                >
-                  <Plus aria-hidden="true" className="h-4 w-4" />
-                  Ajouter un produit
-                </Link>
-              )}
-            </div>
+            <ShopSectionTitle eyebrow="La sélection de la boutique" title="Tous les produits" description="Recherchez un article ou affinez la sélection pour trouver celui qui vous plaît." />
             <CatalogueExperience
               frames={shopFrames}
               storeId={store.id}
@@ -549,6 +648,13 @@ export default function OpticianShowcasePage() {
           frame={productAction.frame}
           onClose={() => setProductAction(null)}
           onDeleted={reload}
+        />
+      )}
+      {shopEditOpen && canUpdateStore && (
+        <StorefrontShopEditDialog
+          storeId={store.id}
+          onClose={() => setShopEditOpen(false)}
+          onSaved={reload}
         />
       )}
     </main>

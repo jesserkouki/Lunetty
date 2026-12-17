@@ -11,7 +11,7 @@ import { StorefrontProductsService } from './storefront-products.service';
 
 describe('StorefrontProductsService', () => {
   const authorization = {
-    requirePermission: jest.fn().mockResolvedValue({}),
+    requireStorefrontProductPermission: jest.fn().mockResolvedValue({}),
   };
   const audit = { record: jest.fn().mockResolvedValue({}) };
   const transaction = {
@@ -44,7 +44,7 @@ describe('StorefrontProductsService', () => {
     })
       .png()
       .toBuffer();
-    authorization.requirePermission.mockResolvedValue({});
+    authorization.requireStorefrontProductPermission.mockResolvedValue({});
     prisma.magasin.findFirst.mockResolvedValue({ devise: 'TND' });
     transaction.produitVitrine.create.mockResolvedValue({
       id: 'product-id',
@@ -108,10 +108,9 @@ describe('StorefrontProductsService', () => {
       [{ buffer: png, mimetype: 'image/png' }],
     );
 
-    expect(authorization.requirePermission).toHaveBeenCalledWith(
+    expect(authorization.requireStorefrontProductPermission).toHaveBeenCalledWith(
       'owner-id',
       'store-id',
-      'shop.manage_products',
     );
     const createInput = transaction.produitVitrine.create.mock.calls[0][0];
     expect(createInput.data).toMatchObject({
@@ -184,10 +183,9 @@ describe('StorefrontProductsService', () => {
       price: 125,
     });
 
-    expect(authorization.requirePermission).toHaveBeenCalledWith(
+    expect(authorization.requireStorefrontProductPermission).toHaveBeenCalledWith(
       'owner-id',
       'store-id',
-      'shop.manage_products',
     );
     expect(transaction.produitVitrine.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -224,10 +222,9 @@ describe('StorefrontProductsService', () => {
       service.remove('owner-id', 'store-id', 'product-id'),
     ).resolves.toEqual({ success: true });
 
-    expect(authorization.requirePermission).toHaveBeenCalledWith(
+    expect(authorization.requireStorefrontProductPermission).toHaveBeenCalledWith(
       'owner-id',
       'store-id',
-      'shop.manage_products',
     );
     expect(transaction.produitVitrine.update).toHaveBeenCalledWith({
       where: { id: 'product-id' },

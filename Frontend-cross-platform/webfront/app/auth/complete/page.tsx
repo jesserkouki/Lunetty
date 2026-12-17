@@ -59,7 +59,7 @@ export default function AuthCompletePage() {
         : user.accountType === 'VENDEUR_PENDING' || user.accountType === 'VENDEUR_REJECTED'
           ? '/vendeur/en-attente'
           : savedRedirect ??
-            (user.accountType === 'VENDEUR' ? '/optician/dashboard' : '/'),
+            (user.accountType === 'VENDEUR' ? '/profile' : '/'),
     );
   }, [router, signupRole, status, user]);
 
@@ -75,7 +75,7 @@ export default function AuthCompletePage() {
       accountType === 'VENDEUR_PENDING' || accountType === 'VENDEUR_REJECTED'
         ? '/vendeur/en-attente'
         : accountType === 'VENDEUR'
-          ? '/optician/dashboard'
+          ? '/profile'
           : savedRedirect ?? '/',
     );
   };

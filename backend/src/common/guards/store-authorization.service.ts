@@ -111,6 +111,17 @@ export class StoreAuthorizationService {
     return membership;
   }
 
+  async requireStorefrontProductPermission(
+    userId: string,
+    storeId: string,
+  ): Promise<ActiveStoreMembership> {
+    const membership = await this.requireActiveMembership(userId, storeId);
+    if (!this.effectivePermissions(membership).has('shop.manage_products')) {
+      throw new ForbiddenException('Une autorisation de la boutique est obligatoire.');
+    }
+    return membership;
+  }
+
   async requireFeature(storeId: string, featureKey: string): Promise<void> {
     const owner = await this.prisma.membreMagasin.findFirst({
       where: {

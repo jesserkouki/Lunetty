@@ -10,7 +10,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { ArrowLeft, ImagePlus, Video, X } from "lucide-react";
+import { ArrowLeft, ImagePlus, X } from "lucide-react";
 import { useAuth } from "../../../lib/auth-context";
 import { employeeService } from "../../../services/employee.service";
 import {
@@ -22,7 +22,6 @@ import type { OpticianStore } from "../../lib/marketplace-types";
 
 const MAX_IMAGES = 6;
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
-const MAX_VIDEO_SIZE = 5 * 1024 * 1024;
 
 const CONDITION_OPTIONS = [
   { value: "NEUF", label: "Neuf" },
@@ -43,7 +42,6 @@ export default function StorefrontProductCreatePage() {
   const [formIssue, setFormIssue] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [images, setImages] = useState<File[]>([]);
-  const [video, setVideo] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("");
@@ -134,17 +132,6 @@ export default function StorefrontProductCreatePage() {
     setImages(selected);
   };
 
-  const onVideoChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const selected = event.target.files?.[0] ?? null;
-    event.target.value = "";
-    if (selected && selected.size > MAX_VIDEO_SIZE) {
-      setFormIssue("La vidéo doit faire 5 Mo maximum.");
-      return;
-    }
-    setFormIssue(null);
-    setVideo(selected);
-  };
-
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!store || submitting) return;
@@ -178,7 +165,6 @@ export default function StorefrontProductCreatePage() {
       price: salePrice,
       ...(comparePrice !== undefined ? { originalPrice: comparePrice } : {}),
       images,
-      ...(video ? { video } : {}),
     };
     try {
       await storefrontProductsService.create(store.id, input);
@@ -386,28 +372,6 @@ export default function StorefrontProductCreatePage() {
                 ))}
               </div>
             )}
-            <div className="mt-6 flex items-center gap-3 rounded-xl border border-lunetty-line bg-lunetty-cream px-4 py-3 text-sm">
-              <Video aria-hidden="true" className="h-5 w-5 shrink-0 text-lunetty-gold-dark" />
-              <label className="min-w-0 flex-1 cursor-pointer truncate">
-                <span>{video ? video.name : "Ajouter une vidéo (facultatif)"}</span>
-                <input
-                  type="file"
-                  accept="video/mp4,video/webm"
-                  onChange={onVideoChange}
-                  className="sr-only"
-                />
-              </label>
-              {video && (
-                <button
-                  type="button"
-                  onClick={() => setVideo(null)}
-                  aria-label="Retirer la vidéo"
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-lunetty-surface"
-                >
-                  <X aria-hidden="true" className="h-4 w-4" />
-                </button>
-              )}
-            </div>
           </section>
 
           {issue && (

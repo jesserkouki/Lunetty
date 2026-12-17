@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Flag, MapPin, Share2, ShieldCheck, ShoppingCart, X } from "lucide-react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { findFrame, findStore, formatPrice, getStoreHref } from "../../lib/marketplace";
 import { FrameCard } from "./MarketplaceUI";
 import { useMarketplaceData } from "./useMarketplaceData";
@@ -34,6 +34,7 @@ function parseReportType(value: string): ProductReportType | "" {
 
 export default function FrameDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const id = params.id;
   const reducedMotion = useReducedMotion();
   const { frames, stores, loading, error } = useMarketplaceData();
@@ -99,6 +100,19 @@ export default function FrameDetailPage() {
         addError instanceof Error
           ? addError.message
           : "Impossible d’ajouter ce produit au panier.",
+      );
+    }
+  };
+  const handleBuyNow = () => {
+    if (!frame) return;
+    try {
+      addItem(frame);
+      router.push("/panier");
+    } catch (buyError) {
+      setActionStatus(
+        buyError instanceof Error
+          ? buyError.message
+          : "Impossible de préparer cet achat.",
       );
     }
   };
@@ -330,9 +344,14 @@ export default function FrameDetailPage() {
                 {actionStatus}
               </p>
             )}
-            <Link href={store ? getStoreHref(store) : "/opticiens"} className="mt-5 inline-flex min-h-12 items-center justify-center bg-stone-950 px-6 text-sm font-semibold text-[#f5f0e7] transition hover:bg-accent dark:bg-[#f5f0e7] dark:text-stone-950">
-              Contacter le vendeur
-            </Link>
+            <button
+              type="button"
+              onClick={handleBuyNow}
+              className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 bg-stone-950 px-6 text-sm font-semibold text-[#f5f0e7] transition hover:bg-accent dark:bg-[#f5f0e7] dark:text-stone-950"
+            >
+              <ShoppingCart aria-hidden="true" className="h-4 w-4" />
+              Acheter le produit
+            </button>
           </div>
         </div>
         <section className="mt-24 border-t border-stone-300 pt-14 dark:border-white/10">

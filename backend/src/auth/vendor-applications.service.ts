@@ -11,9 +11,9 @@ import {
   TypeAdresse,
 } from '@prisma/client';
 import { createReadStream, existsSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
+import { createStoreSlug } from '../stores/store-slug';
 
 const DOCUMENT_KEY_PATTERN = /^[a-f0-9]{32}\.(?:pdf|jpg|png)$/;
 
@@ -135,7 +135,7 @@ export class VendorApplicationsService {
           data: {
             nom: application.nom_magasin,
             slug,
-            statut: StatutMagasin.BROUILLON,
+            statut: StatutMagasin.ACTIVE,
           },
           select: { id: true },
         });
@@ -184,18 +184,6 @@ export class VendorApplicationsService {
       return updated;
     });
   }
-}
-
-function createStoreSlug(name: string) {
-  const base =
-    name
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 150) || 'boutique';
-  return `${base}-${randomUUID().replace(/-/g, '').slice(0, 8)}`;
 }
 
 function requiredString(

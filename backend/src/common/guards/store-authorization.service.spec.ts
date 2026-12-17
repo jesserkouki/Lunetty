@@ -127,4 +127,31 @@ describe('StoreAuthorizationService', () => {
       service.requirePermission('owner-id', 'store-id', 'inventory.view'),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it('keeps paid product management gated but allows direct storefront publishing', async () => {
+    const prisma = {
+      membreMagasin: {
+        findFirst: jest.fn().mockImplementation(
+          async (args: { select?: { utilisateur?: unknown } }) =>
+            args.select?.utilisateur
+              ? { utilisateur: { offre_vendeur_snapshot: null } }
+              : {
+                  id: 'membership-id',
+                  role: RoleMembre.PROPRIETAIRE,
+                  permission_preset: null,
+                  permissions: [],
+                },
+        ),
+      },
+    };
+    const service = new StoreAuthorizationService(prisma as unknown as PrismaService);
+
+    await expect(
+      service.requirePermission('owner-id', 'store-id', 'shop.manage_products'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.requireStorefrontProductPermission('owner-id', 'store-id'),
+    ).resolves.toMatchObject({ id: 'membership-id' });
+    expect(prisma.membreMagasin.findFirst).toHaveBeenCalledTimes(3);
+  });
 });

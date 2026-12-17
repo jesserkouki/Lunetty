@@ -472,13 +472,14 @@ export const resendRegistrationCode = (
 export const submitSellerApplication = (
   id: string,
   token: string,
+  form: FormData,
 ) =>
   request<{ result: 'ACTIVE'; user: AuthUser; accessToken: string }>(
     `/auth/register/${encodeURIComponent(id)}/seller-application`,
     {
       method: 'POST',
       headers: registrationHeaders(token),
-      body: JSON.stringify({}),
+      body: form,
     },
   );
 

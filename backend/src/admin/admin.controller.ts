@@ -339,4 +339,3 @@ export class PublicClickController {
     return this.admin.recordClick(input);
   }
 }
-

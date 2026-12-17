@@ -48,11 +48,13 @@ invalid UUIDs at route boundaries.
 
 ### Stores and memberships
 
-- `GET /api/v1/stores` and `GET /api/v1/stores/:storeId` — active public stores.
+- `GET /api/v1/stores` and `GET /api/v1/stores/:storeId` — active public stores,
+  including their public address.
 
-- `POST /api/v1/stores` — creates a DRAFT store and active owner membership in
+- `POST /api/v1/stores` — creates an ACTIVE store and active owner membership in
   one transaction.
-- `PATCH /api/v1/stores/:storeId` — owner/manager profile fields.
+- `PATCH /api/v1/stores/:storeId` — `shop.update` members can edit public shop
+  details and the store address.
 - `DELETE /api/v1/stores/:storeId` — owner-only soft archive.
 - `GET|POST /api/v1/stores/:storeId/members` — authorized listing/invitation.
 - `PATCH|DELETE /api/v1/stores/:storeId/members/:memberId` — own invite
@@ -63,9 +65,10 @@ Ownership transfer and store analytics are not implemented.
 
 - `GET /api/v1/stores/:storeId/manage` — member with `shop.view` read of an
   active or draft store.
-- `POST /api/v1/stores` — creates a DRAFT store and active owner membership in
+- `POST /api/v1/stores` — creates an ACTIVE store and active owner membership in
   one transaction.
-- `PATCH /api/v1/stores/:storeId` — `shop.update` profile fields.
+- `PATCH /api/v1/stores/:storeId` — `shop.update` members can edit public shop
+  details and the store address.
 - `DELETE /api/v1/stores/:storeId` — owner-only soft archive.
 - `GET|POST /api/v1/stores/:storeId/members` — list members or create an
   employee account and active membership. Only the store owner can create an
@@ -297,6 +300,19 @@ or marked verified in the shared catalogue.
 Writes require authorized store membership. Checkout resolves prices from the
 database, never from client input.
 
+### Storefront products
+
+- `GET /api/v1/stores/:storeId/showcase-products` — list products published
+  directly to the public shop.
+- `POST /api/v1/stores/:storeId/showcase-products` — publish a product with
+  images and an optional video.
+- `PATCH|DELETE /api/v1/stores/:storeId/showcase-products/:productId` — edit or
+  remove a published product.
+
+These front-office operations require the store's `shop.manage_products`
+permission but do not require a paid Espace Pro feature. Back-office listing
+and inventory features retain their own offer checks.
+
 ### Cart and orders
 
 - `GET /api/v1/cart`, `POST /api/v1/cart/items`,
@@ -516,9 +532,9 @@ registration starts.
   `planId` and `addonIds` list to the seller draft. The server validates
   add-on ownership and stores the price and feature snapshot.
 - `POST /api/v1/auth/register/:registrationId/seller-application` — submit
-  multipart shop details and 1–5 PDF/JPG/PNG documents (10 MB maximum each),
-  after a plan has been saved. Seller applications remain pending and do not
-  receive store membership until approved.
+  multipart shop details and optional PDF/JPG/PNG documents (10 MB maximum
+  each). The shop and active owner membership are created immediately; a paid
+  offer is optional. This no longer enters the admin approval queue.
 - `GET /api/v1/auth/seller-offer` — return the authenticated seller's saved
   offer snapshot.
 - `GET /api/v1/auth/stores/:storeId/seller-offer` — return a store's saved

@@ -64,6 +64,24 @@ function makeHarness({
   const savedRegistration = registration
     ? { ...defaultRegistration, ...registration }
     : defaultRegistration;
+  const transaction = {
+    utilisateur: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'created-user', ...data }),
+      ),
+    },
+    inscriptionEnCours: { delete: jest.fn().mockResolvedValue({}) },
+    magasin: { create: jest.fn().mockResolvedValue({ id: 'created-store' }) },
+    adresse: { create: jest.fn().mockResolvedValue({}) },
+    membreMagasin: { create: jest.fn().mockResolvedValue({}) },
+    demandeVendeur: { create: jest.fn().mockResolvedValue({}) },
+    limiteEnvoiCode: {
+      findUnique: quotaFindUnique,
+      create: quotaCreate,
+      update: quotaUpdate,
+    },
+  };
   const prisma = {
     utilisateur: {
       findFirst: jest.fn().mockResolvedValue(existingUser),
@@ -85,21 +103,7 @@ function makeHarness({
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     $transaction: jest.fn((callback: (transaction: unknown) => unknown) =>
-      callback({
-        utilisateur: {
-          findFirst: jest.fn().mockResolvedValue(null),
-          create: jest.fn().mockImplementation(({ data }) =>
-            Promise.resolve({ id: 'created-user', ...data }),
-          ),
-        },
-        inscriptionEnCours: { delete: jest.fn().mockResolvedValue({}) },
-        demandeVendeur: { create: jest.fn().mockResolvedValue({}) },
-        limiteEnvoiCode: {
-          findUnique: quotaFindUnique,
-          create: quotaCreate,
-          update: quotaUpdate,
-        },
-      }),
+      callback(transaction),
     ),
   };
   const delivery = {
@@ -121,6 +125,7 @@ function makeHarness({
     prisma,
     delivery,
     quotaFindUnique,
+    transaction,
     getDeliveredEmailCode: () => deliveredEmailCode,
   };
 }
@@ -479,8 +484,8 @@ describe('RegistrationService', () => {
     expect(prisma.inscriptionEnCours.delete).toHaveBeenCalledTimes(1);
   });
 
-  it('does not create a seller application without a saved offer snapshot', async () => {
-    const { service, prisma } = makeHarness({
+  it('creates an active vendor shop without a paid offer or documents', async () => {
+    const { service, prisma, transaction } = makeHarness({
       registration: {
         id: REGISTRATION_ID,
         role: RolePlateforme.VENDEUR,
@@ -489,54 +494,73 @@ describe('RegistrationService', () => {
         email: 'lun.user@example.test',
         telephone: '+21620123456',
         clerk_user_id: null,
+        mode_inscription: ModeInscription.GOOGLE,
         email_verifie_le: new Date(),
         telephone_verifie_le: null,
         empreinte_mot_de_passe: 'password-hash',
-        offre_vendeur_id: null,
-        offre_vendeur_snapshot: null,
-        etape: EtapeInscription.OFFRE,
-      },
-    });
-
-    await expect(
-      service.submitSellerApplication(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-      ),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-  });
-
-  it('activates a new seller registration without shop fields or documents', async () => {
-    process.env.EMAIL_VERIFICATION_REQUIRED = 'false';
-    delete process.env.PHONE_VERIFICATION_ENABLED;
-    const { service } = makeHarness({
-      registration: {
-        id: REGISTRATION_ID,
-        role: RolePlateforme.VENDEUR,
-        prenom: 'Lun',
-        nom: 'User',
-        email: 'lun.user@example.test',
-        telephone: '+21620123456',
-        clerk_user_id: null,
-        email_verifie_le: new Date(),
-        telephone_verifie_le: null,
-        empreinte_mot_de_passe: 'password-hash',
-        offre_vendeur_id: '5ef6dbe8-5fd3-4a6d-bb11-0e2d90df8dc1',
-        offre_vendeur_snapshot: { planId: 'offer-id', planName: 'Starter', totalPrice: 100 },
-        etape: EtapeInscription.OFFRE,
+        offre_vendeur_id: 'paid-plan-id',
+        offre_vendeur_snapshot: {
+          planId: 'paid-plan-id',
+          planName: 'Pro',
+          price: 99,
+          billingPeriod: 'MENSUEL',
+          features: {},
+          addons: [],
+          totalPrice: 99,
+          currency: 'DT',
+        },
+        etape: EtapeInscription.VENDEUR,
       },
     });
 
     const result = await service.submitSellerApplication(
-      REGISTRATION_ID,
-      REGISTRATION_TOKEN,
-    );
+        REGISTRATION_ID,
+        REGISTRATION_TOKEN,
+        {
+          nom_magasin: 'Lunetty Optique',
+          adresse_ligne_1: 'Rue de Tunis',
+          adresse_ville: 'Tunis',
+          without_offer: 'true',
+        },
+        [],
+      );
 
-    expect(result).toMatchObject({
-      result: 'ACTIVE',
-      user: { role: RolePlateforme.VENDEUR, statut: StatutUtilisateur.ACTIVE },
-    });
+    expect(result).toMatchObject({ result: 'ACTIVE', user: { role: RolePlateforme.VENDEUR } });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(transaction.magasin.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          nom: 'Lunetty Optique',
+          statut: 'ACTIVE',
+        }),
+      }),
+    );
+    expect(transaction.utilisateur.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          offre_vendeur_id: null,
+          offre_vendeur_snapshot: expect.anything(),
+        }),
+      }),
+    );
+    expect(transaction.membreMagasin.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          utilisateur_id: 'created-user',
+          magasin_id: 'created-store',
+          role: 'PROPRIETAIRE',
+          statut: 'ACTIVE',
+        }),
+      }),
+    );
+    expect(transaction.demandeVendeur.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          statut: 'APPROUVEE',
+          magasin_id: 'created-store',
+        }),
+      }),
+    );
   });
 
   it('starts Google signup with verified e-mail and no phone verification by default', async () => {

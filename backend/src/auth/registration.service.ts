@@ -13,29 +13,41 @@ import {
   EtapeInscription,
   ModeInscription,
   Prisma,
+  RoleMembre,
   RolePlateforme,
+  StatutAdhesion,
   StatutDemandeVendeur,
+  StatutMagasin,
   StatutUtilisateur,
+  TypeAdresse,
 } from '@prisma/client';
 import {
   createHash,
   createHmac,
   randomBytes,
   randomInt,
+  randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { basename, resolve } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
 import { PasswordHasher } from './password-hasher.service';
 import { JwtTokenService } from './jwt-token.service';
 import { ClerkIdentityService } from './clerk-identity.service';
 import { VerificationDeliveryService } from './verification-delivery.service';
 import { registrationDraftExpiryCutoff } from './registration-draft-expiry';
+import { createStoreSlug } from '../stores/store-slug';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const CODE_RESEND_MS = 60 * 1000;
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 const MAX_SENDS_PER_WINDOW = 5;
 const MAX_CODE_ATTEMPTS = 5;
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+const MAX_DOCUMENTS = 5;
+const DOCUMENT_KEY_PATTERN = /^[a-f0-9]{32}\.(?:pdf|jpg|png)$/;
+
 const registrationSelect = {
   id: true,
   role: true,
@@ -69,8 +81,20 @@ const userSelect = {
   offre_vendeur_snapshot: true,
 } satisfies Prisma.UtilisateurSelect;
 
+export interface SellerDocumentUploadFile {
+  buffer: Buffer;
+  mimetype: string;
+  originalname: string;
+}
+
 @Injectable()
 export class RegistrationService {
+  private readonly documentDirectory = resolve(
+    process.cwd(),
+    'uploads',
+    'seller-applications',
+  );
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwordHasher: PasswordHasher,
@@ -481,32 +505,65 @@ export class RegistrationService {
   async submitSellerApplication(
     id: string,
     token: string,
+    input: unknown,
+    files: SellerDocumentUploadFile[],
   ) {
+    if (!isRecord(input)) {
+      throw new BadRequestException('Un objet JSON est obligatoire.');
+    }
     const registration = await this.requireRegistration(id, token);
     if (
       registration.role !== RolePlateforme.VENDEUR ||
-      registration.etape !== EtapeInscription.OFFRE ||
+      (registration.etape !== EtapeInscription.VENDEUR &&
+        registration.etape !== EtapeInscription.OFFRE) ||
       (emailVerificationRequired() &&
         registration.mode_inscription !== ModeInscription.GOOGLE &&
         !registration.email_verifie_le) ||
       !registration.telephone ||
-      !registration.offre_vendeur_id ||
-      !isRecord(registration.offre_vendeur_snapshot) ||
       (phoneVerificationEnabled() && !registration.telephone_verifie_le)
     ) {
       throw new ConflictException(
         phoneVerificationEnabled()
-          ? 'Les deux coordonnées doivent être vérifiées avant d’activer le compte vendeur.'
-          : 'L’adresse e-mail et le numéro de téléphone sont obligatoires avant d’activer le compte vendeur.',
+          ? 'Les deux coordonnées doivent être vérifiées avant de créer votre boutique.'
+          : 'L’adresse e-mail et le numéro de téléphone sont obligatoires avant de créer votre boutique.',
+      );
+    }
+    if (files.length > MAX_DOCUMENTS) {
+      throw new BadRequestException(
+        `Vous pouvez ajouter jusqu’à ${MAX_DOCUMENTS} justificatifs.`,
       );
     }
     const application = {
-      nom_magasin: `Boutique ${registration.prenom} ${registration.nom}`.trim().slice(0, 160),
-      adresse_ligne_1: 'À renseigner',
-      adresse_ville: 'À renseigner',
-      statut: StatutDemandeVendeur.APPROUVEE,
+      nom_magasin: requiredString(input.nom_magasin, 'nom_magasin', 160),
+      adresse_ligne_1: requiredString(input.adresse_ligne_1, 'adresse_ligne_1', 255),
+      adresse_ville: requiredString(input.adresse_ville, 'adresse_ville', 100),
+      adresse_region: optionalString(input.adresse_region, 100),
+      adresse_code_postal: optionalString(input.adresse_code_postal, 20),
     };
+    const withoutPaidOffer = input.without_offer === 'true';
+    const storedFiles = files.map(validateSellerDocument);
+    const applicationId = randomUUID();
+    const directory = resolve(this.documentDirectory, applicationId);
+    if (storedFiles.length > 0) {
+      await mkdir(directory, { recursive: true });
+    }
+
+    const documentRows = storedFiles.map((file) => ({
+      cle_stockage: `${randomBytes(16).toString('hex')}${file.extension}`,
+      nom_fichier: safeFileName(file.originalname),
+      type_fichier: file.contentType,
+      taille_octets: file.buffer.length,
+    }));
     try {
+      await Promise.all(
+        storedFiles.map((file, index) =>
+          writeFile(
+            resolve(directory, documentRows[index].cle_stockage),
+            file.buffer,
+            { flag: 'wx' },
+          ),
+        ),
+      );
       const result = await this.prisma.$transaction(async (transaction) => {
         await this.assertNoExistingAccount(
           registration.email,
@@ -524,9 +581,15 @@ export class RegistrationService {
             email_verifie_le: registration.email_verifie_le,
             telephone_verifie_le: registration.telephone_verifie_le,
             clerk_user_id: registration.clerk_user_id,
-            offre_vendeur_id: registration.offre_vendeur_id,
+            offre_vendeur_id: withoutPaidOffer
+              ? null
+              : registration.offre_vendeur_id,
             offre_vendeur_snapshot:
-              registration.offre_vendeur_snapshot as Prisma.InputJsonValue,
+              !withoutPaidOffer &&
+              registration.offre_vendeur_snapshot &&
+              isRecord(registration.offre_vendeur_snapshot)
+                ? (registration.offre_vendeur_snapshot as Prisma.InputJsonValue)
+                : Prisma.JsonNull,
             empreinte_mot_de_passe:
               registration.empreinte_mot_de_passe ??
               (await this.passwordHasher.hash(
@@ -536,10 +599,42 @@ export class RegistrationService {
           },
           select: userSelect,
         });
+        const store = await transaction.magasin.create({
+          data: {
+            nom: application.nom_magasin,
+            slug: createStoreSlug(application.nom_magasin),
+            statut: StatutMagasin.ACTIVE,
+            email: registration.email,
+            telephone: registration.telephone,
+          },
+          select: { id: true },
+        });
+        await transaction.adresse.create({
+          data: {
+            magasin_id: store.id,
+            type: TypeAdresse.STORE,
+            ligne_1: application.adresse_ligne_1,
+            ville: application.adresse_ville,
+            region: application.adresse_region,
+            code_postal: application.adresse_code_postal,
+          },
+        });
+        await transaction.membreMagasin.create({
+          data: {
+            magasin_id: store.id,
+            utilisateur_id: user.id,
+            role: RoleMembre.PROPRIETAIRE,
+            statut: StatutAdhesion.ACTIVE,
+            rejoint_le: new Date(),
+          },
+        });
         await transaction.demandeVendeur.create({
           data: {
             utilisateur_id: user.id,
+            magasin_id: store.id,
             ...application,
+            statut: StatutDemandeVendeur.APPROUVEE,
+            documents: { create: documentRows },
           },
         });
         await transaction.inscriptionEnCours.delete({
@@ -553,6 +648,7 @@ export class RegistrationService {
         accessToken: this.tokens.issue({ id: result.id, role: result.role }),
       };
     } catch (error) {
+      await rm(directory, { recursive: true, force: true });
       if (isUniqueConstraintError(error)) {
         throw new ConflictException(
           'Un compte existe déjà pour cette adresse e-mail ou ce numéro.',
@@ -1041,6 +1137,28 @@ function hashCode(code: string) {
     );
   }
   return createHmac('sha256', secret).update(code).digest('hex');
+}
+
+function validateSellerDocument(file: SellerDocumentUploadFile) {
+  const buffer = file.buffer;
+  if (!buffer.length || buffer.length > MAX_DOCUMENT_BYTES) {
+    throw new BadRequestException('Chaque justificatif doit peser au maximum 10 Mo.');
+  }
+  if (file.mimetype === 'application/pdf' && buffer.subarray(0, 5).toString('ascii') === '%PDF-') {
+    return { ...file, extension: '.pdf', contentType: 'application/pdf' };
+  }
+  if (file.mimetype === 'image/jpeg' && buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { ...file, extension: '.jpg', contentType: 'image/jpeg' };
+  }
+  if (file.mimetype === 'image/png' && buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return { ...file, extension: '.png', contentType: 'image/png' };
+  }
+  throw new BadRequestException('Seuls les justificatifs PDF, JPG ou PNG valides sont acceptés.');
+}
+
+function safeFileName(name: string) {
+  const cleaned = basename(name).replace(/[^\p{L}\p{N}._ -]/gu, '').slice(0, 255);
+  return cleaned || 'justificatif';
 }
 
 function hashRateLimitKey(key: string) {
