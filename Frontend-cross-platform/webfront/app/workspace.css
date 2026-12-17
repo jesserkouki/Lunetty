@@ -341,6 +341,32 @@
   font-size: 10px;
 }
 
+.opt-plan-summary {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--workspace-border);
+  border-radius: 12px;
+  color: var(--workspace-text);
+  font-size: 11px;
+}
+
+.opt-plan-summary-label {
+  color: var(--workspace-muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.opt-plan-summary strong {
+  font-size: 13px;
+}
+
+.opt-shell.sidebar-collapsed .opt-plan-summary {
+  display: none;
+}
+
 .opt-footer-controls {
   display: grid;
 }
@@ -3459,6 +3485,27 @@
   overflow-x: auto;
 }
 
+.admin-vendor-applications-table {
+  min-width: 900px;
+}
+
+.admin-vendor-applications-table td {
+  vertical-align: top;
+}
+
+.admin-vendor-documents {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-vendor-decision-actions {
+  display: grid;
+  gap: 6px;
+}
+
 .admin-table {
   width: 100%;
   border-collapse: collapse;
@@ -4789,6 +4836,15 @@
 }
 
 .opt-shell.optician-portal .opt-user-role {
+  color: #c9bdab;
+}
+
+.opt-shell.optician-portal .opt-plan-summary {
+  border-color: #494238;
+  color: #f5f0e7;
+}
+
+.opt-shell.optician-portal .opt-plan-summary-label {
   color: #c9bdab;
 }
 

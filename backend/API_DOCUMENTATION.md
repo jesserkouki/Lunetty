@@ -459,19 +459,85 @@ The following endpoints require the `SUPER_ADMIN` platform role:
 
 ## Authentication and authorization
 
-Use `POST /api/v1/auth/register` and `POST /api/v1/auth/login` for the existing
-credential flow; its application JWT expires in 15 minutes. For Clerk sign-in,
+Use `POST /api/v1/auth/login` for e-mail/password sign-in; application JWTs
+expire in 15 minutes. For Clerk sign-in,
 send the verified Clerk session token to `POST /api/v1/auth/clerk/sync` and use
 that Clerk bearer token for protected routes. The API independently verifies
 Clerk tokens, resolves the verified subject through the unique
 `utilisateurs.clerk_user_id` field, and continues applying the database user,
 role, status, and membership checks. The sync endpoint fetches the primary
-email server-side and idempotently creates or links the existing user record.
+email server-side and links only an existing, active application account.
+New accounts must use the verified registration flow.
 
-Clerk owns Google-session renewal and logout. Password reset and email
-verification for the legacy email/password registration flow are not available
-yet because no mail provider is configured. Sensitive endpoints are rate
-limited in-process; multi-instance deployments need a shared throttling store.
+Clerk owns Google-session renewal and logout. Registration accepts only the
+public roles `client` and `vendeur`; e-mail registration verifies the e-mail,
+while Google registration skips e-mail verification when Clerk confirms the
+primary address. A phone number is required and remains unverified by default.
+Set `PHONE_VERIFICATION_ENABLED=true` to require phone verification; SMS
+delivery then requires `WINSMS_API_KEY`. Verification codes expire after 10
+minutes, allow five attempts, and can be resent after 60 seconds. Provider
+credentials and the code-hashing secret are configured only in the backend
+environment.
+
+E-mail verification is controlled by `EMAIL_VERIFICATION_REQUIRED` (default
+`false`) and its current value is readable from `GET /api/v1/auth/signup-config`.
+When disabled, e-mail/password signup does not send a code and stores the
+address as unverified. When enabled, the existing code delivery flow is used.
+Signup attempts are rate-limited by IP and normalized e-mail.
+
+Incomplete registration drafts expire after 168 hours by default. Configure
+`REGISTRATION_DRAFT_TTL_HOURS` (1–8760 hours) to change the lifetime. Expired
+drafts are rejected and deleted when accessed, and are cleaned up when a new
+registration starts.
+
+- `GET /api/v1/auth/signup-config` — read public signup settings.
+- `POST /api/v1/auth/register` — start an e-mail registration with `role`
+  (`client` or `vendeur`), names, e-mail, phone, and a 12-character-minimum
+  password. Depending on `EMAIL_VERIFICATION_REQUIRED`, this returns a code
+  step, an active client session, or a seller draft at shop details.
+- `POST /api/v1/auth/register/google` — start registration with a verified
+  Clerk/Google bearer token and public role.
+- `GET /api/v1/auth/register/:registrationId` — resume a draft using the
+  `x-registration-token` header.
+- `DELETE /api/v1/auth/register/:registrationId` — cancel and delete a draft
+  using its `x-registration-token` header.
+- `POST /api/v1/auth/register/:registrationId/continue` — continue an older
+  e-mail-code or phone-code draft when the corresponding verification is
+  disabled.
+- `POST /api/v1/auth/register/:registrationId/verify-email`,
+  `/verify-phone`, and `/resend` — verify a six-digit code or request a new
+  code. E-mail resends use `channel: "EMAIL"`; SMS resends are accepted only
+  when phone verification is enabled.
+- `POST /api/v1/auth/register/:registrationId/phone` — add the phone number to
+  a Google registration; e-mail verification is already complete.
+- `GET /api/v1/auth/register/:registrationId/offers` — list active seller
+  offers for an eligible `vendeur` draft; the registration token is required.
+- `PUT /api/v1/auth/register/:registrationId/offer` — save a selected
+  `planId` and `addonIds` list to the seller draft. The server validates
+  add-on ownership and stores the price and feature snapshot.
+- `POST /api/v1/auth/register/:registrationId/seller-application` — submit
+  multipart shop details and 1–5 PDF/JPG/PNG documents (10 MB maximum each),
+  after a plan has been saved. Seller applications remain pending and do not
+  receive store membership until approved.
+- `GET /api/v1/auth/seller-offer` — return the authenticated seller's saved
+  offer snapshot.
+- `GET /api/v1/auth/stores/:storeId/seller-offer` — return a store's saved
+  offer snapshot to one of its active members.
+- `GET /api/v1/admin/vendor-applications` — list pending vendor applications.
+- `GET /api/v1/admin/vendor-applications/:applicationId/documents/:documentId`
+  — download a private application document.
+- `PATCH /api/v1/admin/vendor-applications/:applicationId` — approve or reject
+  with `{ "status": "APPROVED" | "REJECTED", "reason": "..." }`.
+  Seller-offer management and application review are restricted to `ADMIN`
+  and `SUPER_ADMIN` accounts.
+- `GET` and `POST /api/v1/admin/seller-offers` — list and create seller offers.
+- `PATCH /api/v1/admin/seller-offers/:offerId` — edit an offer, its feature
+  flags, optional add-ons, and display order.
+- `PATCH /api/v1/admin/seller-offers/:offerId/status` and `POST
+  /api/v1/admin/seller-offers/:offerId/archive` — activate/deactivate or
+  archive an offer. Plans are never hard-deleted through the API. Billing
+  periods are `MENSUEL`, `ANNUEL`, and `UNIQUE`; archived or edited offers do
+  not change saved seller snapshots.
 
 ## Responses and errors
 

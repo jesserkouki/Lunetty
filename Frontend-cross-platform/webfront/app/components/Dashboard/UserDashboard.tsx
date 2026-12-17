@@ -247,7 +247,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
 
   const actions = [
     { key: "catalog" as const, icon: Search, label: "Catalogue", hint: "Parcourir les modèles" },
-    { key: "landing" as const, icon: MapPin, label: "Opticiens", hint: "Trouver une boutique près de vous" },
+    { key: "landing" as const, icon: MapPin, label: "Vendeurs", hint: "Trouver une boutique près de vous" },
   ];
 
   return (
@@ -391,7 +391,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
                   {activeReservationTab === "upcoming" ? "Votre prochaine découverte commence ici." : "Votre historique est encore vide."}
                 </h3>
                 <p className={`mt-2 max-w-md text-sm leading-6 ${muted}`}>
-                  {activeReservationTab === "upcoming" ? "Choisissez une monture et retrouvez un opticien pour l’essayer en boutique." : "Vos rendez-vous terminés apparaîtront ici."}
+                  {activeReservationTab === "upcoming" ? "Choisissez une monture et retrouvez un vendeur pour l’essayer en boutique." : "Vos rendez-vous terminés apparaîtront ici."}
                 </p>
                 <button type="button" onClick={() => onNavigate("catalog")} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-lunetty-cream transition hover:bg-lunetty-gold-strong">
                   Réserver une monture <ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -462,7 +462,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
                               </option>
                             ))}
                           </select>
-                          {appointment.ordonnance_id && <span className="text-emerald-700 dark:text-emerald-300">Visible par cet opticien</span>}
+                          {appointment.ordonnance_id && <span className="text-emerald-700 dark:text-emerald-300">Visible par ce vendeur</span>}
                         </label>
                       )}
                     </article>
@@ -631,7 +631,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
         <ConfirmationDialog
           dark={dark}
           title="Annuler cette réservation ?"
-          message="Cette action annulera votre rendez-vous auprès de l’opticien."
+          message="Cette action annulera votre rendez-vous auprès du vendeur."
           error={actionError}
           saving={saving}
           onCancel={() => { setCancelTarget(null); setActionError(null); }}
@@ -645,7 +645,7 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
               <h2 id="reschedule-title" className={`text-lg font-bold ${title}`}>Reprogrammer</h2>
               <button type="button" aria-label="Fermer" onClick={() => { setRescheduleTarget(null); setActionError(null); }} className="grid h-11 w-11 place-items-center rounded-full hover:bg-lunetty-cream"><X className={muted} /></button>
             </div>
-            <p className={`mt-2 text-sm ${muted}`}>Choisissez une nouvelle date et une heure. L’opticien devra confirmer le changement.</p>
+            <p className={`mt-2 text-sm ${muted}`}>Choisissez une nouvelle date et une heure. Le vendeur devra confirmer le changement.</p>
             <div className="grid grid-cols-2 gap-3 mt-5">
               <label className={`text-xs font-semibold ${muted}`}>Date
                 <input required type="date" min={new Date().toISOString().slice(0, 10)} value={rescheduleDate} onChange={(event) => setRescheduleDate(event.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-lunetty-line bg-lunetty-surface px-3 text-lunetty-ink" />

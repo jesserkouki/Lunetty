@@ -9,6 +9,8 @@ import {
   employeeService,
   type EmployeeStore,
 } from "../../../services/employee.service";
+import { sellerOffersService } from "../../../services/seller-offers.service";
+import type { SellerOfferSnapshot } from "../../../lib/auth";
 import {
   IconDashboard,
   IconOrders,
@@ -57,7 +59,7 @@ const opticianNavGroups = [
     links: [
       { href: "store", label: "Ma Boutique", icon: IconStore },
       { href: "members", label: "Collaborateurs", icon: IconMembers },
-      { href: "profile", label: "Profil Opticien", icon: IconProfile },
+      { href: "profile", label: "Profil vendeur", icon: IconProfile },
     ],
   },
   {
@@ -127,6 +129,11 @@ export function AppShell({
   );
   const [opticianStores, setOpticianStores] = useState<EmployeeStore[]>([]);
   const [storeLoadError, setStoreLoadError] = useState("");
+  const [employeeOfferState, setEmployeeOfferState] = useState<{
+    storeId: string;
+    snapshot: SellerOfferSnapshot | null;
+    error: string;
+  } | null>(null);
   const isSidebarCollapsed = isMobile ? !sidebarCollapsed : sidebarCollapsed;
 
   useEffect(() => {
@@ -198,6 +205,77 @@ export function AppShell({
     setGlobalSearchOpen(false);
   };
 
+  const activeStoreId = activeStore?.storeId;
+  useEffect(() => {
+    if (portal !== "employee" || !user || !activeStoreId) return;
+    let active = true;
+    Promise.resolve()
+      .then(() => sellerOffersService.forStore(activeStoreId))
+      .then((snapshot) => {
+        if (active) {
+          setEmployeeOfferState({
+            storeId: activeStoreId,
+            snapshot,
+            error: "",
+          });
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!active) return;
+        setEmployeeOfferState({
+          storeId: activeStoreId,
+          snapshot: null,
+          error:
+            reason instanceof Error
+              ? reason.message
+              : "Impossible de vérifier l’offre de la boutique.",
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeStoreId, portal, user]);
+  const matchingEmployeeOffer =
+    employeeOfferState?.storeId === activeStoreId ? employeeOfferState : null;
+  const employeeOffer = user ? matchingEmployeeOffer?.snapshot ?? null : null;
+  const offerLoadError = user ? matchingEmployeeOffer?.error ?? "" : "";
+  const sellerOffer =
+    portal === "optician"
+      ? user?.offre_vendeur_snapshot ?? null
+      : portal === "employee"
+        ? employeeOffer
+        : null;
+  const hasStockManagement =
+    sellerOffer?.features.stock_management === true;
+  const hasGlassesSales = sellerOffer?.features.glasses_sales === true;
+  const hasAiAssistant = sellerOffer?.features.ai_assistant === true;
+  const visibleOpticianNavGroups = opticianNavGroups
+    .map((group) => ({
+      ...group,
+      links: group.links.filter((link) => {
+        if (link.href === "inventory" || link.href === "locations") {
+          return hasStockManagement;
+        }
+        if (link.href === "products") return hasGlassesSales;
+        return true;
+      }),
+    }))
+    .filter((group) => group.links.length > 0);
+  const visibleEmployeeLinks = employeeLinks.filter((link) => {
+    const href = link.href.toLowerCase();
+    if (
+      href === "inventory" ||
+      href === "locations" ||
+      href.includes("stock")
+    ) {
+      return hasStockManagement;
+    }
+    if (href.includes("catalog") || href.includes("product")) {
+      return hasGlassesSales;
+    }
+    return true;
+  });
+
   return (
     <div className={`app-shell opt-shell${portal === "optician" ? " optician-portal" : ""}${isSidebarCollapsed ? " sidebar-collapsed" : " sidebar-expanded"}`}>
       {/* Sidebar */}
@@ -209,7 +287,7 @@ export function AppShell({
             href={`/${portal}/dashboard`}
             aria-label={
               portal === "optician"
-                ? "Lunetty, espace opticien"
+                ? "Lunetty, espace vendeur"
                 : portal === "employee"
                   ? "Lunetty, portail employé"
                   : "Lunetty, espace client"
@@ -290,7 +368,7 @@ export function AppShell({
           data-lenis-prevent
         >
           {portal === "optician" ? (
-            opticianNavGroups.map((group) => (
+            visibleOpticianNavGroups.map((group) => (
               <div key={group.title} className="opt-nav-group">
                 <span className="opt-nav-group-title">{group.title}</span>
                 {group.links.map((link) => {
@@ -357,7 +435,12 @@ export function AppShell({
           ) : portal === "employee" ? (
             <div className="opt-nav-group">
               <span className="opt-nav-group-title">MON ESPACE</span>
-              {employeeLinks.map((link) => {
+              {offerLoadError && (
+                <span className="opt-store-load-error" role="alert">
+                  {offerLoadError}
+                </span>
+              )}
+              {visibleEmployeeLinks.map((link) => {
                 const target = `/employee/${link.href}`;
                 const isActive = pathname === target || pathname.startsWith(`${target}/`);
                 return (
@@ -383,60 +466,60 @@ export function AppShell({
 
         {/* Sidebar Footer User & Actions */}
         <div className="sidebar-actions opt-sidebar-footer">
-          {portal === "optician" && (
-            <div className="opt-footer-controls optician-footer-links">
-              <Link className="button secondary full-width opt-footer-link" href="/">
-                <span>Espace client</span>
-                <ArrowUpRight aria-hidden="true" size={14} />
-              </Link>
-            </div>
-          )}
           <div className="opt-user-profile-card">
-            <div className="opt-user-identity">
-              <div className="opt-user-avatar">{userInitials.toUpperCase() || "ME"}</div>
-              <div className="opt-user-info">
-                <span className="opt-user-name">{user?.prenom} {user?.nom}</span>
-                <span className="opt-user-role">
-                  {portal === "optician"
-                    ? "Opticien / Gérant"
-                    : portal === "client"
-                      ? "Client"
-                      : "Employé"}
-                </span>
-              </div>
+            <div className="opt-user-avatar">{userInitials.toUpperCase() || "ME"}</div>
+            <div className="opt-user-info">
+              <span className="opt-user-name">{user?.prenom} {user?.nom}</span>
+              <span className="opt-user-role">
+                {portal === "optician"
+                  ? "Vendeur / Gérant"
+                  : portal === "client"
+                    ? "Client"
+                    : "Employé"}
+              </span>
             </div>
             {portal === "optician" && (
-              <button
-                className="opt-profile-logout"
-                onClick={logout}
-                aria-label="Se déconnecter"
-                title="Se déconnecter"
-                type="button"
-              >
-                <LogOut aria-hidden="true" size={16} />
-              </button>
+              <section className="opt-plan-summary" aria-label="Votre offre vendeur">
+                <span className="opt-plan-summary-label">VOTRE OFFRE</span>
+                {sellerOffer ? (
+                  <>
+                    <strong>{sellerOffer.planName}</strong>
+                    <span>
+                      {sellerOffer.totalPrice} DT / {periodLabel(sellerOffer.billingPeriod)}
+                    </span>
+                    {sellerOffer.addons.map((addon) => (
+                      <span key={addon.id}>{addon.name} inclus</span>
+                    ))}
+                  </>
+                ) : (
+                  <span>Aucune offre enregistrée</span>
+                )}
+              </section>
             )}
           </div>
 
-          {portal !== "optician" && (
-            <div className="opt-footer-controls">
-              {portal === "client" && (
-                <Link className="button secondary full-width opt-footer-link" href="/">
-                  Retour au site
-                </Link>
-              )}
-              <button
-                className="button secondary full-width opt-logout-btn"
-                onClick={logout}
-                aria-label="Déconnexion"
-                title="Déconnexion"
-                type="button"
-              >
-                <LogOut aria-hidden="true" size={16} />
-                <span className="opt-logout-label">Déconnexion</span>
-              </button>
-            </div>
-          )}
+          <div className="opt-footer-controls">
+            {portal === "optician" && hasAiAssistant && (
+              <Link className="button secondary full-width opt-footer-link" href="/">
+                Espace client
+              </Link>
+            )}
+            {portal === "client" && (
+              <Link className="button secondary full-width opt-footer-link" href="/">
+                Retour au site
+              </Link>
+            )}
+            <button
+              className="button secondary full-width opt-logout-btn"
+              onClick={logout}
+              aria-label="Déconnexion"
+              title="Déconnexion"
+              type="button"
+            >
+              <LogOut aria-hidden="true" size={16} />
+              <span className="opt-logout-label">Déconnexion</span>
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -544,4 +627,10 @@ export function AppShell({
       )}
     </div>
   );
+}
+
+function periodLabel(period: "MENSUEL" | "ANNUEL" | "UNIQUE") {
+  if (period === "MENSUEL") return "mois";
+  if (period === "ANNUEL") return "an";
+  return "une fois";
 }

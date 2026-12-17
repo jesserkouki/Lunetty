@@ -10,7 +10,7 @@ const jsonLd = {
   name: "Lunetty",
   url: siteUrl,
   description:
-    "Plateforme d'optique : montures, verres et opticiens partenaires.",
+    "Plateforme d'optique : montures, verres et vendeurs partenaires.",
 };
 
 export default function Home() {

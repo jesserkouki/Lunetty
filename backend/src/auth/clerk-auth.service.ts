@@ -3,10 +3,8 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Prisma, RolePlateforme, StatutUtilisateur } from '@prisma/client';
-import { randomBytes } from 'node:crypto';
+import { Prisma, StatutUtilisateur } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { PasswordHasher } from './password-hasher.service';
 import { ClerkIdentityService } from './clerk-identity.service';
 
 const userSelect = {
@@ -22,6 +20,7 @@ const userSelect = {
   statut: true,
   doit_changer_mot_de_passe: true,
   langue_preferee: true,
+  offre_vendeur_snapshot: true,
   cree_le: true,
   modifie_le: true,
 } satisfies Prisma.UtilisateurSelect;
@@ -36,11 +35,10 @@ const activeUserSelect = {
 export class ClerkAuthService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly passwordHasher: PasswordHasher,
     private readonly clerkIdentity: ClerkIdentityService,
   ) {}
 
-  async synchronize(token: string, requestedAccountType?: unknown) {
+  async synchronize(token: string) {
     const clerkUserId =
       await this.clerkIdentity.verifySessionToken(token);
     const profile = await this.clerkIdentity.getVerifiedProfile(clerkUserId);
@@ -119,26 +117,9 @@ export class ClerkAuthService {
           });
         }
 
-        return transaction.utilisateur.create({
-          data: {
-            clerk_user_id: clerkUserId,
-            email,
-            prenom: profile.firstName?.trim().slice(0, 100) || 'Utilisateur',
-            nom: profile.lastName?.trim().slice(0, 100) || '',
-            url_image_profil:
-              profile.imageUrl && profile.imageUrl.length <= 2048
-                ? profile.imageUrl
-                : null,
-            empreinte_mot_de_passe: await this.passwordHasher.hash(
-              randomBytes(48).toString('base64url'),
-            ),
-            email_verifie_le: new Date(),
-            derniere_connexion_le: new Date(),
-            statut: StatutUtilisateur.ACTIVE,
-            role: this.clerkRegistrationRole(requestedAccountType),
-          },
-          select: userSelect,
-        });
+        throw new ConflictException(
+          'Aucun compte Lunetty n’est associé à cette identité. Inscrivez-vous d’abord.',
+        );
       });
     } catch (error) {
       if (
@@ -168,16 +149,6 @@ export class ClerkAuthService {
       }
       throw error;
     }
-  }
-
-  private clerkRegistrationRole(value: unknown): RolePlateforme {
-    if (value === undefined || value === null || value === 'CLIENT') {
-      return RolePlateforme.USER;
-    }
-    if (value === 'OPTICIAN' || value === 'OPTICIEN') {
-      return RolePlateforme.OPTICIEN;
-    }
-    throw new ConflictException('Type de compte non pris en charge.');
   }
 
   private assertActive(user: {

@@ -572,7 +572,7 @@ export function AdminSharedCatalogue() {
                     {contribution.uploader.nom}
                   </span>
                   <span>
-                    Source : téléversement opticien · licence : l’autorisation de partage
+                    Source : téléversement vendeur · licence : l’autorisation de partage
                     couvre uniquement Lunetty ; les droits d’usage plus larges sont inconnus.
                   </span>
                   <span>
@@ -798,7 +798,7 @@ export function AdminSharedCatalogue() {
                   )}
                 </section>
                 <section className="catalogue-detail-section">
-                  <div className="catalogue-subheading"><div><h3>Images du produit</h3><p>Les images vérifiées peuvent apparaître dans les suggestions aux opticiens.</p></div></div>
+                  <div className="catalogue-subheading"><div><h3>Images du produit</h3><p>Les images vérifiées peuvent apparaître dans les suggestions aux vendeurs.</p></div></div>
                   {detail.images.length === 0 ? (
                     <div className="catalogue-inline-empty">Aucune image n’a été ajoutée.</div>
                   ) : (
@@ -856,7 +856,7 @@ export function AdminSharedCatalogue() {
         <div className="admin-modal-backdrop catalogue-backdrop">
           <form className="admin-plan-modal" onSubmit={(event) => void saveImage(event)}>
             <ModalHeading title={imageDraft.id ? "Modifier les métadonnées de l’image" : "Ajouter une image au catalogue"} onClose={() => setImageDraft(null)} />
-            <div className="catalogue-form-note"><CircleAlert size={16} /> Les nouvelles images ne sont pas vérifiées et n’apparaîtront pas dans les suggestions aux opticiens avant validation.</div>
+            <div className="catalogue-form-note"><CircleAlert size={16} /> Les nouvelles images ne sont pas vérifiées et n’apparaîtront pas dans les suggestions aux vendeurs avant validation.</div>
             <div className="admin-form-grid">
               <label className="admin-span-two">URL de l’image<input type="url" required maxLength={2048} value={imageDraft.imageUrl} onChange={(event) => setImageDraft({ ...imageDraft, imageUrl: event.target.value })} /></label>
               <label>Clé de stockage (facultatif)<input maxLength={1024} value={imageDraft.storageKey} onChange={(event) => setImageDraft({ ...imageDraft, storageKey: event.target.value })} /></label>

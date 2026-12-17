@@ -38,6 +38,7 @@ describe('OpticianAssistantService', () => {
         .mockReturnValue(new Set(['dashboard.view_financials'])),
       requireMembership,
       requirePermission: jest.fn(),
+      requireFeature: jest.fn().mockResolvedValue(undefined),
     };
     const prisma = {
       magasin: { findFirst: jest.fn().mockResolvedValue({ nom: 'Lunetty' }) },
@@ -89,6 +90,36 @@ describe('OpticianAssistantService', () => {
     ]);
     expect(prisma.paiement.groupBy).not.toHaveBeenCalled();
     expect(prisma.commande.groupBy).not.toHaveBeenCalled();
+  });
+
+  it('blocks seller assistant requests when the saved offer does not include AI', async () => {
+    const requireFeature = jest
+      .fn()
+      .mockRejectedValue(
+        new ForbiddenException('Cette fonctionnalité n’est pas incluse dans l’offre vendeur.'),
+      );
+    const authorization = {
+      requireActiveMembership: jest.fn().mockResolvedValue({
+        id: 'membership-id',
+        role: RoleMembre.PROPRIETAIRE,
+        permission_preset: null,
+        permissions: [],
+      }),
+      requireFeature,
+    };
+    const service = new OpticianAssistantService(
+      {} as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      {} as InventoryService,
+      {} as StoreOrdersService,
+    );
+
+    await expect(
+      service.run('user-id', 'store-id', [
+        { role: 'user', content: 'Aidez-moi à gérer ma boutique.' },
+      ]),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(requireFeature).toHaveBeenCalledWith('store-id', 'ai_assistant');
   });
 
   it('rejects unsigned proposals before invoking any write service', async () => {

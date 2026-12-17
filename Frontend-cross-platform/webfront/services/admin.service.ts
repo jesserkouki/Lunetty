@@ -1,4 +1,4 @@
-import { apiRequest, JsonRecord, queryString } from "./api";
+import { apiRequest, apiRequestBlob, JsonRecord, queryString } from "./api";
 
 export type AdminPage<T = JsonRecord> = {
   data: T[];
@@ -97,6 +97,26 @@ export type AdminPlan = {
   _count: { attributions: number };
 };
 
+export type AdminSellerOffer = {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  billingPeriod: "MENSUEL" | "ANNUEL" | "UNIQUE";
+  badge: string | null;
+  displayOrder: number;
+  status: "ACTIVE" | "INACTIVE" | "ARCHIVEE";
+  features: Record<string, boolean>;
+  addons: Array<{
+    id: string;
+    name: string;
+    price: number;
+    featureKey: string;
+    displayOrder: number;
+    active: boolean;
+  }>;
+};
+
 export type AdminAuditEvent = {
   id: string;
   acteur_id: string | null;
@@ -184,6 +204,37 @@ export type AdminProductReport = {
   };
 };
 
+export type AdminVendorApplication = {
+  id: string;
+  nom_magasin: string;
+  adresse_ligne_1: string;
+  adresse_ville: string;
+  adresse_region: string | null;
+  adresse_code_postal: string | null;
+  statut: string;
+  cree_le: string;
+  utilisateur: {
+    id: string;
+    prenom: string;
+    nom: string;
+    email: string;
+    telephone: string | null;
+    offre_vendeur_snapshot: {
+      planName: string;
+      price: number;
+      billingPeriod: "MENSUEL" | "ANNUEL" | "UNIQUE";
+      addons: Array<{ name: string; price: number }>;
+      totalPrice: number;
+    } | null;
+  };
+  documents: Array<{
+    id: string;
+    nom_fichier: string;
+    type_fichier: string;
+    taille_octets: number;
+  }>;
+};
+
 const adminApi = {
   overview: () => apiRequest<Record<string, number>>("admin/overview"),
   stores: (search = "") =>
@@ -196,10 +247,48 @@ const adminApi = {
     apiRequest<AdminPage<AdminProductReport>>(
       "admin/product-reports" + queryString({ page, limit: 100, statut: status }),
     ),
+  vendorApplications: () =>
+    apiRequest<AdminVendorApplication[]>("admin/vendor-applications"),
+  vendorApplicationDocument: (applicationId: string, documentId: string) =>
+    apiRequestBlob(
+      `admin/vendor-applications/${applicationId}/documents/${documentId}`,
+    ),
+  reviewVendorApplication: (
+    applicationId: string,
+    status: "APPROVED" | "REJECTED",
+    reason: string,
+  ) =>
+    apiRequest<JsonRecord>(`admin/vendor-applications/${applicationId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status, reason }),
+    }),
   clicks: (search = "") =>
     apiRequest<AdminPage<AdminClickSummary>>("admin/clicks" + queryString({ page: 1, limit: 100, search })),
   aiUsage: () => apiRequest<AdminAiUsage>("admin/ai-usage"),
   plans: () => apiRequest<AdminPlan[]>("admin/plans"),
+  sellerOffers: () => apiRequest<AdminSellerOffer[]>("admin/seller-offers"),
+  createSellerOffer: (input: JsonRecord) =>
+    apiRequest<AdminSellerOffer>("admin/seller-offers", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateSellerOffer: (offerId: string, input: JsonRecord) =>
+    apiRequest<AdminSellerOffer>(`admin/seller-offers/${offerId}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  setSellerOfferStatus: (
+    offerId: string,
+    status: "ACTIVE" | "INACTIVE",
+  ) =>
+    apiRequest<AdminSellerOffer>(`admin/seller-offers/${offerId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+  archiveSellerOffer: (offerId: string) =>
+    apiRequest<AdminSellerOffer>(`admin/seller-offers/${offerId}/archive`, {
+      method: "POST",
+    }),
   audit: (filters: Record<string, string | number | undefined> = {}) =>
     apiRequest<AdminPage<AdminAuditEvent>>(
       "admin/audit-logs" + queryString({ page: 1, limit: 100, ...filters }),

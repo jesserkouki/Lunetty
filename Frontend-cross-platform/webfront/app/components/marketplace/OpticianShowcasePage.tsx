@@ -295,7 +295,7 @@ export default function OpticianShowcasePage() {
   const currentStoreId = store?.id;
   const canPublishProducts = Boolean(
     status === "authenticated" &&
-      user?.accountType === "OPTICIAN" &&
+      user?.accountType === "VENDEUR" &&
       !isDemo &&
       user.id &&
       store &&
@@ -331,7 +331,7 @@ export default function OpticianShowcasePage() {
     const storeId = currentStoreId;
     if (
       status !== "authenticated" ||
-      user?.accountType !== "OPTICIAN" ||
+      user?.accountType !== "VENDEUR" ||
       !storeId ||
       isDemo
     ) {
@@ -413,7 +413,7 @@ export default function OpticianShowcasePage() {
           <Glasses aria-hidden="true" className="mx-auto h-12 w-12 text-lunetty-gold-dark" />
           <h1 className="mt-5 font-sans text-4xl font-semibold">Boutique introuvable</h1>
           <p className="mt-4 text-sm text-lunetty-muted">{error ?? "Cette vitrine n’est pas disponible pour le moment."}</p>
-          <Link className="mt-7 inline-flex min-h-12 items-center rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-white dark:bg-lunetty-gold dark:text-lunetty-ink" href="/opticiens">Voir les opticiens</Link>
+          <Link className="mt-7 inline-flex min-h-12 items-center rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-white dark:bg-lunetty-gold dark:text-lunetty-ink" href="/opticiens">Voir les vendeurs</Link>
         </div>
       </main>
     );

@@ -50,7 +50,9 @@ import { AdminService } from './admin.service';
 @ApiTags('Platform Administration')
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(
+    private readonly admin: AdminService,
+  ) {}
 
   @Get('overview')
   @ApiOperation({ summary: 'Get platform-wide administrative metrics' })
@@ -65,7 +67,7 @@ export class AdminController {
   }
 
   @Get('users')
-  @ApiOperation({ summary: 'List clients, opticians, and employees' })
+  @ApiOperation({ summary: 'List clients, sellers, and employees' })
   users(@Query() query: AdminDirectoryQueryDto) {
     return this.admin.usersDirectory(query);
   }

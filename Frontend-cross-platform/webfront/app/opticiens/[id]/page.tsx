@@ -16,10 +16,10 @@ export async function generateMetadata({
   const description = store?.description ??
     `Découvrez la vitrine de ${name}, ses montures et ses services chez Lunetty.`;
   return {
-    title: `${name} | Opticien Lunetty`,
+    title: `${name} | Vendeur Lunetty`,
     description,
     openGraph: {
-      title: `${name} | Opticien Lunetty`,
+      title: `${name} | Vendeur Lunetty`,
       description,
       images: [store?.photo || store?.cover || "/images/boutiques.svg"],
     },

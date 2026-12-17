@@ -42,7 +42,10 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => onUnauthorized(logout), [logout]);
 
-  const portal: Portal = user?.accountType === "OPTICIAN" ? "optician" : "client";
+  const portal: Portal =
+    user?.accountType === "VENDEUR" || user?.accountType === "OPTICIAN"
+      ? "optician"
+      : "client";
   const value = useMemo(
     () => ({ user, loading: status === "loading", portal, storeId, setStoreId, logout }),
     [user, status, portal, storeId, setStoreId, logout],

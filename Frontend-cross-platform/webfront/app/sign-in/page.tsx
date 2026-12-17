@@ -27,7 +27,7 @@ function SignInContent() {
     typeof window === 'undefined' ? 'http://localhost' : window.location.origin,
   );
   const initialSpace: AccountType = safeRedirectUrl?.startsWith('/optician/')
-    ? 'OPTICIAN'
+    ? 'VENDEUR'
     : 'CLIENT';
 
   useEffect(() => {
@@ -46,10 +46,12 @@ function SignInContent() {
     router.replace(
       user.role === 'SUPER_ADMIN'
         ? '/admin'
-        : savedRedirect ??
-          (accountType === 'OPTICIAN'
-            ? '/optician/dashboard'
-            : '/'),
+        : accountType === 'VENDEUR_PENDING' || accountType === 'VENDEUR_REJECTED'
+          ? '/vendeur/en-attente'
+          : savedRedirect ??
+            (accountType === 'VENDEUR'
+              ? '/optician/dashboard'
+              : '/'),
     );
   };
 
@@ -59,6 +61,7 @@ function SignInContent() {
         open
         initialMode={searchParams.get('mode') === 'signup' ? 'signup' : 'login'}
         initialSpace={initialSpace}
+        autoStartGoogle={searchParams.get('provider') === 'google'}
         initialError={initialError}
         onClose={() => router.replace('/')}
         onSuccess={handleSuccess}

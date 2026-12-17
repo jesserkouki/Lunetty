@@ -142,7 +142,7 @@ export default function MarketplaceHome() {
         <SectionHeading
           kicker="À peine arrivées"
           title="Nouveautés"
-          description="Les montures récemment publiées par nos opticiens partenaires."
+          description="Les montures récemment publiées par nos vendeurs partenaires."
           href="/lunettes?tri=nouveautes"
         />
         {loading ? <p role="status">Chargement des nouveautés…</p> : <FrameCarousel frames={arrivals} badge="Nouveau" />}
@@ -180,11 +180,11 @@ export default function MarketplaceHome() {
       <RevealSection className="border-y border-stone-200/70 bg-[#eee7dc] dark:border-white/10 dark:bg-[#211e19]">
         <SectionHeading
           kicker="Adresses singulières"
-          title="Découvrez les opticiens indépendants"
+          title="Découvrez les vendeurs indépendants"
           description="Des maisons de proximité, sélectionnées pour leur regard et leur savoir-faire."
           href="/opticiens?type=independant"
         />
-        {loading ? <p role="status">Chargement des opticiens…</p> : independentStores.length ? <StoreCarousel stores={independentStores} /> : <p className="text-sm text-stone-600 dark:text-stone-300">Aucun opticien indépendant publié pour le moment.</p>}
+        {loading ? <p role="status">Chargement des vendeurs…</p> : independentStores.length ? <StoreCarousel stores={independentStores} /> : <p className="text-sm text-stone-600 dark:text-stone-300">Aucun vendeur indépendant publié pour le moment.</p>}
       </RevealSection>
 
       <RevealSection className="bg-[#f5f0e7] dark:bg-[#181613]">
@@ -200,13 +200,13 @@ export default function MarketplaceHome() {
       <RevealSection className="bg-[#f5f0e7] dark:bg-[#181613]">
         <Link
           href="/opticiens"
-          aria-label="Découvrir les opticiens partenaires Lunetty"
+          aria-label="Découvrir les vendeurs partenaires Lunetty"
           className="group block overflow-hidden rounded-[1.75rem] border border-stone-200 shadow-[0_18px_50px_rgba(54,41,26,0.12)] transition-shadow hover:shadow-[0_24px_60px_rgba(54,41,26,0.18)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent dark:border-white/10"
         >
           <div className="relative aspect-[16/9] overflow-hidden sm:aspect-[16/8]">
             <Image
               src="/images/lunetty-optician-campaign.jpg"
-              alt="Un opticien aide une cliente à essayer ses lunettes dans une boutique Lunetty."
+              alt="Un vendeur aide une cliente à essayer ses lunettes dans une boutique Lunetty."
               fill
               sizes="(max-width: 640px) 100vw, (max-width: 1024px) 90vw, 1600px"
               className="object-cover transition-transform duration-700 motion-safe:group-hover:scale-[1.03]"
@@ -218,8 +218,8 @@ export default function MarketplaceHome() {
           <div className="flex flex-col gap-4 bg-[#eee7dc] px-5 py-5 dark:bg-[#211e19] sm:flex-row sm:items-center sm:justify-between sm:px-7">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">Lunetty · Conseil en boutique</p>
-              <p className="mt-1 font-sans text-2xl italic text-stone-900 dark:text-[#f5f0e7]">
-                Une monture bien choisie, accompagnée par un opticien.
+              <p className="mt-1 font-serif text-2xl italic text-stone-900 dark:text-[#f5f0e7]">
+                Une monture bien choisie, accompagnée par un vendeur.
               </p>
             </div>
             <span className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-stone-900 px-5 text-sm font-semibold text-[#f5f0e7] transition-colors group-hover:bg-[#806334] dark:bg-[#e1c795] dark:text-stone-950 dark:group-hover:bg-[#f1dcb3]">
@@ -237,8 +237,8 @@ export default function MarketplaceHome() {
               <Sparkles aria-hidden="true" className="h-4 w-4" />
               Conseil IA
             </p>
-            <h2 className="max-w-2xl font-sans text-4xl leading-tight sm:text-5xl">Trouvez la monture qui vous ressemble.</h2>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-stone-300">Un conseil personnalisé pour explorer les formes, les styles et les opticiens partenaires.</p>
+            <h2 className="max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">Trouvez la monture qui vous ressemble.</h2>
+            <p className="mt-3 max-w-xl text-sm leading-6 text-stone-300">Un conseil personnalisé pour explorer les formes, les styles et les vendeurs partenaires.</p>
           </div>
           <Link href="/conseiller" className="inline-flex min-h-12 items-center justify-center border border-[#d3bd93] px-6 text-sm font-semibold text-[#f5f0e7] transition hover:bg-[#f5f0e7] hover:text-stone-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-200">
             Parler au conseiller <span className="ml-3" aria-hidden="true">→</span>

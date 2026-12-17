@@ -7,7 +7,9 @@ import {
 } from '@nestjs/common';
 import {
   Prisma,
+  RolePlateforme,
   RoleMembre,
+  StatutDemandeVendeur,
   StatutAdhesion,
   StatutMagasin,
   StatutUtilisateur,
@@ -133,6 +135,22 @@ export class StoresService {
   async create(userId: string, input: CreateStoreDto) {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const applicant = await tx.utilisateur.findUnique({
+          where: { id: userId },
+          select: {
+            role: true,
+            demande_vendeur: { select: { statut: true } },
+          },
+        });
+        if (
+          applicant?.role === RolePlateforme.VENDEUR &&
+          applicant.demande_vendeur !== null &&
+          applicant.demande_vendeur.statut !== StatutDemandeVendeur.APPROUVEE
+        ) {
+          throw new ForbiddenException(
+            'Votre demande vendeur doit être approuvée avant de créer une boutique.',
+          );
+        }
         const platformControls = await tx.parametresPlateforme.findUnique({
           where: { id: 'global' },
           select: { inscriptions_magasins: true },

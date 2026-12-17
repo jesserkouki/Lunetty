@@ -331,7 +331,7 @@ export default function FrameDetailPage() {
               </p>
             )}
             <Link href={store ? getStoreHref(store) : "/opticiens"} className="mt-5 inline-flex min-h-12 items-center justify-center bg-stone-950 px-6 text-sm font-semibold text-[#f5f0e7] transition hover:bg-accent dark:bg-[#f5f0e7] dark:text-stone-950">
-              Contacter l’opticien
+              Contacter le vendeur
             </Link>
           </div>
         </div>

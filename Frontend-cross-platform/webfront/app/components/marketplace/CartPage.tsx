@@ -62,7 +62,7 @@ export default function CartPage() {
             </span>
             <h2 className="mt-6 font-serif text-3xl">Votre panier est vide</h2>
             <p className="mt-2 max-w-md text-sm leading-6 text-black/60">
-              Découvrez les montures de nos opticiens partenaires et ajoutez
+              Découvrez les montures de nos vendeurs partenaires et ajoutez
               vos préférées au panier.
             </p>
             <Link
@@ -149,7 +149,7 @@ export default function CartPage() {
               </div>
               <p className="mt-3 text-xs leading-5 text-black/55">
                 Les frais de livraison et le paiement seront confirmés avec
-                l’opticien.
+                le vendeur.
               </p>
               <Link
                 href="/checkout"

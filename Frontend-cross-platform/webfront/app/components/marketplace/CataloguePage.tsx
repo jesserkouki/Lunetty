@@ -377,7 +377,7 @@ export function CatalogueExperience({
         { label: frame.name, type: "Produit" },
         { label: frame.brand, type: "Marque" },
         { label: frame.category, type: "Catégorie" },
-        ...(!storeId ? [{ label: frame.storeName, type: "Opticien" }] : []),
+        ...(!storeId ? [{ label: frame.storeName, type: "Vendeur" }] : []),
       ]),
     ];
     const unique = new Map<string, { label: string; type: string }>();
@@ -418,10 +418,10 @@ export function CatalogueExperience({
       {showIntro && (
         <PageHero
           image="/images/lunetty-optician-campaign.jpg"
-          alt="Une cliente découvre les produits d’un opticien Lunetty"
+          alt="Une cliente découvre les produits d’un vendeur Lunetty"
           surtitre="La sélection Lunetty"
           titre="Tous les produits"
-          sousTitre="Explorez la sélection de nos opticiens partenaires et trouvez le produit qui vous correspond."
+          sousTitre="Explorez la sélection de nos vendeurs partenaires et trouvez le produit qui vous correspond."
           imagePosition={{ desktop: "center 40%", mobile: "center 42%" }}
           statistic={`${frames.length} produit${frames.length === 1 ? "" : "s"}`}
           badge={isDemo && process.env.NODE_ENV !== "production" ? "Démo" : undefined}
@@ -435,8 +435,8 @@ export function CatalogueExperience({
           {!showIntro && !storeId && (
             <div>
               <p className="mb-3 text-xs font-semibold uppercase tracking-[0.22em] text-accent">La sélection Lunetty</p>
-              <h1 className="font-sans text-5xl sm:text-6xl">Tous les produits</h1>
-              <p className="mt-4 max-w-2xl text-sm leading-6 text-stone-600 dark:text-stone-300">Explorez la sélection de nos opticiens partenaires et trouvez le produit qui vous correspond.</p>
+              <h1 className="font-serif text-5xl sm:text-6xl">Tous les produits</h1>
+              <p className="mt-4 max-w-2xl text-sm leading-6 text-stone-600 dark:text-stone-300">Explorez la sélection de nos vendeurs partenaires et trouvez le produit qui vous correspond.</p>
             </div>
           )}
           <label className="flex items-center gap-3 text-sm font-medium">
@@ -475,7 +475,7 @@ export function CatalogueExperience({
 
         <div id={showIntro ? "catalogue-search" : undefined} ref={searchSectionRef} className="relative z-40 mb-4 scroll-mt-32">
           <label className="relative block">
-            <span className="sr-only">{storeId ? "Rechercher un produit ou une marque" : "Rechercher par nom, marque ou opticien"}</span>
+            <span className="sr-only">{storeId ? "Rechercher un produit ou une marque" : "Rechercher par nom, marque ou vendeur"}</span>
             <Search aria-hidden="true" className="pointer-events-none absolute left-5 top-1/2 h-5 w-5 -translate-y-1/2 text-lunetty-gold-strong" />
             <input
               ref={searchRef}
@@ -490,7 +490,7 @@ export function CatalogueExperience({
                 if (event.key === "Escape") setSuggestionsOpen(false);
                 if (event.key === "Enter" && visibleSuggestions[0]) selectSuggestion(visibleSuggestions[0].label);
               }}
-              placeholder={storeId ? "Rechercher un produit ou une marque" : "Nom, marque ou opticien"}
+              placeholder={storeId ? "Rechercher un produit ou une marque" : "Nom, marque ou vendeur"}
               role="combobox"
               aria-expanded={suggestionsOpen && visibleSuggestions.length > 0}
               aria-controls="catalog-search-suggestions"
@@ -651,8 +651,8 @@ export function CatalogueExperience({
                   <SearchableChoices label="Rechercher une marque" query={brandSearch} onQuery={setBrandSearch} options={options.brands} value={filters.brand} onSelect={(value) => setFilter("brand", value)} />
                 </FilterSection>
                 {!storeId && (
-                  <FilterSection title="Opticien">
-                    <SearchableChoices label="Rechercher un opticien" query={storeSearch} onQuery={setStoreSearch} options={options.stores.map(([id, name]) => ({ value: id, label: name }))} value={filters.store} onSelect={(value) => setFilter("store", value)} />
+                  <FilterSection title="Vendeur">
+                    <SearchableChoices label="Rechercher un vendeur" query={storeSearch} onQuery={setStoreSearch} options={options.stores.map(([id, name]) => ({ value: id, label: name }))} value={filters.store} onSelect={(value) => setFilter("store", value)} />
                   </FilterSection>
                 )}
                 <FilterSection title="Budget">

@@ -2,8 +2,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth as useClerkAuth } from '@clerk/nextjs';
 import {
-  AccountType, ApiError, AuthUser, CurrentUser,
-  fetchMe, getSpace, getToken, resolveAccountType, setToken, syncClerkUser, toCurrentUser, setSpace
+  AccountType, ApiError, AuthUser, CurrentUser, clearSignupStorage,
+  fetchMe, getToken, PENDING_SIGNUP_ROLE_KEY, resolveAccountType, setToken,
+  syncClerkUser, toCurrentUser, setSpace
 } from '@/lib/auth';
 import { setClerkTokenGetter } from '@/services/api';
 
@@ -14,7 +15,7 @@ type AuthContextValue = {
   status: Status;
   authError: string | null;
   signIn: (user: AuthUser, accountType: AccountType) => void;
-  signOut: () => void;
+  signOut: () => Promise<boolean>;
   updateUserProfile: (patch: Partial<Pick<AuthUser,
     'prenom' | 'nom' | 'telephone' | 'url_image_profil' | 'langue_preferee' | 'email'
   >>) => void;
@@ -48,18 +49,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
   }, [getClerkToken]);
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
+    setAuthError(null);
+    if (clerkSignedIn) {
+      try {
+        await clerkSignOut();
+      } catch {
+        setAuthError('La déconnexion Clerk a échoué. Veuillez réessayer.');
+        return false;
+      }
+    }
     setClerkTokenGetter(null);
     setToken(null);
     setSpace(null);
     setUser(null);
     setStatus('guest');
-    setAuthError(null);
-    if (clerkSignedIn) {
-      void clerkSignOut().catch(() => {
-        setAuthError('La déconnexion Clerk a échoué. Veuillez réessayer.');
-      });
+    try {
+      clearSignupStorage();
+    } catch (error) {
+      setAuthError(
+        error instanceof Error
+          ? error.message
+          : 'Impossible de supprimer les données locales de cette inscription.',
+      );
+      return false;
     }
+    return true;
   }, [clerkSignedIn, clerkSignOut]);
 
   const updateUserProfile = useCallback(
@@ -82,11 +97,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     (async () => {
       if (clerkSignedIn) {
+        const pendingSignupRole = window.sessionStorage.getItem(
+          PENDING_SIGNUP_ROLE_KEY,
+        );
+        if (pendingSignupRole === 'client' || pendingSignupRole === 'vendeur') {
+          setUser(null);
+          setStatus('guest');
+          setAuthError(null);
+          return;
+        }
         setStatus('loading');
         setAuthError(null);
         const token = await getClerkToken();
         if (!token) throw new ApiError(401, 'Votre session Clerk a expiré.');
-        const clerkUser = await syncClerkUser(token, getSpace());
+        const clerkUser = await syncClerkUser(token);
         if (active) {
           signInWithClerk(clerkUser, await resolveAccountType(token));
         }

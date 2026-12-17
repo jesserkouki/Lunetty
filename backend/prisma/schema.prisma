@@ -2,18 +2,193 @@ generator client {
   provider = "prisma-client-js"
 }
 
+model InscriptionEnCours {
+  id                         String                  @id @default(uuid()) @db.Uuid
+  jeton_hash                 String                  @unique @db.VarChar(64)
+  role                       RolePlateforme
+  prenom                     String                  @db.VarChar(100)
+  nom                        String                  @db.VarChar(100)
+  email                      String                  @unique @db.VarChar(255)
+  empreinte_mot_de_passe     String?                 @db.VarChar(255)
+  telephone                  String?                 @unique @db.VarChar(30)
+  clerk_user_id              String?                 @unique @db.VarChar(255)
+  mode_inscription           ModeInscription?
+  email_verifie_le           DateTime?               @db.Timestamptz(6)
+  telephone_verifie_le       DateTime?               @db.Timestamptz(6)
+  etape                      EtapeInscription        @default(DETAILS)
+  offre_vendeur_id           String?                 @db.Uuid
+  offre_vendeur_snapshot     Json?
+  cree_le                    DateTime                @default(now()) @db.Timestamptz(6)
+  modifie_le                 DateTime                @updatedAt @db.Timestamptz(6)
+  offre_vendeur              OffreVendeur?           @relation(fields: [offre_vendeur_id], references: [id], onDelete: Restrict)
+  codes_verification         CodeVerification[]
+
+  @@index([etape, modifie_le])
+  @@index([offre_vendeur_id])
+  @@map("inscriptions_en_cours")
+}
+
+model OffreVendeur {
+  id              String                @id @default(uuid()) @db.Uuid
+  nom             String                @db.VarChar(100)
+  nom_normalise   String                @unique @db.VarChar(100)
+  description     String?               @db.VarChar(500)
+  prix            Decimal               @db.Decimal(10, 2)
+  periode         PeriodeOffreVendeur   @default(MENSUEL)
+  badge           String?               @db.VarChar(60)
+  ordre           Int                   @default(0)
+  statut          StatutOffreVendeur    @default(ACTIVE)
+  features        Json                  @default("{}")
+  cree_le         DateTime              @default(now()) @db.Timestamptz(6)
+  modifie_le      DateTime              @updatedAt @db.Timestamptz(6)
+  options         OptionOffreVendeur[]
+  inscriptions    InscriptionEnCours[]
+  utilisateurs    Utilisateur[]
+
+  @@index([statut, ordre])
+  @@map("offres_vendeurs")
+}
+
+model OptionOffreVendeur {
+  id              String       @id @default(uuid()) @db.Uuid
+  offre_id        String       @db.Uuid
+  nom             String       @db.VarChar(100)
+  nom_normalise   String       @db.VarChar(100)
+  prix            Decimal      @db.Decimal(10, 2)
+  feature_key     String       @db.VarChar(100)
+  ordre           Int          @default(0)
+  actif           Boolean      @default(true)
+  offre           OffreVendeur @relation(fields: [offre_id], references: [id], onDelete: Cascade)
+
+  @@unique([offre_id, nom_normalise])
+  @@unique([offre_id, feature_key])
+  @@index([offre_id, actif, ordre])
+  @@map("options_offres_vendeurs")
+}
+
+model CodeVerification {
+  id               String                  @id @default(uuid()) @db.Uuid
+  inscription_id   String                  @db.Uuid
+  canal            CanalCodeVerification
+  empreinte_code   String                  @db.VarChar(64)
+  expire_le        DateTime                @db.Timestamptz(6)
+  tentatives       Int                     @default(0)
+  envoye_le        DateTime                @db.Timestamptz(6)
+  consomme_le      DateTime?               @db.Timestamptz(6)
+  inscription      InscriptionEnCours      @relation(fields: [inscription_id], references: [id], onDelete: Cascade)
+
+  @@unique([inscription_id, canal])
+  @@index([expire_le])
+  @@map("codes_verification")
+}
+
+model LimiteEnvoiCode {
+  cle_hash             String   @id @db.VarChar(64)
+  fenetre_debut        DateTime @db.Timestamptz(6)
+  nombre_envois        Int      @default(0)
+  dernier_envoi_le     DateTime @db.Timestamptz(6)
+
+  @@map("limites_envoi_codes")
+}
+
+model DemandeVendeur {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  utilisateur_id      String                 @unique @db.Uuid
+  magasin_id          String?                @unique @db.Uuid
+  nom_magasin         String                 @db.VarChar(160)
+  adresse_ligne_1     String                 @db.VarChar(255)
+  adresse_ville       String                 @db.VarChar(100)
+  adresse_region      String?                @db.VarChar(100)
+  adresse_code_postal String?                @db.VarChar(20)
+  statut              StatutDemandeVendeur   @default(EN_ATTENTE)
+  motif_refus         String?                @db.VarChar(1000)
+  modere_par_id       String?                @db.Uuid
+  modere_le           DateTime?              @db.Timestamptz(6)
+  cree_le             DateTime               @default(now()) @db.Timestamptz(6)
+  modifie_le          DateTime               @updatedAt @db.Timestamptz(6)
+  utilisateur         Utilisateur             @relation(fields: [utilisateur_id], references: [id], onDelete: Cascade)
+  magasin             Magasin?                @relation(fields: [magasin_id], references: [id], onDelete: SetNull)
+  documents           DocumentDemandeVendeur[]
+
+  @@index([statut, cree_le])
+  @@map("demandes_vendeurs")
+}
+
+model DocumentDemandeVendeur {
+  id                 String          @id @default(uuid()) @db.Uuid
+  demande_id         String          @db.Uuid
+  cle_stockage       String          @db.VarChar(80)
+  nom_fichier        String          @db.VarChar(255)
+  type_fichier       String          @db.VarChar(80)
+  taille_octets      Int
+  cree_le            DateTime        @default(now()) @db.Timestamptz(6)
+  demande            DemandeVendeur  @relation(fields: [demande_id], references: [id], onDelete: Cascade)
+
+  @@unique([demande_id, cle_stockage])
+  @@index([demande_id])
+  @@map("documents_demandes_vendeurs")
+}
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
 enum RolePlateforme {
-  USER
-  OPTICIEN
+  CLIENT      @map("client")
+  VENDEUR     @map("vendeur")
   ADMIN
   SUPER_ADMIN
 
   @@map("PlatformRole")
+}
+
+enum EtapeInscription {
+  DETAILS
+  EMAIL
+  TELEPHONE
+  VENDEUR
+  OFFRE
+
+  @@map("RegistrationStep")
+}
+
+enum PeriodeOffreVendeur {
+  MENSUEL
+  ANNUEL
+  UNIQUE
+
+  @@map("SellerOfferPeriod")
+}
+
+enum StatutOffreVendeur {
+  ACTIVE
+  INACTIVE
+  ARCHIVEE
+
+  @@map("SellerOfferStatus")
+}
+
+enum CanalCodeVerification {
+  EMAIL
+  SMS
+
+  @@map("VerificationChannel")
+}
+
+enum ModeInscription {
+  EMAIL
+  GOOGLE
+
+  @@map("SignupMethod")
+}
+
+enum StatutDemandeVendeur {
+  EN_ATTENTE @map("PENDING")
+  APPROUVEE  @map("APPROVED")
+  REFUSEE    @map("REJECTED")
+
+  @@map("SellerApplicationStatus")
 }
 
 enum StatutUtilisateur {
@@ -376,19 +551,22 @@ enum StatutNotification {
 
 model Utilisateur {
   id                              String                     @id @default(uuid()) @db.Uuid
-  role                            RolePlateforme             @default(USER)
+  role                            RolePlateforme             @default(CLIENT)
   prenom                          String                     @db.VarChar(100)
   nom                             String                     @map("nom_famille") @db.VarChar(100)
   nom_utilisateur                 String?                    @unique @map("username") @db.VarChar(50)
   email                           String                     @unique @db.VarChar(255)
   clerk_user_id                   String?                    @unique @map("clerk_user_id") @db.VarChar(255)
+  mode_inscription                ModeInscription?           @map("signup_method")
   empreinte_mot_de_passe          String                     @db.VarChar(255)
   doit_changer_mot_de_passe       Boolean                    @default(false) @map("must_change_password")
-  telephone                       String?                    @map("phone") @db.VarChar(30)
+  telephone                       String?                    @unique @map("phone") @db.VarChar(30)
   telephone_verifie_le            DateTime?                  @map("phone_verified_at") @db.Timestamptz(6)
   email_verifie_le                DateTime?                  @map("email_verified_at") @db.Timestamptz(6)
   url_image_profil                String?                    @map("profile_image_url") @db.VarChar(2048)
   statut                          StatutUtilisateur          @default(EN_ATTENTE_VERIFICATION) @map("status")
+  offre_vendeur_id                String?                    @db.Uuid
+  offre_vendeur_snapshot          Json?
   derniere_connexion_le           DateTime?                  @map("last_login_at") @db.Timestamptz(6)
   langue_preferee                 String                     @default("fr") @map("preferred_language") @db.VarChar(10)
   authentification_double_facteur Boolean                    @default(false) @map("two_factor_enabled")
@@ -425,7 +603,9 @@ model Utilisateur {
   annonces_creees                 AnnonceMagasin[]           @relation("CreateurAnnonce")
   produits_vitrine_crees          ProduitVitrine[]           @relation("CreateurProduitVitrine")
   plateforme_abonnement           AttributionPlanPlateforme? @relation("UtilisateurPlan")
+  offre_vendeur                   OffreVendeur?              @relation(fields: [offre_vendeur_id], references: [id], onDelete: Restrict)
   utilisations_ia                 UtilisationIA[]
+  demande_vendeur                 DemandeVendeur?
   campagnes_publicitaires         CampagnePublicitaire[]     @relation("AuteurCampagnePublicitaire")
   publicites_creees               PublicitePlateforme[]      @relation("AuteurPublicitePlateforme")
   images_catalogue_verifiees      CatalogueProductImage[]    @relation("CatalogueImageVerifier")
@@ -433,6 +613,7 @@ model Utilisateur {
   frameImagesReviewed             FrameImageUpload[]         @relation("FrameImageReviewer")
 
   @@index([statut, supprime_le])
+  @@index([offre_vendeur_id])
   @@map("utilisateurs")
 }
 
@@ -497,6 +678,7 @@ model Magasin {
   clics                 ClicMagasin[]
   frameImageUploads     FrameImageUpload[]
   produits_vitrine      ProduitVitrine[]
+  demande_vendeur      DemandeVendeur?
 
   @@index([statut, supprime_le])
   @@map("magasins")

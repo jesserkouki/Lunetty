@@ -50,7 +50,7 @@ const opticianSectionTitles: Record<string, string> = {
   transactions: "Transactions et paiements",
   activity: "Journal d'audit & Traçabilité",
   settings: "Configuration de la boutique",
-  profile: "Profil professionnel de l'opticien",
+  profile: "Profil professionnel du vendeur",
   setup: "Création d'une boutique",
 };
 
@@ -518,7 +518,7 @@ export function WorkspacePage({
     <AppShell portal={portal} pendingOrderCount={pendingOrderCount}>
       <header className="page-header">
         <div>
-          <p className="eyebrow">{isClientPortal ? "Espace client" : "Espace Opticien Pro"}</p>
+          <p className="eyebrow">{isClientPortal ? "Espace client" : "Espace vendeur"}</p>
           <h1>{title}</h1>
           {portal === "optician" && todayLabel && (
             <p className="opt-page-date">{todayLabel}</p>
@@ -1348,7 +1348,7 @@ export function WorkspacePage({
         return (
           <OpticianProfile
             profileData={data.profile}
-            onUpdateProfile={(values) => run(() => opticiansService.updateMe(values), "Profil professionnel d'opticien enregistré.")}
+            onUpdateProfile={(values) => run(() => opticiansService.updateMe(values), "Profil professionnel du vendeur enregistré.")}
           />
         );
 

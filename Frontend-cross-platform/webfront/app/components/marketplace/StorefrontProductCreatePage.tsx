@@ -56,8 +56,8 @@ export default function StorefrontProductCreatePage() {
     accessResult?.key === accessKey ? accessResult : null;
   const store = currentAccess?.store ?? null;
   const issue = formIssue ?? currentAccess?.issue ??
-    (status !== "authenticated" || user?.accountType !== "OPTICIAN"
-      ? "Connectez-vous avec un compte opticien pour publier un produit."
+    (status !== "authenticated" || user?.accountType !== "VENDEUR"
+      ? "Connectez-vous avec un compte vendeur pour publier un produit."
       : null);
 
   const imagePreviews = useMemo(
@@ -72,7 +72,7 @@ export default function StorefrontProductCreatePage() {
   useEffect(() => {
     let active = true;
     if (status === "loading") return () => { active = false; };
-    if (status !== "authenticated" || user?.accountType !== "OPTICIAN") {
+    if (status !== "authenticated" || user?.accountType !== "VENDEUR") {
       return () => { active = false; };
     }
 
@@ -198,7 +198,7 @@ export default function StorefrontProductCreatePage() {
   if (
     status === "loading" ||
     (status === "authenticated" &&
-      user?.accountType === "OPTICIAN" &&
+      user?.accountType === "VENDEUR" &&
       !currentAccess)
   ) {
     return (

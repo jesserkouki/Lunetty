@@ -24,7 +24,7 @@ describe('CatalogueAdminController authorization', () => {
     expect(guard.canActivate(context(RolePlateforme.SUPER_ADMIN))).toBe(true);
   });
 
-  it.each([RolePlateforme.OPTICIEN, RolePlateforme.USER])(
+  it.each([RolePlateforme.VENDEUR, RolePlateforme.CLIENT])(
     'rejects non-admin role %s',
     (role) => {
       expect(() => guard.canActivate(context(role))).toThrow(

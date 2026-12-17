@@ -372,7 +372,7 @@ function translateRole(value: string): string {
   const labels: Record<string, string> = {
     PROPRIETAIRE: "Propriétaire",
     GERANT: "Gérant",
-    OPTICIEN: "Opticien",
+    OPTICIEN: "Vendeur",
     EMPLOYE: "Employé",
   };
   return labels[value] ?? value.replaceAll("_", " ").toLowerCase();

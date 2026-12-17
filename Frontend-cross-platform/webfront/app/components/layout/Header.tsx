@@ -40,6 +40,14 @@ const noopSubscribe = () => () => {};
 const getHydratedSnapshot = () => true;
 const getServerHydrationSnapshot = () => false;
 
+function isApprovedVendor(accountType: AccountType | null | undefined) {
+  return accountType === "VENDEUR";
+}
+
+function isVendorApplicationAccount(accountType: AccountType | null | undefined) {
+  return accountType === "VENDEUR_PENDING" || accountType === "VENDEUR_REJECTED";
+}
+
 export default function Header() {
   const reduced = useReducedMotion();
   const isHydrated = useSyncExternalStore(
@@ -62,6 +70,7 @@ export default function Header() {
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const userId = user?.id;
   const accountType = user?.accountType;
+  const isVendorApplication = isVendorApplicationAccount(accountType);
 
   // Le header se masque en descendant, réapparaît en remontant.
   useEffect(() => {
@@ -115,7 +124,7 @@ export default function Header() {
   }, [userMenuOpen]);
 
   useEffect(() => {
-    if (!userId || accountType !== "OPTICIAN" || storeId) return;
+    if (!userId || !isApprovedVendor(accountType) || storeId) return;
     let active = true;
     employeeService
       .me()
@@ -169,9 +178,11 @@ export default function Header() {
     router.push(
       authenticatedUser.role === "SUPER_ADMIN"
         ? "/admin"
-        : accountType === "OPTICIAN"
-          ? "/optician/dashboard"
-          : "/client/dashboard",
+        : isVendorApplicationAccount(accountType)
+          ? "/vendeur/en-attente"
+          : isApprovedVendor(accountType)
+            ? "/optician/dashboard"
+            : "/client/dashboard",
     );
   };
   const handleLogout = () => {
@@ -184,11 +195,23 @@ export default function Header() {
     { href: "/mes-signalements", label: "Mes signalements", Icon: Flag },
     ...(user?.role === "ADMIN" || user?.role === "SUPER_ADMIN"
       ? [{ href: "/admin", label: "Administration", Icon: ShieldCheck }]
-      : user?.accountType === "OPTICIAN"
+      : isApprovedVendor(user?.accountType)
         ? [
             { href: "/optician/profile", label: "Profil professionnel", Icon: UserRound },
             { href: "/client/favorites", label: "Mes favoris", Icon: Heart },
           ]
+        : isVendorApplicationAccount(user?.accountType)
+          ? [
+              {
+                href: "/vendeur/en-attente",
+                label:
+                  user?.accountType === "VENDEUR_REJECTED"
+                    ? "Ma demande vendeur"
+                    : "Suivi de ma demande",
+                Icon: Store,
+              },
+              { href: "/account/settings", label: "Profil et paramètres", Icon: Settings },
+            ]
         : [
             { href: "/client/favorites", label: "Mes favoris", Icon: Heart },
             { href: "/account/settings", label: "Profil et paramètres", Icon: Settings },
@@ -211,9 +234,13 @@ export default function Header() {
     const accountTypeLabel =
       user.role === "ADMIN" || user.role === "SUPER_ADMIN"
         ? "Administration"
-        : user.accountType === "OPTICIAN"
-          ? "Compte professionnel"
-          : "Compte client";
+        : user.accountType === "VENDEUR"
+          ? "Compte vendeur"
+          : user.accountType === "VENDEUR_PENDING"
+            ? "Demande vendeur en attente"
+            : user.accountType === "VENDEUR_REJECTED"
+              ? "Demande vendeur refusée"
+              : "Compte client";
 
     return (
       <div
@@ -258,7 +285,7 @@ export default function Header() {
             </p>
           </div>
           <div className="py-1">
-            {user.accountType === "OPTICIAN" && (
+            {isApprovedVendor(user.accountType) && (
               storefrontHref ? (
                 <>
                   <Link
@@ -348,21 +375,31 @@ export default function Header() {
             >
               Espace super-admin
             </Link>
-          ) : user.accountType === "CLIENT" ? (
+          ) : isVendorApplication ? (
+            <Link
+              href="/vendeur/en-attente"
+              onClick={() => setOpen(false)}
+              className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
+            >
+              {user.accountType === "VENDEUR_REJECTED"
+                ? "Voir ma demande"
+                : "Demande en attente"}
+            </Link>
+          ) : isApprovedVendor(user.accountType) ? (
+            <Link
+              href="/optician/dashboard"
+              onClick={() => setOpen(false)}
+              className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
+            >
+              Espace vendeur
+            </Link>
+          ) : (
             <Link
               href="/client/dashboard"
               onClick={() => setOpen(false)}
               className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
             >
               Espace client
-            </Link>
-          ) : (
-            <Link
-              href="/optician/dashboard"
-              onClick={() => setOpen(false)}
-              className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
-            >
-              Espace pro
             </Link>
           )}
           {menuVariant === "desktop" && renderProfileMenu(menuVariant)}

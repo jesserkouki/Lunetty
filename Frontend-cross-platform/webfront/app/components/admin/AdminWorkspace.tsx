@@ -23,6 +23,7 @@ import {
   Settings2,
   Sparkles,
   Store,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -46,16 +47,20 @@ import { ApiError } from "@/services/api";
 import LogoWordmark from "../ui/LogoWordmark";
 import { AdminSharedCatalogue } from "./AdminSharedCatalogue";
 import { AdminProductReports } from "./AdminProductReports";
+import { AdminVendorApplications } from "./AdminVendorApplications";
+import { AdminSellerOffers } from "./AdminSellerOffers";
 
 export type AdminSection =
   | "overview"
   | "shops"
   | "people"
+  | "vendorApplications"
   | "orders"
   | "reports"
   | "activity"
   | "usage"
   | "plans"
+  | "sellerOffers"
   | "advertisements"
   | "campaigns"
   | "controls"
@@ -96,11 +101,13 @@ const navigation: Array<{
   { id: "overview", label: "Vue d’ensemble", icon: LayoutDashboard },
   { id: "shops", label: "Boutiques", icon: Store },
   { id: "people", label: "Personnes", icon: Users },
+  { id: "vendorApplications", label: "Demandes vendeur", icon: UserCheck },
   { id: "orders", label: "Commandes", icon: ClipboardList },
   { id: "reports", label: "Signalements", icon: Flag },
   { id: "activity", label: "Journal d’audit", icon: Activity },
   { id: "usage", label: "Clics et IA", icon: BarChart3 },
   { id: "plans", label: "Abonnements", icon: ShieldCheck },
+  { id: "sellerOffers", label: "Offres vendeur", icon: Package },
   { id: "advertisements", label: "Publicités", icon: Megaphone },
   { id: "campaigns", label: "Campagnes publicitaires", icon: BarChart3 },
   { id: "controls", label: "Contrôles d’urgence", icon: Settings2 },
@@ -191,7 +198,9 @@ export function AdminWorkspace({
   const [reportStatusFilter, setReportStatusFilter] = useState<AdminProductReportStatus | "">("");
   const [reportPageNumber, setReportPageNumber] = useState(1);
   const [reportTotalPages, setReportTotalPages] = useState(1);
-  const [loading, setLoading] = useState(initialSection !== "sharedCatalogue");
+  const [loading, setLoading] = useState(
+    !["sharedCatalogue", "sellerOffers", "vendorApplications"].includes(initialSection),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -476,9 +485,14 @@ export function AdminWorkspace({
   }
   const activeSection: AdminSection =
     pathname === "/admin/shared-catalogue" ? "sharedCatalogue" : section;
+  const adminSections: AdminSection[] = [
+    "sharedCatalogue",
+    "sellerOffers",
+    "vendorApplications",
+  ];
   if (
     !isSuperAdmin(user.role) &&
-    !(user.role === "ADMIN" && activeSection === "sharedCatalogue")
+    !(user.role === "ADMIN" && adminSections.includes(activeSection))
   ) {
     return (
       <AdminGate
@@ -491,7 +505,7 @@ export function AdminWorkspace({
   const isSuperAdminUser = isSuperAdmin(user.role);
   const visibleNavigation = isSuperAdminUser
     ? navigation
-    : navigation.filter((item) => item.id === "sharedCatalogue");
+    : navigation.filter((item) => adminSections.includes(item.id));
   const pageTitle =
     navigation.find((item) => item.id === activeSection)?.label ?? "Vue d’ensemble";
 
@@ -637,6 +651,7 @@ export function AdminWorkspace({
           />
         )}
         {activeSection === "orders" && <OrdersSection orders={orders} />}
+        {activeSection === "vendorApplications" && <AdminVendorApplications />}
         {activeSection === "reports" && (
           <AdminProductReports
             reports={productReports}
@@ -736,6 +751,7 @@ export function AdminWorkspace({
             }
           />
         )}
+        {activeSection === "sellerOffers" && <AdminSellerOffers />}
         {activeSection === "advertisements" && (
           <AdvertisementsSection
             advertisements={advertisements}
@@ -835,7 +851,7 @@ function OverviewSection({
 }) {
   const cards = [
     { label: "Clients", value: overview.clients, icon: Users, tone: "gold" },
-    { label: "Opticiens", value: overview.opticians, icon: Store, tone: "blue" },
+    { label: "Vendeurs", value: overview.opticians, icon: Store, tone: "blue" },
     { label: "Boutiques", value: overview.stores, icon: Building2, tone: "violet" },
     { label: "Employés", value: overview.employees, icon: ShieldCheck, tone: "green" },
     { label: "Commandes", value: overview.orders, icon: ClipboardList, tone: "orange" },
@@ -965,13 +981,13 @@ function PeopleSection({
 }) {
   return (
     <div className="admin-content">
-      <SectionIntro title="Personnes et accès" detail="Consultez les comptes clients et opticiens, les appartenances aux boutiques, les statuts, les abonnements et l’utilisation de l’IA." />
+      <SectionIntro title="Personnes et accès" detail="Consultez les comptes clients et vendeurs, les appartenances aux boutiques, les statuts, les abonnements et l’utilisation de l’IA." />
       <div className="admin-filter-row">
         <label className="admin-field-label">Type de compte
           <select value={kind} onChange={(event) => onChangeKind(event.target.value)}>
             <option value="">Toutes les personnes</option>
             <option value="clients">Clients</option>
-            <option value="opticians">Opticiens</option>
+            <option value="opticians">Vendeurs</option>
             <option value="employees">Employés</option>
           </select>
         </label>
@@ -984,7 +1000,7 @@ function PeopleSection({
               <tbody>{users.map((person) => (
                 <tr key={person.id}>
                   <td><strong>{person.prenom} {person.nom}</strong><small>{person.email}</small></td>
-                  <td>{person.profil_opticien ? "Opticien" : person.profil_client ? "Client" : "Compte plateforme"}</td>
+                  <td>{person.profil_opticien ? "Vendeur" : person.profil_client ? "Client" : "Compte plateforme"}</td>
                   <td>{person.adhesions.length ? person.adhesions.map((membership) => `${membership.magasin.nom} · ${membership.role}`).join(", ") : "—"}</td>
                   <td>{formatNumber(person.orders)}</td>
                   <td>{formatNumber(person.aiTokens)}</td>

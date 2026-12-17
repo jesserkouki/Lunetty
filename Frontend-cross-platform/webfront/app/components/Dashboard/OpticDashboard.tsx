@@ -121,8 +121,8 @@ export default function OpticDashboard({
           <span className="text-xs font-bold text-amber-600 dark:text-amber-200 uppercase tracking-[0.3em]">
             Espace Pro · {user.name}
           </span>
-          <h1 className={`text-3xl font-light font-sans mt-1 ${title}`}>
-            Tableau de Bord Opticien • {storeName}
+          <h1 className={`text-3xl font-light font-display mt-1 ${title}`}>
+            Tableau de bord vendeur • {storeName}
           </h1>
           <p className={`text-sm mt-1 ${muted}`}>
             Gestion de stock modélisé 3D et rendez-vous d&apos;essayage.

@@ -14,12 +14,16 @@ import {
   type TouchEvent,
 } from "react";
 import { useTheme } from "@/contexts/ThemeContext";
+import { useAuth as useAppAuth } from "@/lib/auth-context";
 import {
   AccountType,
-  ApiError,
   AuthUser,
+  GoogleSignupProfile,
+  PENDING_SIGNUP_ROLE_KEY,
+  SignupRole,
+  clearSignupStorage,
+  clerkErrorMessage,
   login,
-  register,
   resolveAccountType,
   setToken,
   setSpace as persistSpace,
@@ -28,7 +32,7 @@ import { useReducedMotion } from "@/lib/motion/useReducedMotion";
 import AuthTabs, { type AuthMode } from "./AuthTabs";
 import LoginForm, { type LoginPayload } from "./LoginForm";
 import PasswordResetForm from "./PasswordResetForm";
-import RegisterForm, { type RegisterPayload } from "./RegisterForm";
+import RegisterForm from "./RegisterForm";
 import SocialButtons, { type SocialProvider } from "./SocialButtons";
 import LogoWordmark from "../ui/LogoWordmark";
 import styles from "./AuthModal.module.css";
@@ -38,6 +42,9 @@ type Props = {
   dark?: boolean;
   initialMode?: AuthMode;
   initialSpace?: AccountType;
+  initialSignupRole?: SignupRole;
+  autoStartGoogle?: boolean;
+  googleProfile?: GoogleSignupProfile | null;
   initialError?: string;
   onClose: () => void;
   onSuccess: (user: AuthUser, accountType: AccountType) => void;
@@ -49,6 +56,24 @@ type SocialStrategy = "oauth_google";
 const SOCIAL_STRATEGY: Record<SocialProvider, SocialStrategy> = {
   google: "oauth_google",
 };
+
+function isClerkSessionExistsError(reason: unknown) {
+  if (
+    typeof reason !== "object" ||
+    reason === null ||
+    !("errors" in reason) ||
+    !Array.isArray(reason.errors)
+  ) {
+    return false;
+  }
+  return reason.errors.some(
+    (error) =>
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "session_exists",
+  );
+}
 
 const TAB_STOPPABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -68,6 +93,9 @@ export default function AuthModal({
   dark,
   initialMode = "login",
   initialSpace = "CLIENT",
+  initialSignupRole,
+  autoStartGoogle = false,
+  googleProfile,
   initialError = "",
   onClose,
   onSuccess,
@@ -75,6 +103,7 @@ export default function AuthModal({
   const { resolvedTheme } = useTheme();
   const reducedMotion = useReducedMotion();
   const clerk = useClerk();
+  const { status: appAuthStatus, user: appUser, signOut: signOutApp } = useAppAuth();
   const dialogRef = useRef<HTMLDivElement>(null);
   const touchStartY = useRef<number | null>(null);
   const [mode, setMode] = useState<AuthMode>(initialMode);
@@ -84,13 +113,17 @@ export default function AuthModal({
   const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
   const [socialLoading, setSocialLoading] = useState<SocialProvider | null>(null);
+  const [requiresSignOut, setRequiresSignOut] = useState(false);
+  const autoGoogleStarted = useRef(false);
   const [desktopHero, setDesktopHero] = useState(false);
   const [animateHero, setAnimateHero] = useState(false);
   const [heroImageLoaded, setHeroImageLoaded] = useState(false);
   const [heroImageFailed, setHeroImageFailed] = useState(false);
   const [heroImageStyle, setHeroImageStyle] = useState(INITIAL_HERO_IMAGE_STYLE);
   const isDark = dark ?? resolvedTheme === "dark";
-  const isPro = space === "OPTICIAN";
+  const isPro = space === "VENDEUR" || space === "OPTICIAN";
+  const hasActiveSession =
+    appAuthStatus === "authenticated" && appUser !== null;
 
   useEffect(() => {
     const desktopQuery = window.matchMedia("(min-width: 768px)");
@@ -172,9 +205,9 @@ export default function AuthModal({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [closeIfIdle, open]);
 
-  const displayError = (reason: unknown, fallback: string) => {
-    setError(reason instanceof ApiError ? reason.message : fallback);
-  };
+  const displayError = useCallback((reason: unknown, fallback: string) => {
+    setError(clerkErrorMessage(reason, fallback));
+  }, []);
 
   const handleLogin = async ({ email, password, remember }: LoginPayload) => {
     setError("");
@@ -182,8 +215,8 @@ export default function AuthModal({
     try {
       const { user, accessToken } = await login(email, password);
       setToken(accessToken, remember);
-      persistSpace(space);
       const accountType = await resolveAccountType(accessToken);
+      persistSpace(accountType);
       onSuccess(user, accountType);
     } catch (reason) {
       displayError(reason, "La connexion a échoué. Réessayez.");
@@ -192,39 +225,37 @@ export default function AuthModal({
     }
   };
 
-  const handleRegister = async ({ prenom, nom, email, password }: RegisterPayload) => {
+  const handleSignupSuccess = async ({ user, accessToken }: { user: AuthUser; accessToken: string }) => {
     setError("");
     setBusy(true);
     try {
-      const { user, accessToken } = await register({
-        prenom,
-        nom,
-        email,
-        password,
-        accountType: space,
-      });
       setToken(accessToken);
-      persistSpace(space);
       const accountType = await resolveAccountType(accessToken);
+      persistSpace(accountType);
       onSuccess(user, accountType);
     } catch (reason) {
-      displayError(reason, "La création du compte a échoué. Réessayez.");
+      displayError(reason, "Votre compte est créé, mais la connexion n’a pas pu être finalisée. Réessayez.");
     } finally {
       setBusy(false);
     }
   };
 
-  const handleSocial = async (provider: SocialProvider) => {
+  const handleSocial = useCallback(async (provider: SocialProvider, signupRole?: SignupRole) => {
     if (busy || socialLoading) return;
     setError("");
+    setRequiresSignOut(false);
+    if (hasActiveSession) {
+      setRequiresSignOut(true);
+      setError("Vous êtes déjà connecté. Déconnectez-vous avant de démarrer une autre connexion.");
+      return;
+    }
     setSocialLoading(provider);
     persistSpace(space);
 
-    try {
+    const startRedirect = async () => {
       const client = clerk.client;
       if (!client) throw new Error("Le service de connexion n’est pas encore prêt.");
       const strategy = SOCIAL_STRATEGY[provider];
-
       if (mode === "signup") {
         await client.signUp.authenticateWithRedirect({
           strategy,
@@ -240,10 +271,68 @@ export default function AuthModal({
           continueSignIn: false,
         });
       }
+    };
+
+    try {
+      if (mode === "signup" && signupRole) {
+        window.sessionStorage.setItem(PENDING_SIGNUP_ROLE_KEY, signupRole);
+      }
+      await startRedirect();
     } catch (reason) {
+      if (isClerkSessionExistsError(reason) && !hasActiveSession) {
+        try {
+          await clerk.signOut();
+          if (mode === "signup") {
+            clearSignupStorage();
+            if (signupRole) {
+              window.sessionStorage.setItem(PENDING_SIGNUP_ROLE_KEY, signupRole);
+            }
+          }
+          await startRedirect();
+          return;
+        } catch (cleanupReason) {
+          displayError(
+            cleanupReason,
+            "Une ancienne session a été nettoyée. Réessayez.",
+          );
+          return;
+        }
+      }
+      if (mode === "signup" && signupRole) {
+        window.sessionStorage.removeItem(PENDING_SIGNUP_ROLE_KEY);
+      }
       displayError(reason, `La connexion avec ${provider} a échoué.`);
     } finally {
       setSocialLoading(null);
+    }
+  }, [busy, clerk, displayError, hasActiveSession, mode, socialLoading, space]);
+
+  useEffect(() => {
+    if (
+      !open ||
+      !autoStartGoogle ||
+      mode !== "login" ||
+      autoGoogleStarted.current
+    ) {
+      return;
+    }
+    autoGoogleStarted.current = true;
+    void handleSocial("google");
+  }, [autoStartGoogle, handleSocial, mode, open]);
+
+  const signOutBeforeSocial = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      if (!(await signOutApp())) {
+        throw new Error("La déconnexion Clerk a échoué. Veuillez réessayer.");
+      }
+      setRequiresSignOut(false);
+      setError("Vous êtes déconnecté. Vous pouvez maintenant continuer.");
+    } catch (reason) {
+      displayError(reason, "La déconnexion a échoué. Réessayez.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -251,6 +340,7 @@ export default function AuthModal({
     setMode(nextMode);
     setScreen("form");
     setError("");
+    setRequiresSignOut(false);
   };
 
   const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
@@ -284,29 +374,14 @@ export default function AuthModal({
       {open && (
         <motion.div
           key="auth-modal-backdrop"
-          className={`fixed inset-0 z-[9999] flex items-end justify-center p-0 md:items-center md:p-5 ${styles.backdrop}`}
-          initial={
-            reducedMotion
-              ? false
-              : {
-                  opacity: 0,
-                  backdropFilter: "blur(0px)",
-                }
-          }
-          animate={{
-            opacity: 1,
-            backdropFilter: "blur(12px)",
+          className={`fixed inset-0 z-[100] flex items-end justify-center p-0 md:items-center md:p-5 ${styles.backdrop}`}
+          initial={reducedMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={reducedMotion ? undefined : { opacity: 0 }}
+          transition={{ duration: reducedMotion ? 0 : 0.2 }}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeIfIdle();
           }}
-          exit={
-            reducedMotion
-              ? undefined
-              : {
-                  opacity: 0,
-                  backdropFilter: "blur(0px)",
-                }
-          }
-          transition={{ duration: reducedMotion ? 0 : 0.25, ease: "easeOut" }}
-          onClick={closeIfIdle}
         >
           <motion.div
             ref={dialogRef}
@@ -314,18 +389,13 @@ export default function AuthModal({
             aria-modal="true"
             aria-labelledby="auth-title"
             tabIndex={-1}
-            className={`auth-modal-card relative grid h-[100dvh] w-full grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden border border-line bg-background text-foreground shadow-2xl md:h-[calc(100dvh-2.5rem)] md:max-h-[820px] md:max-w-5xl md:grid-cols-[0.88fr_1fr] md:rounded-[2rem] md:border ${
+            className={`auth-modal-card relative flex h-[100dvh] w-full flex-col overflow-hidden border border-line bg-background text-foreground shadow-2xl md:h-auto md:max-h-[min(90dvh,820px)] md:max-w-5xl md:grid-cols-[0.88fr_1fr] md:rounded-[2rem] md:border md:grid ${
               isDark ? "dark" : ""
             }`}
             initial={reducedMotion ? false : { y: 22, rotateX: -4, scale: 0.985 }}
             animate={{ y: 0, rotateX: 0, scale: 1 }}
             exit={reducedMotion ? undefined : { y: 14, opacity: 0, scale: 0.99 }}
-            transition={
-              reducedMotion
-                ? { duration: 0 }
-                : { type: "spring", stiffness: 280, damping: 28 }
-            }
-            onClick={(event) => event.stopPropagation()}
+            transition={{ type: "spring", stiffness: 280, damping: 28 }}
           >
             <div
               className="absolute inset-x-0 top-0 z-30 flex h-7 items-center justify-center md:hidden"
@@ -336,7 +406,7 @@ export default function AuthModal({
             </div>
 
             <aside
-              className="relative isolate hidden min-h-0 flex-col justify-between overflow-hidden rounded-l-[2rem] bg-[#1a1713] px-9 py-10 text-[#f5f0e7] md:flex"
+              className="relative isolate hidden min-h-[620px] flex-col justify-between overflow-hidden rounded-l-[2rem] bg-[#1a1713] px-9 py-10 text-[#f5f0e7] md:flex"
               onPointerMove={handleHeroPointerMove}
               onPointerLeave={resetHeroPointer}
             >
@@ -378,7 +448,7 @@ export default function AuthModal({
                 <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.25em] text-[#c6a674]">
                   Le style, sans compromis
                 </p>
-                <h2 className="max-w-sm font-sans text-4xl leading-[1.05]">
+                <h2 className="max-w-sm font-serif text-4xl leading-[1.05]">
                   Essayez en un clic, adoptez pour toujours.
                 </h2>
                 <p className="mt-4 max-w-sm text-sm leading-relaxed text-white/70">
@@ -388,7 +458,7 @@ export default function AuthModal({
               <span aria-hidden="true" className="absolute -bottom-28 -right-20 h-72 w-72 rounded-full border border-[#c6a674]/15" />
             </aside>
 
-            <section className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-8 pt-10 sm:px-9 sm:pt-12 md:px-10 md:py-6">
+            <section className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-8 pt-10 sm:px-9 sm:pt-12 md:px-10 md:py-10">
               <button
                 type="button"
                 onClick={closeIfIdle}
@@ -398,7 +468,7 @@ export default function AuthModal({
                 <X size={19} />
               </button>
 
-              <header className="mb-6 pr-12 md:mb-4 md:pr-10">
+              <header className="mb-6 pr-12 md:mb-7 md:pr-10">
                 {screen === "reset" ? (
                   <button
                     type="button"
@@ -411,7 +481,7 @@ export default function AuthModal({
                 <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.22em] text-accent">
                   Lunetty · L&apos;optique, autrement
                 </p>
-                <h1 id="auth-title" className="font-sans text-3xl font-medium italic tracking-tight text-foreground sm:text-4xl">
+                <h1 id="auth-title" className="font-serif text-3xl font-medium italic tracking-tight text-foreground sm:text-4xl">
                   {screen === "reset"
                     ? "Retrouver l’accès"
                     : mode === "signup"
@@ -423,7 +493,7 @@ export default function AuthModal({
                     ? "Récupérez votre accès à votre espace Lunetty."
                     : mode === "signup"
                       ? "Rejoignez une nouvelle façon de choisir vos lunettes."
-                      : "Retrouvez votre sélection et vos opticiens favoris."}
+                      : "Retrouvez votre sélection et vos vendeurs favoris."}
                 </p>
               </header>
 
@@ -437,81 +507,119 @@ export default function AuthModal({
                 />
               ) : (
                 <>
-                  <div className="mb-5 md:mb-3">
+                  <div className="mb-5">
                     <AuthTabs mode={mode} onChange={changeMode} />
                   </div>
 
-                  <div className="mb-5 md:mb-3">
-                    {isPro ? (
-                      <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-accent">
-                        <Store size={14} /> Mode espace opticien activé
-                      </div>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSpace(isPro ? "CLIENT" : "OPTICIAN");
-                        setError("");
-                      }}
-                      className={`flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border-2 px-4 py-3 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                        isPro
-                          ? "border-accent bg-accent text-white shadow-md"
-                          : "border-accent/45 bg-accent/10 text-foreground hover:border-accent hover:bg-accent/15"
-                      }`}
-                    >
-                      <span className="flex items-center gap-3">
-                        <span className={`grid h-9 w-9 place-items-center rounded-full ${
-                          isPro ? "bg-white/15" : "bg-accent/15 text-accent"
-                        }`}>
-                          <Store size={18} />
-                        </span>
-                        <span>
-                          <span className="block text-xs font-bold uppercase tracking-[0.1em]">
-                            {isPro ? "Espace opticien sélectionné" : "Vous êtes opticien ?"}
-                          </span>
-                          <span className={`mt-0.5 block text-xs ${
-                            isPro ? "text-white/85" : "text-muted"
-                          }`}>
-                            {isPro ? "Revenir à l’espace client" : "Accéder à votre espace professionnel"}
-                          </span>
-                        </span>
-                      </span>
-                      <ArrowUpRight size={17} aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  <div id="auth-panel" role="tabpanel" aria-labelledby={`auth-tab-${mode}`} className="space-y-4 md:space-y-3">
-                    <SocialButtons
-                      onSelect={handleSocial}
-                      loadingProvider={socialLoading}
-                      disabled={busy}
-                    />
-                    <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
-                      <span className="h-px flex-1 bg-line" />
-                      ou avec votre e-mail
-                      <span className="h-px flex-1 bg-line" />
-                    </div>
-
-                    {mode === "login" ? (
-                      <LoginForm
-                        busy={busy || socialLoading !== null}
-                        error={error}
-                        onSubmit={handleLogin}
-                        onForgotPassword={(email) => {
-                          setResetEmail(email);
-                          setScreen("reset");
+                  {mode === "login" && (
+                    <div className="mb-5">
+                      {isPro ? (
+                        <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-accent">
+                          <Store size={14} /> Mode espace vendeur activé
+                        </div>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpace(isPro ? "CLIENT" : "VENDEUR");
                           setError("");
                         }}
-                      />
+                        className={`flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border-2 px-4 py-3 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                          isPro
+                            ? "border-accent bg-accent text-white shadow-md"
+                            : "border-accent/45 bg-accent/10 text-foreground hover:border-accent hover:bg-accent/15"
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <span className={`grid h-9 w-9 place-items-center rounded-full ${
+                            isPro ? "bg-white/15" : "bg-accent/15 text-accent"
+                          }`}>
+                            <Store size={18} />
+                          </span>
+                          <span>
+                            <span className="block text-xs font-bold uppercase tracking-[0.1em]">
+                              {isPro ? "Espace vendeur sélectionné" : "Vous vendez des lunettes ?"}
+                            </span>
+                            <span className={`mt-0.5 block text-xs ${
+                              isPro ? "text-white/85" : "text-muted"
+                            }`}>
+                              {isPro ? "Revenir à l’espace client" : "Accéder à votre espace professionnel"}
+                            </span>
+                          </span>
+                        </span>
+                        <ArrowUpRight size={17} aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div id="auth-panel" role="tabpanel" aria-labelledby={`auth-tab-${mode}`} className="space-y-4">
+                    {mode === "login" ? (
+                      <>
+                        <SocialButtons
+                          onSelect={handleSocial}
+                          loadingProvider={socialLoading}
+                          disabled={busy}
+                        />
+                        <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
+                          <span className="h-px flex-1 bg-line" />
+                          ou avec votre e-mail
+                          <span className="h-px flex-1 bg-line" />
+                        </div>
+                        <LoginForm
+                          busy={busy || socialLoading !== null}
+                          error={error}
+                          onSubmit={handleLogin}
+                          onForgotPassword={(email) => {
+                            setResetEmail(email);
+                            setScreen("reset");
+                            setError("");
+                          }}
+                        />
+                      </>
                     ) : (
-                      <RegisterForm
-                        space={space}
-                        busy={busy || socialLoading !== null}
-                        error={error}
-                        onSubmit={handleRegister}
-                      />
+                      hasActiveSession ? (
+                        <section className="space-y-4" aria-labelledby="signup-session-title">
+                          <p id="signup-session-title" role="status" className="rounded-xl border border-line p-4 text-sm text-foreground">
+                            Vous êtes déjà connecté. Déconnectez-vous pour créer un autre compte.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={busy || socialLoading !== null}
+                            onClick={() => void signOutBeforeSocial()}
+                            className="min-h-11 w-full rounded-full bg-foreground px-5 text-sm font-semibold text-background transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+                          >
+                            Se déconnecter
+                          </button>
+                        </section>
+                      ) : (
+                        <RegisterForm
+                          busy={busy || socialLoading !== null}
+                          initialRole={initialSignupRole}
+                          googleProfile={googleProfile}
+                          onBusyChange={setBusy}
+                          onClearAuthError={() => setError("")}
+                          onGoogle={(role) => void handleSocial("google", role)}
+                          onSuccess={handleSignupSuccess}
+                        />
+                      )
                     )}
                   </div>
+
+                  {mode === "signup" && error && (
+                    <p role="alert" className="mt-4 rounded-xl border border-red-700/20 bg-red-700/5 px-4 py-3 text-sm font-medium text-red-800 dark:text-red-300">
+                      {error}
+                    </p>
+                  )}
+                  {requiresSignOut && (
+                    <button
+                      type="button"
+                      disabled={busy || socialLoading !== null}
+                      onClick={() => void signOutBeforeSocial()}
+                      className="mt-3 min-h-11 w-full rounded-full border border-line px-5 text-sm font-semibold text-foreground transition hover:bg-black/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 dark:hover:bg-white/10"
+                    >
+                      Se déconnecter
+                    </button>
+                  )}
 
                   {mode === "login" && (
                     <p className="mt-5 text-center text-sm text-muted">

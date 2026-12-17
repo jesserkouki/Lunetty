@@ -2,7 +2,7 @@ import { apiRequest, setAccessToken } from "./api";
 
 export interface User {
   id: string;
-  role: "USER" | "OPTICIEN" | "ADMIN" | "SUPER_ADMIN";
+  role: "CLIENT" | "VENDEUR" | "ADMIN" | "SUPER_ADMIN";
   prenom: string;
   nom: string;
   nom_utilisateur?: string | null;
@@ -28,19 +28,23 @@ export const authService = {
     return this.me();
   },
 
-  async register(input: {
+  startRegistration(input: {
+    role: "client" | "vendeur";
     prenom: string;
     nom: string;
     email: string;
+    telephone: string;
     password: string;
-    accountType?: "CLIENT" | "OPTICIAN";
-  }): Promise<User> {
-    const response = await apiRequest<AuthResponse>("auth/register", {
+  }): Promise<{
+    registrationId: string;
+    registrationToken: string;
+    nextStep: "DETAILS" | "EMAIL" | "SMS";
+    retryAfterSeconds: number;
+  }> {
+    return apiRequest("auth/register", {
       method: "POST",
       body: JSON.stringify(input),
     });
-    setAccessToken(response.accessToken);
-    return this.me();
   },
 
   me(): Promise<User> {

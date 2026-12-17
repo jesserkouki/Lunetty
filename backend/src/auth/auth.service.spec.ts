@@ -3,50 +3,81 @@ import { AuthService } from './auth.service';
 import { JwtTokenService } from './jwt-token.service';
 import { PasswordHasher } from './password-hasher.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { RolePlateforme } from '@prisma/client';
+import {
+  RolePlateforme,
+  StatutDemandeVendeur,
+  StatutUtilisateur,
+} from '@prisma/client';
 
 describe('AuthService', () => {
-  it.each([
-    ['CLIENT', RolePlateforme.USER],
-    ['OPTICIAN', RolePlateforme.OPTICIEN],
-  ])('registers %s accounts with the matching platform role', async (accountType, role) => {
-    const user = { id: 'new-user', role };
-    const prisma = {
-      utilisateur: { create: jest.fn().mockResolvedValue(user) },
+  it('logs in with a normalized e-mail and returns a user token', async () => {
+    const user = {
+      id: 'user-id',
+      role: RolePlateforme.CLIENT,
+      empreinte_mot_de_passe: 'password-hash',
+      statut: StatutUtilisateur.ACTIVE,
     };
-    const tokens = { issue: jest.fn().mockReturnValue('access-token') };
+    const safeUser = {
+      id: 'user-id',
+      role: RolePlateforme.CLIENT,
+      prenom: 'Lun',
+      nom: 'User',
+      email: 'lun.user@example.test',
+      telephone: '+21620123456',
+    };
+    const prisma = {
+      utilisateur: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce(user)
+          .mockResolvedValueOnce(safeUser),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
     const service = new AuthService(
       prisma as unknown as PrismaService,
-      { hash: jest.fn().mockResolvedValue('password-hash') } as unknown as PasswordHasher,
-      tokens as unknown as JwtTokenService,
+      { verify: jest.fn().mockResolvedValue(true) } as unknown as PasswordHasher,
+      { issue: jest.fn().mockReturnValue('access-token') } as unknown as JwtTokenService,
     );
 
     await expect(
-      service.register({
-        prenom: 'Lun',
-        nom: 'User',
-        email: 'lun.user@example.test',
-        password: 'a-secure-password-27',
-        accountType,
-      }),
-    ).resolves.toMatchObject({ user, accessToken: 'access-token' });
-    expect(prisma.utilisateur.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ role }),
-      }),
-    );
+      service.login({ email: 'Lun.User@example.test', password: 'passphrase' }),
+    ).resolves.toEqual({ user: safeUser, accessToken: 'access-token' });
+    expect(prisma.utilisateur.findFirst).toHaveBeenCalledWith({
+      where: { email: 'lun.user@example.test', supprime_le: null },
+    });
+    expect(prisma.utilisateur.update).toHaveBeenCalledWith({
+      where: { id: 'user-id' },
+      data: { derniere_connexion_le: expect.any(Date) },
+    });
   });
 
   it.each([
-    [RolePlateforme.OPTICIEN, [], 'OPTICIAN'],
-    [RolePlateforme.USER, [{ id: 'active-membership' }], 'OPTICIAN'],
-    [RolePlateforme.USER, [], 'CLIENT'],
+    [RolePlateforme.VENDEUR, [], null, 'VENDEUR'],
+    [RolePlateforme.CLIENT, [{ id: 'active-membership' }], null, 'VENDEUR'],
+    [RolePlateforme.CLIENT, [], null, 'CLIENT'],
+    [
+      RolePlateforme.VENDEUR,
+      [],
+      { statut: StatutDemandeVendeur.EN_ATTENTE },
+      'VENDEUR_PENDING',
+    ],
+    [
+      RolePlateforme.VENDEUR,
+      [],
+      { statut: StatutDemandeVendeur.REFUSEE },
+      'VENDEUR_REJECTED',
+    ],
   ])(
-    'resolves %s with memberships %p to the %s portal',
-    async (role, adhesions, accountType) => {
+    'resolves %s with memberships %p and seller application %p to %s',
+    async (role, adhesions, demande_vendeur, accountType) => {
       const prisma = {
         utilisateur: {
-          findFirst: jest.fn().mockResolvedValue({ role, adhesions }),
+          findFirst: jest.fn().mockResolvedValue({
+            role,
+            adhesions,
+            demande_vendeur,
+          }),
         },
       };
       const service = new AuthService(
@@ -64,7 +95,7 @@ describe('AuthService', () => {
   it('replaces the temporary password and clears the required-change flag', async () => {
     const user = {
       id: 'employee-id',
-      role: 'USER',
+      role: 'CLIENT',
       doit_changer_mot_de_passe: false,
     };
     const prisma = {

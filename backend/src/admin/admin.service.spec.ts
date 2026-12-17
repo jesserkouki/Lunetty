@@ -199,7 +199,7 @@ describe('AdminService', () => {
         findFirst: jest.fn().mockResolvedValue({
           id: 'seller-id',
           statut: 'ACTIVE',
-          role: 'USER',
+          role: 'CLIENT',
         }),
         update: jest.fn().mockResolvedValue({
           id: 'seller-id',

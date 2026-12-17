@@ -8,6 +8,7 @@ import {
   Prisma,
   RolePlateforme,
   StatutAdhesion,
+  StatutDemandeVendeur,
   StatutUtilisateur,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -26,6 +27,7 @@ const userSelect = {
   statut: true,
   doit_changer_mot_de_passe: true,
   langue_preferee: true,
+  offre_vendeur_snapshot: true,
   cree_le: true,
   modifie_le: true,
 } satisfies Prisma.UtilisateurSelect;
@@ -37,51 +39,6 @@ export class AuthService {
     private readonly passwordHasher: PasswordHasher,
     private readonly tokens: JwtTokenService,
   ) {}
-
-  async register(input: unknown) {
-    if (!isRecord(input)) {
-      throw new BadRequestException('Un objet JSON est obligatoire.');
-    }
-    const prenom = requiredString(input.prenom, 'prenom', 100);
-    const nom = requiredString(input.nom, 'nom', 100);
-    const email = requiredString(input.email, 'email', 255).toLowerCase();
-    const password = requiredString(input.password, 'password', 1024);
-    const role = this.registrationRole(input.accountType);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      throw new BadRequestException('Une adresse e-mail valide est obligatoire.');
-    }
-    if (password.length < 12) {
-      throw new BadRequestException('Le mot de passe doit comporter au moins 12 caractères.');
-    }
-
-    try {
-      const user = await this.prisma.utilisateur.create({
-        data: {
-          role,
-          prenom,
-          nom,
-          email,
-          empreinte_mot_de_passe: await this.passwordHasher.hash(password),
-          statut: StatutUtilisateur.ACTIVE,
-        },
-        select: userSelect,
-      });
-      return {
-        user,
-        accessToken: this.tokens.issue({ id: user.id, role: user.role }),
-      };
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
-        throw new ConflictException(
-          'Un compte existe déjà pour cette adresse e-mail ou ce nom d’utilisateur.',
-        );
-      }
-      throw error;
-    }
-  }
 
   async login(input: unknown) {
     if (!isRecord(input)) {
@@ -179,27 +136,35 @@ export class AuthService {
           select: { id: true },
           take: 1,
         },
+        demande_vendeur: { select: { statut: true } },
       },
     });
     if (!user) {
       throw new UnauthorizedException('Ce compte est indisponible.');
     }
+    const applicationStatus = user.demande_vendeur?.statut;
+    let accountType:
+      | 'CLIENT'
+      | 'VENDEUR'
+      | 'VENDEUR_PENDING'
+      | 'VENDEUR_REJECTED' =
+      user.role === RolePlateforme.VENDEUR || user.adhesions.length > 0
+        ? 'VENDEUR'
+        : 'CLIENT';
+    if (
+      user.role === RolePlateforme.VENDEUR &&
+      applicationStatus === StatutDemandeVendeur.EN_ATTENTE
+    ) {
+      accountType = 'VENDEUR_PENDING';
+    } else if (
+      user.role === RolePlateforme.VENDEUR &&
+      applicationStatus === StatutDemandeVendeur.REFUSEE
+    ) {
+      accountType = 'VENDEUR_REJECTED';
+    }
     return {
-      accountType:
-        user.role === RolePlateforme.OPTICIEN || user.adhesions.length > 0
-          ? 'OPTICIAN'
-          : 'CLIENT',
+      accountType,
     } as const;
-  }
-
-  private registrationRole(value: unknown): RolePlateforme {
-    if (value === undefined || value === null || value === 'CLIENT') {
-      return RolePlateforme.USER;
-    }
-    if (value === 'OPTICIAN' || value === 'OPTICIEN') {
-      return RolePlateforme.OPTICIEN;
-    }
-    throw new BadRequestException('accountType doit être CLIENT ou OPTICIAN.');
   }
 
   async updateProfile(id: string, input: unknown) {

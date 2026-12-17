@@ -69,7 +69,7 @@ export default function Hero() {
         className="absolute inset-x-0 bottom-0 h-[58%] bg-gradient-to-t from-black/75 via-black/30 to-transparent"
       />
 
-      <h1 className="sr-only">Lunetty, lunettes et opticiens</h1>
+      <h1 className="sr-only">Lunetty, lunettes et vendeurs</h1>
 
       <div className="relative mx-auto w-full max-w-[1600px] px-6 pb-24 md:px-12 md:pb-28">
         <motion.div

@@ -7,7 +7,11 @@ import { ClerkIdentityService } from './clerk-identity.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { JwtTokenService } from './jwt-token.service';
 import { PasswordHasher } from './password-hasher.service';
+import { RegistrationService } from './registration.service';
 import { SuperAdminGuard } from './super-admin.guard';
+import { VerificationDeliveryService } from './verification-delivery.service';
+import { VendorApplicationsService } from './vendor-applications.service';
+import { SellerPlansService } from '../plans/seller-plans.service';
 
 @Module({
   imports: [PrismaModule],
@@ -16,8 +20,12 @@ import { SuperAdminGuard } from './super-admin.guard';
     AuthService,
     ClerkAuthService,
     ClerkIdentityService,
+    RegistrationService,
     JwtTokenService,
     PasswordHasher,
+    VerificationDeliveryService,
+    VendorApplicationsService,
+    SellerPlansService,
     JwtAuthGuard,
     SuperAdminGuard,
   ],
@@ -28,6 +36,8 @@ import { SuperAdminGuard } from './super-admin.guard';
     JwtTokenService,
     PasswordHasher,
     SuperAdminGuard,
+    VendorApplicationsService,
+    SellerPlansService,
   ],
 })
 export class AuthModule {}

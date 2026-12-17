@@ -34,7 +34,13 @@ function ClientLayoutGuard({ children }: { children: ReactNode }) {
       router.replace(`/sign-in?redirect_url=${encodeURIComponent(returnTo)}`);
     } else if (status === "authenticated" && user?.role === "SUPER_ADMIN") {
       router.replace("/admin");
-    } else if (status === "authenticated" && user?.accountType === "OPTICIAN") {
+    } else if (
+      status === "authenticated" &&
+      (user?.accountType === "VENDEUR_PENDING" ||
+        user?.accountType === "VENDEUR_REJECTED")
+    ) {
+      router.replace("/vendeur/en-attente");
+    } else if (status === "authenticated" && user?.accountType === "VENDEUR") {
       router.replace("/optician/dashboard");
     }
   }, [isFavoritesPage, router, status, user?.accountType, user?.role]);

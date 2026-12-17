@@ -114,7 +114,7 @@ export function StoreCarousel({
   distances?: Map<string, number>;
 }) {
   if (!stores.length) {
-    return <p className="py-8 text-sm text-stone-600 dark:text-stone-300">Aucun opticien trouvé pour ces critères.</p>;
+    return <p className="py-8 text-sm text-stone-600 dark:text-stone-300">Aucun vendeur trouvé pour ces critères.</p>;
   }
   return (
     <div className="marketplace-carousel -mx-5 flex snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-4 sm:mx-0 sm:gap-6 sm:px-0">
