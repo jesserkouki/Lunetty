@@ -3,3 +3,8 @@ dist
 coverage
 .git
 .env
+.env.*
+.git
+uploads
+*.log
+dist

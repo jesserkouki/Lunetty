@@ -13,7 +13,7 @@ export default function ConseillerPage() {
           <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.3em] text-accent">
             Le conseil Lunetty
           </p>
-          <h1 className="font-serif text-4xl font-normal leading-tight md:text-5xl">
+          <h1 className="font-sans text-4xl font-normal leading-tight md:text-5xl">
             Le conseil, à votre mesure.
           </h1>
           <p className="mt-4 max-w-xl text-sm leading-7 text-muted">

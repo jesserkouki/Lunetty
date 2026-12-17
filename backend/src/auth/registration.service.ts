@@ -14,6 +14,7 @@ import {
   ModeInscription,
   Prisma,
   RolePlateforme,
+  StatutDemandeVendeur,
   StatutUtilisateur,
 } from '@prisma/client';
 import {
@@ -21,11 +22,8 @@ import {
   createHmac,
   randomBytes,
   randomInt,
-  randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { basename, resolve } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
 import { PasswordHasher } from './password-hasher.service';
 import { JwtTokenService } from './jwt-token.service';
@@ -38,10 +36,6 @@ const CODE_RESEND_MS = 60 * 1000;
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 const MAX_SENDS_PER_WINDOW = 5;
 const MAX_CODE_ATTEMPTS = 5;
-const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
-const MAX_DOCUMENTS = 5;
-const DOCUMENT_KEY_PATTERN = /^[a-f0-9]{32}\.(?:pdf|jpg|png)$/;
-
 const registrationSelect = {
   id: true,
   role: true,
@@ -75,20 +69,8 @@ const userSelect = {
   offre_vendeur_snapshot: true,
 } satisfies Prisma.UtilisateurSelect;
 
-export interface SellerDocumentUploadFile {
-  buffer: Buffer;
-  mimetype: string;
-  originalname: string;
-}
-
 @Injectable()
 export class RegistrationService {
-  private readonly documentDirectory = resolve(
-    process.cwd(),
-    'uploads',
-    'seller-applications',
-  );
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwordHasher: PasswordHasher,
@@ -120,7 +102,9 @@ export class RegistrationService {
     }
 
     const now = new Date();
-    await this.reserveSendLimits(email, telephone, ip, now);
+    if (emailVerificationRequired() || phoneVerificationEnabled()) {
+      await this.reserveSendLimits(email, telephone, ip, now);
+    }
     await this.deleteExpiredRegistrations();
     await this.assertNoExistingAccount(email, telephone);
     const token = randomBytes(32).toString('base64url');
@@ -497,12 +481,7 @@ export class RegistrationService {
   async submitSellerApplication(
     id: string,
     token: string,
-    input: unknown,
-    files: SellerDocumentUploadFile[],
   ) {
-    if (!isRecord(input)) {
-      throw new BadRequestException('Un objet JSON est obligatoire.');
-    }
     const registration = await this.requireRegistration(id, token);
     if (
       registration.role !== RolePlateforme.VENDEUR ||
@@ -517,45 +496,17 @@ export class RegistrationService {
     ) {
       throw new ConflictException(
         phoneVerificationEnabled()
-          ? 'Les deux coordonnées doivent être vérifiées avant de déposer une demande.'
-          : 'L’adresse e-mail et le numéro de téléphone sont obligatoires avant de déposer une demande.',
+          ? 'Les deux coordonnées doivent être vérifiées avant d’activer le compte vendeur.'
+          : 'L’adresse e-mail et le numéro de téléphone sont obligatoires avant d’activer le compte vendeur.',
       );
     }
-    if (!files.length || files.length > MAX_DOCUMENTS) {
-      throw new BadRequestException(
-        `Ajoutez entre 1 et ${MAX_DOCUMENTS} justificatifs.`,
-      );
-    }
-
     const application = {
-      nom_magasin: requiredString(input.nom_magasin, 'nom_magasin', 160),
-      adresse_ligne_1: requiredString(input.adresse_ligne_1, 'adresse_ligne_1', 255),
-      adresse_ville: requiredString(input.adresse_ville, 'adresse_ville', 100),
-      adresse_region: optionalString(input.adresse_region, 100),
-      adresse_code_postal: optionalString(input.adresse_code_postal, 20),
+      nom_magasin: `Boutique ${registration.prenom} ${registration.nom}`.trim().slice(0, 160),
+      adresse_ligne_1: 'À renseigner',
+      adresse_ville: 'À renseigner',
+      statut: StatutDemandeVendeur.APPROUVEE,
     };
-    const storedFiles = files.map(validateSellerDocument);
-    const applicationId = randomUUID();
-    const directory = resolve(this.documentDirectory, applicationId);
-    await mkdir(directory, { recursive: true });
-
-    const documentRows = storedFiles.map((file) => ({
-      cle_stockage: `${randomBytes(16).toString('hex')}${file.extension}`,
-      nom_fichier: safeFileName(file.originalname),
-      type_fichier: file.contentType,
-      taille_octets: file.buffer.length,
-    }));
-
     try {
-      await Promise.all(
-        storedFiles.map((file, index) =>
-          writeFile(
-            resolve(directory, documentRows[index].cle_stockage),
-            file.buffer,
-            { flag: 'wx' },
-          ),
-        ),
-      );
       const result = await this.prisma.$transaction(async (transaction) => {
         await this.assertNoExistingAccount(
           registration.email,
@@ -587,10 +538,8 @@ export class RegistrationService {
         });
         await transaction.demandeVendeur.create({
           data: {
-            id: applicationId,
             utilisateur_id: user.id,
             ...application,
-            documents: { create: documentRows },
           },
         });
         await transaction.inscriptionEnCours.delete({
@@ -599,12 +548,11 @@ export class RegistrationService {
         return user;
       });
       return {
-        result: 'PENDING',
+        result: 'ACTIVE',
         user: result,
         accessToken: this.tokens.issue({ id: result.id, role: result.role }),
       };
     } catch (error) {
-      await rm(directory, { recursive: true, force: true });
       if (isUniqueConstraintError(error)) {
         throw new ConflictException(
           'Un compte existe déjà pour cette adresse e-mail ou ce numéro.',
@@ -1124,45 +1072,4 @@ function isUniqueConstraintError(
   return (
     error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'
   );
-}
-
-function validateSellerDocument(file: SellerDocumentUploadFile) {
-  const buffer = file.buffer;
-  if (!buffer.length || buffer.length > MAX_DOCUMENT_BYTES) {
-    throw new BadRequestException('Chaque justificatif doit peser au maximum 10 Mo.');
-  }
-  if (
-    file.mimetype === 'application/pdf' &&
-    buffer.subarray(0, 5).toString('ascii') === '%PDF-'
-  ) {
-    return { ...file, extension: '.pdf', contentType: 'application/pdf' };
-  }
-  if (
-    file.mimetype === 'image/jpeg' &&
-    buffer.length >= 3 &&
-    buffer[0] === 0xff &&
-    buffer[1] === 0xd8 &&
-    buffer[2] === 0xff
-  ) {
-    return { ...file, extension: '.jpg', contentType: 'image/jpeg' };
-  }
-  if (
-    file.mimetype === 'image/png' &&
-    buffer.length >= 8 &&
-    buffer.subarray(0, 8).equals(
-      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    )
-  ) {
-    return { ...file, extension: '.png', contentType: 'image/png' };
-  }
-  throw new BadRequestException(
-    'Seuls les justificatifs PDF, JPG ou PNG valides sont acceptés.',
-  );
-}
-
-function safeFileName(name: string) {
-  const cleaned = basename(name)
-    .replace(/[^\p{L}\p{N}._ -]/gu, '')
-    .slice(0, 255);
-  return cleaned || 'justificatif';
 }

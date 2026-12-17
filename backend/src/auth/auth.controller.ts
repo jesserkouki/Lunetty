@@ -1,6 +1,5 @@
 import {
   Body,
-  BadRequestException,
   Controller,
   Delete,
   Get,
@@ -15,14 +14,10 @@ import {
   Req,
   UnauthorizedException,
   UseGuards,
-  UseInterceptors,
-  UploadedFiles,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
   ApiBody,
-  ApiConsumes,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
@@ -33,10 +28,7 @@ import { AllowInitialPasswordChange } from './allow-initial-password-change.deco
 import { AuthService } from './auth.service';
 import { ClerkAuthService } from './clerk-auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
-import {
-  RegistrationService,
-  type SellerDocumentUploadFile,
-} from './registration.service';
+import { RegistrationService } from './registration.service';
 import { SellerPlansService } from '../plans/seller-plans.service';
 
 @Controller('auth')
@@ -233,60 +225,15 @@ export class AuthController {
 
   @Post('register/:registrationId/seller-application')
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
-  @UseInterceptors(
-    FilesInterceptor('documents', 5, {
-      limits: { fileSize: 10 * 1024 * 1024 },
-      fileFilter: (_request, file, callback) => {
-        if (
-          !['application/pdf', 'image/jpeg', 'image/png'].includes(
-            file.mimetype,
-          )
-        ) {
-          callback(
-            new BadRequestException('Seuls les justificatifs PDF, JPG ou PNG sont acceptés.'),
-            false,
-          );
-          return;
-        }
-        callback(null, true);
-      },
-    }),
-  )
-  @ApiConsumes('multipart/form-data')
-  @ApiBody({
-    schema: {
-      type: 'object',
-      required: [
-        'nom_magasin',
-        'adresse_ligne_1',
-        'adresse_ville',
-        'documents',
-      ],
-      properties: {
-        nom_magasin: { type: 'string', maxLength: 160 },
-        adresse_ligne_1: { type: 'string', maxLength: 255 },
-        adresse_ville: { type: 'string', maxLength: 100 },
-        adresse_region: { type: 'string', maxLength: 100 },
-        adresse_code_postal: { type: 'string', maxLength: 20 },
-        documents: {
-          type: 'array',
-          items: { type: 'string', format: 'binary' },
-        },
-      },
-    },
-  })
-  @ApiOperation({ summary: 'Submit a seller application after required verification' })
+  @ApiOperation({ summary: 'Activate a seller registration after required verification' })
   submitSellerApplication(
     @Param('registrationId', ParseUUIDPipe) registrationId: string,
     @Headers('x-registration-token') token: string | undefined,
-    @Body() body: unknown,
-    @UploadedFiles() files: SellerDocumentUploadFile[] | undefined,
+    @Body() _body: unknown,
   ) {
     return this.registration.submitSellerApplication(
       registrationId,
       token ?? '',
-      body,
-      files ?? [],
     );
   }
 

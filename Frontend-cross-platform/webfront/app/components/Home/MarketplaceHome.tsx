@@ -237,8 +237,8 @@ export default function MarketplaceHome() {
               <Sparkles aria-hidden="true" className="h-4 w-4" />
               Conseil IA
             </p>
-            <h2 className="max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">Trouvez la monture qui vous ressemble.</h2>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-stone-300">Un conseil personnalisé pour explorer les formes, les styles et les vendeurs partenaires.</p>
+            <h2 className="max-w-2xl font-sans text-4xl leading-tight sm:text-5xl">Trouvez la monture qui vous ressemble.</h2>
+            <p className="mt-3 max-w-xl text-sm leading-6 text-stone-300">Un conseil personnalisé pour explorer les formes, les styles et les opticiens partenaires.</p>
           </div>
           <Link href="/conseiller" className="inline-flex min-h-12 items-center justify-center border border-[#d3bd93] px-6 text-sm font-semibold text-[#f5f0e7] transition hover:bg-[#f5f0e7] hover:text-stone-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-200">
             Parler au conseiller <span className="ml-3" aria-hidden="true">→</span>

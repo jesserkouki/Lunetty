@@ -3,9 +3,9 @@ name: CI/CD
 on:
   push:
 
-    branches: [Mehdi]
+    branches: [kouki]
   pull_request:
-    branches: [Mehdi]
+    branches: [kouki]
 
 
 concurrency:

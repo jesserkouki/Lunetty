@@ -82,7 +82,7 @@ export default function Craft() {
           </p>
           <h2
             id="titre-craft"
-            className="font-serif text-5xl font-light leading-[1.05] md:text-7xl"
+            className="font-sans text-5xl font-light leading-[1.05] md:text-7xl"
           >
             Du dessin à la paire finale
           </h2>
@@ -103,7 +103,7 @@ export default function Craft() {
               />
             </div>
             <p className="mt-6 text-xs tracking-[0.3em] text-accent">{s.n}</p>
-            <h3 className="mt-2 font-serif text-4xl font-light">{s.title}</h3>
+            <h3 className="mt-2 font-sans text-4xl font-light">{s.title}</h3>
             <p className="mt-3 max-w-sm text-sm leading-7 text-muted">
               {s.text}
             </p>

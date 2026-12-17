@@ -42,7 +42,7 @@ export function StoreCard({
           <Image src={store.logo} alt="" width={44} height={44} unoptimized className="h-full w-full object-cover" />
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="font-serif text-2xl leading-tight text-stone-900 dark:text-[#f5f0e7]">{store.name}</h3>
+          <h3 className="font-sans text-2xl leading-tight text-stone-900 dark:text-[#f5f0e7]">{store.name}</h3>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-stone-600 dark:text-stone-300">
             <span>{[store.district, store.city].filter(Boolean).join(", ")}</span>
             {typeof distanceKm === "number" && <span>· {distanceKm.toFixed(1)} km</span>}
@@ -74,7 +74,7 @@ export function SectionHeading({
     <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <p className="mb-3 text-xs font-semibold uppercase tracking-[0.22em] text-accent">{kicker}</p>
-        <h2 className="font-serif text-4xl leading-tight text-stone-900 dark:text-[#f5f0e7] sm:text-5xl">{title}</h2>
+        <h2 className="font-sans text-4xl leading-tight text-stone-900 dark:text-[#f5f0e7] sm:text-5xl">{title}</h2>
         {description && <p className="mt-3 max-w-2xl text-sm leading-6 text-stone-600 dark:text-stone-300">{description}</p>}
       </div>
       <Link href={href} className="inline-flex shrink-0 items-center gap-2 text-sm font-semibold text-stone-900 transition-opacity hover:opacity-65 dark:text-[#f5f0e7]">

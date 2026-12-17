@@ -46,7 +46,7 @@ export default function ProductCard({ product }: { product: Product }) {
         {product.brand && (
           <p className="text-[11px] font-bold uppercase tracking-wider text-accent">{product.brand}</p>
         )}
-        <h3 className="font-serif text-xl leading-snug tracking-wide text-foreground">{product.name}</h3>
+        <h3 className="font-sans text-xl leading-snug tracking-wide text-foreground">{product.name}</h3>
         <p className="mt-1.5 text-xs text-muted">{meta.join(' · ')}</p>
         <p className="mb-3.5 text-xs text-muted">{product.store_name}</p>
         <div className="mt-auto flex items-center justify-between border-t border-line pt-3">

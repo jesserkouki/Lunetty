@@ -80,7 +80,7 @@ export default function OpticiansMap({
           >
             <Popup>
               <div className="min-w-40">
-                <p className="font-serif text-lg font-semibold">{store.name}</p>
+                <p className="font-sans text-lg font-semibold">{store.name}</p>
                 <p className="mt-1 text-sm">{[store.district, store.city].filter(Boolean).join(", ")}</p>
                 <Link
                   href={getStoreHref(store)}

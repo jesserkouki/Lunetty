@@ -139,7 +139,7 @@ export default function CameraCapture({ onCapture, onClose, onPickFile }: Props)
       <div className="flex w-full max-w-md flex-col overflow-hidden border border-line bg-background shadow-[0_24px_80px_-28px_rgba(36,31,25,0.42)]">
         <div className="flex items-center justify-between px-5 pt-5">
           <div>
-            <h3 className="font-serif text-xl tracking-wide text-foreground">Analyse de votre visage</h3>
+            <h3 className="font-sans text-xl tracking-wide text-foreground">Analyse de votre visage</h3>
             <p className="text-xs text-muted">Pour des montures vraiment adaptées</p>
           </div>
           <button

@@ -1,3 +1,4 @@
+import { rateLimitMessage } from './http-errors';
 export const API = '/backend';
 const TOKEN_KEY = 'lunetty_token';
 
@@ -297,7 +298,8 @@ const FR_MESSAGES: Record<string, string> = {
 };
 
 function toMessage(status: number, data: unknown): string {
-  if (status === 429) return 'Trop de tentatives. Réessayez dans une minute.';
+  const rateLimit = rateLimitMessage(status, data);
+  if (rateLimit) return rateLimit;
   const message =
     data && typeof data === 'object' && 'message' in data
       ? data.message
@@ -470,14 +472,13 @@ export const resendRegistrationCode = (
 export const submitSellerApplication = (
   id: string,
   token: string,
-  form: FormData,
 ) =>
-  request<{ result: 'PENDING'; user: AuthUser; accessToken: string }>(
+  request<{ result: 'ACTIVE'; user: AuthUser; accessToken: string }>(
     `/auth/register/${encodeURIComponent(id)}/seller-application`,
     {
       method: 'POST',
       headers: registrationHeaders(token),
-      body: form,
+      body: JSON.stringify({}),
     },
   );
 

@@ -4,12 +4,13 @@ import { useAuth as useClerkAuth, useClerk } from "@clerk/nextjs";
 import { useSignUp } from "@clerk/nextjs/legacy";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthResponse, GoogleSignupProfile, RegistrationDraft, SellerOffer, SellerOfferSnapshot, SignupRole } from "@/lib/auth";
+import { runWithSubmissionGuard } from "@/lib/submission-guard";
 import { useAuth as useAppAuth } from "@/lib/auth-context";
 import { addRegistrationPhone, ApiError, cancelRegistration, clerkErrorMessage, clearRegistrationStorage, clearSignupStorage, continueRegistration, getRegistration, getSellerSignupOffers, getSignupConfiguration, PENDING_SIGNUP_PHONE_KEY, PENDING_SIGNUP_ROLE_KEY, REGISTRATION_ID_KEY, REGISTRATION_METHOD_KEY, REGISTRATION_TOKEN_KEY, resendRegistrationCode, selectSellerSignupOffer, startEmailRegistration, startGoogleRegistration, submitSellerApplication as sendSellerApplication, verifyRegistrationCode } from "@/lib/auth";
 import FloatingInput from "./FloatingInput";
 import PasswordStrength from "./PasswordStrength";
 
-type FlowStep = "ROLE" | "METHOD" | "DETAILS" | "EMAIL" | "PHONE" | "SELLER" | "OFFER";
+type FlowStep = "ROLE" | "METHOD" | "DETAILS" | "EMAIL" | "PHONE" | "OFFER";
 type RegistrationSession = { id: string; token: string; method: Method };
 type Method = "EMAIL" | "GOOGLE";
 type ResumeChoice =
@@ -71,7 +72,7 @@ function nextFlowStep(draft: RegistrationDraft): FlowStep {
   if (draft.step === "EMAIL") return "EMAIL";
   if (draft.step === "TELEPHONE") return "PHONE";
   if (draft.step === "OFFRE") return "OFFER";
-  if (draft.step === "VENDEUR") return "SELLER";
+  if (draft.step === "VENDEUR") return "OFFER";
   return "DETAILS";
 }
 
@@ -82,6 +83,10 @@ function progressIndex(
   role: SignupRole | null,
   method: Method,
 ) {
+  if (role === "vendeur") {
+    if (step === "OFFER") return 3;
+    if (step === "EMAIL" || step === "PHONE" || step === "DETAILS") return 2;
+  }
   if (step === "ROLE") return 0;
   if (step === "METHOD") return 1;
   if (step === "DETAILS") return 2;
@@ -89,10 +94,7 @@ function progressIndex(
   if (step === "EMAIL") return 3;
   const phoneStart = emailStep ? 4 : 3;
   if (step === "PHONE") return phoneStart;
-  const sellerStart = phoneStart + (phoneVerificationRequired ? 1 : 0);
-  if (step === "SELLER") return sellerStart;
-  if (step === "OFFER") return sellerStart + 1;
-  return role === "vendeur" ? sellerStart : phoneStart;
+  return phoneStart;
 }
 
 export default function RegisterForm({
@@ -127,10 +129,6 @@ export default function RegisterForm({
   const [showPassword, setShowPassword] = useState(false);
   const [emailCode, setEmailCode] = useState("");
   const [phoneCode, setPhoneCode] = useState("");
-  const [shopName, setShopName] = useState("");
-  const [shopAddress, setShopAddress] = useState("");
-  const [shopCity, setShopCity] = useState("");
-  const [businessDocuments, setBusinessDocuments] = useState<File[]>([]);
   const [sellerOffers, setSellerOffers] = useState<SellerOffer[]>([]);
   const [offerLoading, setOfferLoading] = useState(false);
   const [selectedOfferId, setSelectedOfferId] = useState("");
@@ -139,6 +137,7 @@ export default function RegisterForm({
   const googleStarted = useRef(false);
   const googleDraftStarted = useRef(false);
   const restartingSignup = useRef(false);
+  const submissionInFlight = useRef(false);
 
   useEffect(() => {
     onBusyChange(working);
@@ -364,16 +363,18 @@ export default function RegisterForm({
   }, [resendSeconds]);
 
   const run = async (action: () => Promise<void>, fallback: string) => {
-    setError("");
-    onClearAuthError();
-    setWorking(true);
-    try {
-      await action();
-    } catch (reason) {
-      setError(clerkErrorMessage(reason, fallback));
-    } finally {
-      setWorking(false);
-    }
+    await runWithSubmissionGuard(submissionInFlight, async () => {
+      setError("");
+      onClearAuthError();
+      setWorking(true);
+      try {
+        await action();
+      } catch (reason) {
+        setError(clerkErrorMessage(reason, fallback));
+      } finally {
+        setWorking(false);
+      }
+    });
   };
 
   const continueSavedSignup = () =>
@@ -423,7 +424,7 @@ export default function RegisterForm({
             setStep("PHONE");
             setResendSeconds(60);
           } else {
-            setStep("SELLER");
+            setStep("OFFER");
           }
         }
         return;
@@ -439,7 +440,7 @@ export default function RegisterForm({
           await onSuccess(result);
         } else {
           setDraft(result.registration);
-          setStep("SELLER");
+          setStep("OFFER");
         }
         return;
       }
@@ -488,10 +489,6 @@ export default function RegisterForm({
         setPassword("");
         setEmailCode("");
         setPhoneCode("");
-        setShopName("");
-        setShopAddress("");
-        setShopCity("");
-        setBusinessDocuments([]);
         setSellerOffers([]);
         setSelectedOfferId("");
         setSelectedAddonIds([]);
@@ -546,10 +543,6 @@ export default function RegisterForm({
       setPassword("");
       setEmailCode("");
       setPhoneCode("");
-      setShopName("");
-      setShopAddress("");
-      setShopCity("");
-      setBusinessDocuments([]);
       setSellerOffers([]);
       setSelectedOfferId("");
       setSelectedAddonIds([]);
@@ -587,7 +580,7 @@ export default function RegisterForm({
             setPhoneCode("");
             setResendSeconds(60);
           } else {
-            setStep("SELLER");
+            setStep("OFFER");
           }
         }
         return;
@@ -604,7 +597,7 @@ export default function RegisterForm({
           await onSuccess(result);
         } else {
           saveDraft(result.registration);
-          setStep("SELLER");
+          setStep("OFFER");
         }
         return;
       }
@@ -624,7 +617,7 @@ export default function RegisterForm({
           }
           if ("registration" in result && result.registration) {
             saveDraft(result.registration);
-            setStep("SELLER");
+            setStep("OFFER");
             return;
           }
           if (result.nextStep !== "SMS") {
@@ -700,7 +693,7 @@ export default function RegisterForm({
       }
       if (result.nextStep === "VENDEUR" && result.registration) {
         setDraft(result.registration);
-        setStep("SELLER");
+        setStep("OFFER");
         return;
       }
       throw new Error("La réponse d’inscription est invalide.");
@@ -725,7 +718,7 @@ export default function RegisterForm({
       }
       if (result.nextStep === "VENDEUR") {
         saveDraft(result.registration);
-        setStep("SELLER");
+        setStep("OFFER");
         return;
       }
       saveDraft(result.registration);
@@ -746,7 +739,7 @@ export default function RegisterForm({
       setPhoneCode("");
       if ("nextStep" in result && result.nextStep === "VENDEUR") {
         saveDraft(result.registration);
-        setStep("SELLER");
+        setStep("OFFER");
         return;
       }
       if (!("result" in result) || result.result !== "ACTIVE") {
@@ -780,20 +773,15 @@ export default function RegisterForm({
 
   const submitSellerApplication = () =>
     run(async () => {
-      if (!registration) throw new Error("Votre inscription doit être reprise avant d’envoyer votre dossier.");
+      if (!registration) throw new Error("Votre inscription doit être reprise avant d’activer votre compte vendeur.");
       if (!savedOfferSnapshot || savedOfferSnapshot.planId !== selectedOfferId) {
-        throw new Error("Choisissez une offre et enregistrez votre choix avant d’envoyer le dossier.");
+        throw new Error("Choisissez une offre et enregistrez votre choix avant de continuer.");
       }
-      const form = new FormData();
-      form.set("nom_magasin", shopName);
-      form.set("adresse_ligne_1", shopAddress);
-      form.set("adresse_ville", shopCity);
-      businessDocuments.forEach((document) => form.append("documents", document));
-      const response = await sendSellerApplication(registration.id, registration.token, form);
+      const response = await sendSellerApplication(registration.id, registration.token);
       clearSignupStorage();
       setRegistration(null);
       await onSuccess(response);
-    }, "Votre dossier n’a pas pu être envoyé. Vérifiez les informations et les documents.");
+    }, "Votre compte vendeur n’a pas pu être activé.");
 
   const saveSellerOffer = (planId: string, addonIds: string[]) =>
     run(async () => {
@@ -822,15 +810,13 @@ export default function RegisterForm({
     else if (step === "PHONE" && method === "GOOGLE") setStep("DETAILS");
     else if (step === "PHONE" && draft?.emailVerifie) setStep("EMAIL");
     else if (step === "PHONE") setStep("DETAILS");
-    else if (step === "OFFER") setStep("SELLER");
-    else if (step === "SELLER") setStep("PHONE");
+    else if (step === "OFFER") setStep(phoneVerificationRequired ? "PHONE" : "DETAILS");
   };
 
   const canGoBack =
     (step === "METHOD" && !googleProfile && !registration) ||
     step === "EMAIL" ||
     step === "PHONE" ||
-    step === "SELLER" ||
     step === "OFFER" ||
     step === "DETAILS";
   const lockedDetails = Boolean(
@@ -845,14 +831,16 @@ export default function RegisterForm({
     role,
     method,
   );
-  const progressLabels = [
-    "Profil",
-    "Méthode",
-    "Coordonnées",
-    ...(emailStepInProgress ? ["E-mail"] : []),
-    ...(phoneVerificationRequired ? ["Téléphone"] : []),
-    ...(role === "vendeur" ? ["Dossier", "Offre"] : []),
-  ];
+  const progressLabels =
+    role === "vendeur"
+      ? ["Profil", "Méthode", "Coordonnées", "Offre"]
+      : [
+          "Profil",
+          "Méthode",
+          "Coordonnées",
+          ...(emailStepInProgress ? ["E-mail"] : []),
+          ...(phoneVerificationRequired ? ["Téléphone"] : []),
+        ];
 
   return (
     <div className="space-y-5">
@@ -864,7 +852,7 @@ export default function RegisterForm({
             disabled={busy || working}
             className="inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-sm font-semibold text-muted transition hover:bg-black/5 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 dark:hover:bg-white/10"
           >
-            <span aria-hidden="true">←</span> {step === "EMAIL" ? "Modifier l’adresse e-mail" : step === "OFFER" ? "Modifier le dossier" : "Retour"}
+            <span aria-hidden="true">←</span> {step === "EMAIL" ? "Modifier l’adresse e-mail" : "Retour"}
           </button>
         ) : <span />}
         <p className="text-right text-xs font-semibold text-muted" aria-live="polite">
@@ -1191,12 +1179,12 @@ export default function RegisterForm({
             type="button"
             disabled={busy || working || (!draft?.telephoneVerifie && phoneCode.length !== 6)}
             onClick={() => {
-              if (draft?.telephoneVerifie) setStep("SELLER");
+              if (draft?.telephoneVerifie) setStep("OFFER");
               else void verifyPhone();
             }}
             className="min-h-12 w-full rounded-full bg-foreground px-5 text-sm font-bold text-background transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {role === "vendeur" ? "Continuer vers mon dossier" : "Vérifier et créer mon compte"}
+            {role === "vendeur" ? "Continuer vers les offres" : "Vérifier et créer mon compte"}
           </button>
           {!draft?.telephoneVerifie && (
             <ResendControl seconds={resendSeconds} busy={busy || working} onResend={resendCode} />
@@ -1204,69 +1192,10 @@ export default function RegisterForm({
         </section>
       )}
 
-      {step === "SELLER" && (
-        <section aria-labelledby="signup-seller-title" className="space-y-4">
-          <div>
-            <h2 id="signup-seller-title" className="text-lg font-semibold text-foreground">Présentez votre boutique</h2>
-            <p className="mt-1 text-sm text-muted">Votre dossier sera vérifié par notre équipe avant l’activation de l’espace vendeur.</p>
-          </div>
-          <FloatingInput
-            id="signup-shop-name"
-            label="Nom de la boutique"
-            value={shopName}
-            onChange={setShopName}
-            required
-          />
-          <label htmlFor="signup-shop-address" className="block text-sm font-semibold text-foreground">
-            Adresse de la boutique <span aria-hidden="true">*</span>
-          </label>
-          <textarea
-            id="signup-shop-address"
-            value={shopAddress}
-            onChange={(event) => setShopAddress(event.target.value)}
-            required
-            rows={3}
-            className="min-h-24 w-full resize-y rounded-xl border border-line bg-white/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-accent focus:ring-4 focus:ring-accent/15 dark:bg-white/[0.04]"
-          />
-          <FloatingInput
-            id="signup-shop-city"
-            label="Ville"
-            value={shopCity}
-            onChange={setShopCity}
-            required
-          />
-          <div className="space-y-2">
-            <label htmlFor="signup-business-documents" className="block text-sm font-semibold text-foreground">
-              Documents professionnels <span aria-hidden="true">*</span>
-            </label>
-            <input
-              id="signup-business-documents"
-              type="file"
-              multiple
-              accept=".pdf,.png,.jpg,.jpeg"
-              onChange={(event) => setBusinessDocuments(Array.from(event.target.files ?? []))}
-              className="block min-h-12 w-full rounded-xl border border-line bg-white/70 p-3 text-sm text-foreground file:mr-3 file:rounded-full file:border-0 file:bg-foreground file:px-4 file:py-2 file:text-xs file:font-bold file:text-background dark:bg-white/[0.04]"
-            />
-            <p className="text-xs text-muted">PDF, JPG ou PNG. Ajoutez les justificatifs de votre activité.</p>
-          </div>
-          <button
-            type="button"
-            disabled={busy || working || !shopName.trim() || !shopAddress.trim() || !shopCity.trim() || businessDocuments.length === 0}
-            onClick={() => setStep("OFFER")}
-            className="min-h-12 w-full rounded-full bg-foreground px-5 text-sm font-bold text-background transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Continuer vers mon offre
-          </button>
-        </section>
-      )}
-
       {step === "OFFER" && role === "vendeur" && (
         <section aria-labelledby="signup-offer-title" className="space-y-4">
           <div>
             <h2 id="signup-offer-title" className="text-lg font-semibold text-foreground">Choisissez votre offre</h2>
-            <p className="mt-1 text-sm text-muted">
-              Votre dossier restera en attente de validation après son envoi.
-            </p>
           </div>
           {offerLoading ? (
             <p className="rounded-xl border border-line p-4 text-sm text-muted" role="status">
@@ -1274,7 +1203,7 @@ export default function RegisterForm({
             </p>
           ) : sellerOffers.length === 0 && !savedOfferSnapshot ? (
             <p className="rounded-xl border border-line p-4 text-sm text-muted" role="status">
-              Aucune offre vendeur n’est disponible pour le moment. Vous ne pouvez pas envoyer votre dossier tant qu’une offre n’a pas été publiée.
+              Aucune offre vendeur n’est disponible pour le moment.
             </p>
           ) : (
             <div className="space-y-3">
@@ -1406,9 +1335,6 @@ export default function RegisterForm({
               Total : <strong>{savedOfferSnapshot.totalPrice} DT {periodShortLabel(savedOfferSnapshot.billingPeriod)}</strong>
             </div>
           )}
-          <p className="text-xs text-muted">
-            Vous pourrez renvoyer les documents en revenant au dossier si vous reprenez l’inscription après une interruption.
-          </p>
           <button
             type="button"
             disabled={
@@ -1416,16 +1342,12 @@ export default function RegisterForm({
               working ||
               offerLoading ||
               !savedOfferSnapshot ||
-              savedOfferSnapshot.planId !== selectedOfferId ||
-              !shopName.trim() ||
-              !shopAddress.trim() ||
-              !shopCity.trim() ||
-              businessDocuments.length === 0
+              savedOfferSnapshot.planId !== selectedOfferId
             }
             onClick={() => void submitSellerApplication()}
             className="min-h-12 w-full rounded-full bg-foreground px-5 text-sm font-bold text-background transition hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Envoyer ma demande vendeur
+            Activer mon accès vendeur
           </button>
         </section>
       )}

@@ -222,7 +222,7 @@ export default function OpticiansPage() {
       <div className="mx-auto max-w-[1600px]">
         <section aria-label="Rechercher et filtrer les boutiques" className="mb-6 rounded-[1.7rem] border border-lunetty-line bg-lunetty-surface/85 p-4 shadow-[0_12px_42px_rgba(54,41,26,0.07)] backdrop-blur-xl sm:p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <p aria-live="polite" className="font-serif text-xl font-semibold text-lunetty-ink">
+            <p aria-live="polite" className="font-sans text-xl font-semibold text-lunetty-ink">
               {visibleStores.length} boutique{visibleStores.length === 1 ? "" : "s"}
             </p>
             {visibleStores.length !== stores.length && (
@@ -311,7 +311,7 @@ export default function OpticiansPage() {
         ) : (
           <div className="rounded-[1.7rem] border border-lunetty-line bg-lunetty-surface px-6 py-16 text-center">
             <Store aria-hidden="true" className="mx-auto h-10 w-10 text-lunetty-gold-dark" />
-            <h2 className="mt-4 font-serif text-2xl font-semibold">Aucune boutique ne correspond</h2>
+            <h2 className="mt-4 font-sans text-2xl font-semibold">Aucune boutique ne correspond</h2>
             <button type="button" onClick={resetFilters} className="mt-5 min-h-11 rounded-full bg-lunetty-ink px-5 text-sm font-semibold text-white dark:bg-lunetty-gold dark:text-lunetty-ink">Tout effacer</button>
           </div>
         )}

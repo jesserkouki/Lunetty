@@ -10,6 +10,7 @@ import {
   EtapeInscription,
   ModeInscription,
   RolePlateforme,
+  StatutUtilisateur,
 } from '@prisma/client';
 import { createHmac } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -42,6 +43,9 @@ function makeHarness({
   };
 } = {}) {
   let deliveredEmailCode = '';
+  const quotaFindUnique = jest.fn().mockResolvedValue(null);
+  const quotaCreate = jest.fn().mockResolvedValue({});
+  const quotaUpdate = jest.fn().mockResolvedValue({});
   const defaultRegistration = {
     id: REGISTRATION_ID,
     role: RolePlateforme.CLIENT,
@@ -91,9 +95,9 @@ function makeHarness({
         inscriptionEnCours: { delete: jest.fn().mockResolvedValue({}) },
         demandeVendeur: { create: jest.fn().mockResolvedValue({}) },
         limiteEnvoiCode: {
-          findUnique: jest.fn().mockResolvedValue(null),
-          create: jest.fn().mockResolvedValue({}),
-          update: jest.fn().mockResolvedValue({}),
+          findUnique: quotaFindUnique,
+          create: quotaCreate,
+          update: quotaUpdate,
         },
       }),
     ),
@@ -116,6 +120,7 @@ function makeHarness({
     service,
     prisma,
     delivery,
+    quotaFindUnique,
     getDeliveredEmailCode: () => deliveredEmailCode,
   };
 }
@@ -160,7 +165,7 @@ describe('RegistrationService', () => {
     ['client', RolePlateforme.CLIENT],
     ['vendeur', RolePlateforme.VENDEUR],
   ])('accepts the public role %s and sends a hashed e-mail code', async (role, platformRole) => {
-    const { service, prisma, delivery, getDeliveredEmailCode } = makeHarness();
+    const { service, prisma, delivery, quotaFindUnique, getDeliveredEmailCode } = makeHarness();
 
     const result = await service.startEmailRegistration(
       {
@@ -203,6 +208,7 @@ describe('RegistrationService', () => {
     expect(savedCode.expire_le.getTime() - savedCode.envoye_le.getTime()).toBe(
       10 * 60 * 1000,
     );
+    expect(quotaFindUnique).toHaveBeenCalledTimes(3);
   });
 
   it('exposes email verification as an opt-in setting, defaulting to false', () => {
@@ -239,7 +245,7 @@ describe('RegistrationService', () => {
 
   it('creates email clients without sending a code or marking their email verified', async () => {
     process.env.EMAIL_VERIFICATION_REQUIRED = 'false';
-    const { service, delivery, prisma } = makeHarness();
+    const { service, delivery, prisma, quotaFindUnique } = makeHarness();
 
     const result = await service.startEmailRegistration(
       {
@@ -275,12 +281,12 @@ describe('RegistrationService', () => {
     expect(
       prisma.inscriptionEnCours.create.mock.calls[0][0].data.email_verifie_le,
     ).toBeUndefined();
-    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(quotaFindUnique).not.toHaveBeenCalled();
   });
 
   it('starts email seller drafts at shop details without sending a code', async () => {
     process.env.EMAIL_VERIFICATION_REQUIRED = 'false';
-    const { service, delivery } = makeHarness();
+    const { service, delivery, quotaFindUnique } = makeHarness();
 
     const result = await service.startEmailRegistration(
       {
@@ -307,7 +313,7 @@ describe('RegistrationService', () => {
   it('keeps phone verification independent when email verification is disabled', async () => {
     process.env.EMAIL_VERIFICATION_REQUIRED = 'false';
     process.env.PHONE_VERIFICATION_ENABLED = 'true';
-    const { service, delivery } = makeHarness();
+    const { service, delivery, quotaFindUnique } = makeHarness();
 
     const result = await service.startEmailRegistration(
       {
@@ -330,6 +336,7 @@ describe('RegistrationService', () => {
       '+21620123456',
       expect.stringMatching(/^\d{6}$/),
     );
+    expect(quotaFindUnique).toHaveBeenCalledTimes(3);
   });
 
   it('resumes old e-mail-code drafts without marking their e-mail verified', async () => {
@@ -495,15 +502,41 @@ describe('RegistrationService', () => {
       service.submitSellerApplication(
         REGISTRATION_ID,
         REGISTRATION_TOKEN,
-        {
-          nom_magasin: 'Lunetty Optique',
-          adresse_ligne_1: 'Rue de Tunis',
-          adresse_ville: 'Tunis',
-        },
-        [],
       ),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('activates a new seller registration without shop fields or documents', async () => {
+    process.env.EMAIL_VERIFICATION_REQUIRED = 'false';
+    delete process.env.PHONE_VERIFICATION_ENABLED;
+    const { service } = makeHarness({
+      registration: {
+        id: REGISTRATION_ID,
+        role: RolePlateforme.VENDEUR,
+        prenom: 'Lun',
+        nom: 'User',
+        email: 'lun.user@example.test',
+        telephone: '+21620123456',
+        clerk_user_id: null,
+        email_verifie_le: new Date(),
+        telephone_verifie_le: null,
+        empreinte_mot_de_passe: 'password-hash',
+        offre_vendeur_id: '5ef6dbe8-5fd3-4a6d-bb11-0e2d90df8dc1',
+        offre_vendeur_snapshot: { planId: 'offer-id', planName: 'Starter', totalPrice: 100 },
+        etape: EtapeInscription.OFFRE,
+      },
+    });
+
+    const result = await service.submitSellerApplication(
+      REGISTRATION_ID,
+      REGISTRATION_TOKEN,
+    );
+
+    expect(result).toMatchObject({
+      result: 'ACTIVE',
+      user: { role: RolePlateforme.VENDEUR, statut: StatutUtilisateur.ACTIVE },
+    });
   });
 
   it('starts Google signup with verified e-mail and no phone verification by default', async () => {

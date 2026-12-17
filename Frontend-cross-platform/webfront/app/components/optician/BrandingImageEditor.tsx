@@ -174,7 +174,7 @@ export default function BrandingImageEditor({
         <header className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.12em] text-lunetty-gold-dark">Ajuster l’image</p>
-            <h2 id="branding-editor-title" className="mt-1 font-serif text-2xl font-semibold">
+            <h2 id="branding-editor-title" className="mt-1 font-sans text-2xl font-semibold">
               Modifier {type === "logo" ? "le logo" : "l’illustration"}
             </h2>
             <p className="mt-2 text-sm leading-6 text-lunetty-muted">
