@@ -39,7 +39,7 @@
   justify-content: center;
 }
 
-.opt-shell.sidebar-collapsed .opt-brand-wrap > div:not(.opt-logo-icon),
+.opt-shell.sidebar-collapsed .opt-brand-copy,
 .opt-shell.sidebar-collapsed .opt-store-widget,
 .opt-shell.sidebar-collapsed .opt-nav-group-title,
 .opt-shell.sidebar-collapsed .opt-nav-label,
@@ -124,26 +124,6 @@
   gap: 11px;
   color: inherit;
   text-decoration: none;
-}
-
-.opt-logo-icon {
-  display: grid;
-  width: 42px;
-  height: 42px;
-  flex: 0 0 42px;
-  place-items: center;
-  border-radius: 2px;
-  background: var(--workspace-accent);
-  color: var(--workspace-bg);
-}
-
-.opt-brand-text {
-  display: block;
-  font-family: var(--font-sans);
-  font-size: 21px;
-  font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
 }
 
 .opt-brand-eyebrow {
@@ -4721,7 +4701,6 @@
   color: #f5f0e7;
 }
 
-.opt-shell.optician-portal .opt-brand-text,
 .opt-shell.optician-portal .opt-sidebar-toggle,
 .opt-shell.optician-portal .opt-nav-link {
   color: #f5f0e7;
@@ -6333,4 +6312,57 @@
   .opt-shell.optician-portal .opt-sidebar :is(a, button, select) {
     transition: none;
   }
+}
+
+.opt-shell.optician-portal .opt-brand-wrap {
+  justify-content: flex-start;
+  gap: 0;
+}
+
+.opt-shell.optician-portal .opt-brand-copy {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+}
+
+.opt-shell.optician-portal .opt-sidebar-wordmark {
+  color: #f5f0e6;
+  background: none;
+  background-clip: initial;
+  -webkit-background-clip: initial;
+  -webkit-text-fill-color: #f5f0e6;
+  -webkit-text-stroke: 0;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.22);
+  font-size: 26px;
+  line-height: 1;
+}
+
+.opt-shell.optician-portal .opt-brand-eyebrow {
+  margin-top: 0;
+  color: var(--opt-sidebar-gold);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+}
+
+.opt-brand-collapsed-mark {
+  display: none;
+}
+
+.opt-shell.sidebar-collapsed .opt-brand-collapsed-mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  color: var(--workspace-text);
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.opt-shell.optician-portal .opt-brand-collapsed-mark {
+  color: #f5f0e6;
+}
+
+.opt-shell.optician-portal.sidebar-collapsed .opt-brand-wrap {
+  justify-content: center;
 }
