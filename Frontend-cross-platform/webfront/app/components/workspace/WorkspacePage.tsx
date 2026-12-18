@@ -13,7 +13,6 @@ import { clientsService } from "../../../services/clients.service";
 import { featuresService } from "../../../services/features.service";
 import { inventoryService } from "../../../services/inventory.service";
 import { catalogueService } from "../../../services/catalogue.service";
-import { opticiansService } from "../../../services/opticians.service";
 import { ordersService } from "../../../services/orders.service";
 import { productsService } from "../../../services/products.service";
 import { socialService } from "../../../services/social.service";
@@ -27,13 +26,10 @@ import { OpticianOrders } from "../optician/OpticianOrders";
 import { OpticianInventory } from "../optician/OpticianInventory";
 import { OpticianAppointments } from "../optician/OpticianAppointments";
 import { OpticianCustomers } from "../optician/OpticianCustomers";
-import { OpticianProducts } from "../optician/OpticianProducts";
 import { OpticianMembers } from "../optician/OpticianMembers";
 import { OpticianTransactions } from "../optician/OpticianTransactions";
 import { OpticianActivity } from "../optician/OpticianActivity";
-import { OpticianStore } from "../optician/OpticianStore";
 import { OpticianLocations } from "../optician/OpticianLocations";
-import { OpticianProfile } from "../optician/OpticianProfile";
 import { IconEyeglasses, IconPlus } from "../ui/Icons";
 type DataMap = Record<string, unknown>;
 
@@ -43,14 +39,10 @@ const opticianSectionTitles: Record<string, string> = {
   inventory: "Inventaire & Mouvements de stock",
   appointments: "Agenda des rendez-vous",
   customers: "Fichier clientèle",
-  products: "Catalogue & Tarifs magasin",
   members: "Équipe & Collaborateurs",
   locations: "Emplacements de stock",
-  store: "Paramètres de la boutique",
   transactions: "Transactions et paiements",
   activity: "Journal d'audit & Traçabilité",
-  settings: "Configuration de la boutique",
-  profile: "Profil professionnel du vendeur",
   setup: "Création d'une boutique",
 };
 
@@ -264,7 +256,6 @@ export function WorkspacePage({
               dashboard,
               store,
               locations,
-              listings,
               awaitingPaymentOrders,
               confirmedOrders,
             ] = await Promise.allSettled([
@@ -274,7 +265,6 @@ export function WorkspacePage({
               }),
               storesService.manage(storeId),
               storesService.locations(storeId),
-              storesService.managedListings(storeId),
               backofficeService.orders(storeId, 1, { status: "EN_ATTENTE_PAIEMENT" }),
               backofficeService.orders(storeId, 1, { status: "CONFIRME" }),
             ]);
@@ -290,8 +280,6 @@ export function WorkspacePage({
               storeError: store.status === "rejected" ? messageOf(store.reason) : "",
               locations: locations.status === "fulfilled" ? locations.value : null,
               locationsError: locations.status === "rejected" ? messageOf(locations.reason) : "",
-              listings: listings.status === "fulfilled" ? listings.value : null,
-              listingsError: listings.status === "rejected" ? messageOf(listings.reason) : "",
               pendingOrdersCount,
               pendingOrdersError:
                 awaitingPaymentOrders.status === "rejected" ||
@@ -308,9 +296,6 @@ export function WorkspacePage({
             });
             break;
           }
-          case "store":
-            if (storeId) setData({ store: await storesService.manage(storeId) });
-            break;
           case "members":
             if (storeId) setData({ members: await storesService.members(storeId, page) });
             break;
@@ -323,32 +308,6 @@ export function WorkspacePage({
               setData({ locations, locationTypes });
             }
             break;
-          case "products": {
-            const [listingsResult, inventoryResult] =
-            await Promise.allSettled([
-                storeId ? storesService.managedListings(storeId, page) : Promise.resolve(null),
-              storeId ? inventoryService.list(storeId, page) : Promise.resolve(null),
-            ]);
-            setData({
-            listings:
-              listingsResult.status === "fulfilled"
-                ? listingsResult.value
-                : null,
-            listingsError:
-              listingsResult.status === "rejected"
-                ? messageOf(listingsResult.reason)
-                : "",
-            inventory:
-              inventoryResult.status === "fulfilled"
-                ? inventoryResult.value
-                : null,
-            inventoryError:
-              inventoryResult.status === "rejected"
-                ? messageOf(inventoryResult.reason)
-                : "",
-            });
-            break;
-          }
           case "inventory": {
             if (!storeId) break;
             const [inventory, locations, locationTypes] = await Promise.all([
@@ -396,19 +355,6 @@ export function WorkspacePage({
                   backofficeFilters,
                 ),
               });
-            }
-            break;
-          case "settings":
-            if (storeId) setData({ store: await storesService.manage(storeId) });
-            break;
-          case "profile":
-            try {
-              setData({ profile: await opticiansService.me() });
-            } catch (reason) {
-              if (!(reason instanceof ApiError) || reason.status !== 404) {
-                throw reason;
-              }
-              setData({ profile: null });
             }
             break;
           default:
@@ -467,33 +413,23 @@ export function WorkspacePage({
       throw reason;
     }
   }, []);
-  const updateStockSelection = useCallback(
-    async (stockIds: string[], input: Record<string, unknown>) => {
-      if (!stockIds.length) return;
+  const runInventoryWrite = useCallback(
+    async (operation: () => Promise<unknown>, success: string) => {
       setPending(true);
       setError("");
       setNotice("");
-      const results = await Promise.allSettled(
-        stockIds.map((stockId) =>
-          inventoryService.update(auth.storeId, stockId, input),
-        ),
-      );
-      const succeeded = results.filter((result) => result.status === "fulfilled").length;
-      const failures = results.filter(
-        (result): result is PromiseRejectedResult => result.status === "rejected",
-      );
-      if (succeeded) setVersion((previous) => previous + 1);
-      if (failures.length) {
-        const message =
-          `${succeeded} produit${succeeded === 1 ? "" : "s"} modifié${succeeded === 1 ? "" : "s"}; ` +
-          `${failures.length} échec${failures.length === 1 ? "" : "s"}. ${messageOf(failures[0].reason)}`;
+      try {
+        await operation();
+        setNotice(success);
+        setVersion((previous) => previous + 1);
+      } catch (reason) {
+        setError(messageOf(reason));
+        throw reason;
+      } finally {
         setPending(false);
-        setError(message);
-        throw new Error(message);
       }
-      setNotice(`${succeeded} produit${succeeded === 1 ? "" : "s"} mis à jour.`);
     },
-    [auth.storeId],
+    [],
   );
   const readStockFrameImage = useCallback(
     (imageId: string) =>
@@ -957,7 +893,7 @@ export function WorkspacePage({
   }
 
   function renderOpticianSection() {
-    if (section !== "setup" && section !== "profile" && !auth.storeId) {
+    if (section !== "setup" && !auth.storeId) {
       return (
         <div className="opt-onboarding-wrap">
           <div className="opt-card opt-onboarding-card">
@@ -1061,32 +997,6 @@ export function WorkspacePage({
           </div>
         );
 
-      case "store":
-        return (
-          <OpticianStore
-            key={`${auth.storeId}-${version}-${JSON.stringify(data.store ?? null)}`}
-            storeData={data.store}
-            storeId={auth.storeId}
-            onUpdateStore={(values) => run(() => storesService.update(auth.storeId, values), "Informations de la boutique mises à jour.")}
-            onUploadImage={async (type, file) => {
-              const result = await storesService.uploadBrandingImage(auth.storeId, type, file);
-              const url = result.url;
-              if (typeof url !== "string") {
-                throw new Error("Le serveur n’a pas renvoyé l’URL de l’image.");
-              }
-              return url;
-            }}
-            onArchiveStore={async () => {
-              await run(
-                () => storesService.archive(auth.storeId),
-                "La boutique a été fermée. Ses données sont conservées.",
-              );
-              auth.setStoreId("");
-              router.replace("/optician/setup");
-            }}
-          />
-        );
-
       case "members":
         return (
           <OpticianMembers
@@ -1188,32 +1098,6 @@ export function WorkspacePage({
           />
         );
 
-      case "settings":
-        return (
-          <OpticianStore
-            key={`${auth.storeId}-${version}-${JSON.stringify(data.store ?? null)}`}
-            storeData={data.store}
-            storeId={auth.storeId}
-            onUpdateStore={(values) => run(() => storesService.update(auth.storeId, values), "Paramètres de la boutique enregistrés.")}
-            onUploadImage={async (type, file) => {
-              const result = await storesService.uploadBrandingImage(auth.storeId, type, file);
-              const url = result.url;
-              if (typeof url !== "string") {
-                throw new Error("Le serveur n’a pas renvoyé l’URL de l’image.");
-              }
-              return url;
-            }}
-            onArchiveStore={async () => {
-              await run(
-                () => storesService.archive(auth.storeId),
-                "La boutique a été fermée. Ses données sont conservées.",
-              );
-              auth.setStoreId("");
-              router.replace("/optician/setup");
-            }}
-          />
-        );
-
       case "locations":
         return (
           <OpticianLocations
@@ -1255,48 +1139,76 @@ export function WorkspacePage({
           />
         );
 
-      case "products":
-        return (
-          <OpticianProducts
-            listingsData={data.listings}
-            onAddListingVariant={(listingId, values) =>
-              run(() => storesService.addListingVariant(auth.storeId, listingId, values), "Variante tarifée ajoutée.")
-            }
-            inventoryData={data.inventory}
-            inventoryError={stringOf(data.inventoryError)}
-            currency={stringOf(recordOf(data.inventory).currency)}
-            onReadFrameImage={readStockFrameImage}
-            onUpdateStock={(stockId, values) =>
-              run(
-                () => inventoryService.update(auth.storeId, stockId, values),
-                "Prix ou visibilité du stock mis à jour.",
-              )
-            }
-            onBulkUpdateStocks={updateStockSelection}
-          />
-        );
-
       case "inventory":
         return (
           <OpticianInventory
             inventoryData={data.inventory}
             locationsData={data.locations}
             locationTypesData={data.locationTypes}
-            currency={stringOf(recordOf(data.inventory).currency)}
+            onReceiveStock={(stockId, input) =>
+              run(
+                () => inventoryService.receive(auth.storeId, stockId, input),
+                "Réception de stock enregistrée.",
+              )
+            }
+            onAdjustStock={(stockId, nouvelleQuantite, note) =>
+              run(
+                () =>
+                  inventoryService.adjust(auth.storeId, stockId, {
+                    nouvelle_quantite: nouvelleQuantite,
+                    note,
+                  }),
+                "Stock ajusté.",
+              )
+            }
+            onTransferStock={(stockId, destinationLocationId, quantity) =>
+              run(
+                () =>
+                  inventoryService.transfer(auth.storeId, {
+                    source_stock_id: stockId,
+                    emplacement_dest_id: destinationLocationId,
+                    quantite: quantity,
+                  }),
+                "Transfert de stock effectué.",
+              )
+            }
             onApplyMovement={(stockId, input) =>
               run(() => inventoryService.createMovement(auth.storeId, stockId, input), "Mouvement de stock enregistré.")
+            }
+            onExportCsv={async () => {
+              const blob = await inventoryService.exportCsv(auth.storeId);
+              const url = URL.createObjectURL(blob);
+              const anchor = document.createElement("a");
+              anchor.href = url;
+              anchor.download = "inventaire-lunetty.csv";
+              try {
+                document.body.appendChild(anchor);
+                anchor.click();
+              } finally {
+                anchor.remove();
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+              }
+            }}
+            onImportCsv={(file) =>
+              runInventoryWrite(
+                () => inventoryService.importCsv(auth.storeId, file),
+                "Import CSV terminé.",
+              )
             }
             onUpdateThreshold={(stockId, seuil) =>
               run(() => inventoryService.update(auth.storeId, stockId, { seuil_reapprovisionnement: seuil }), "Seuil de réapprovisionnement mis à jour.")
             }
             onUpdateStock={(stockId, input) =>
-              run(
+              runInventoryWrite(
                 () => inventoryService.update(auth.storeId, stockId, input),
-                "Image de la monture mise à jour.",
+                "Stock mis à jour.",
               )
             }
             onCreateStock={(input) =>
-              run(() => inventoryService.create(auth.storeId, input), "Article ajouté à l'inventaire.")
+              runInventoryWrite(
+                () => inventoryService.create(auth.storeId, input),
+                "Article ajouté à l'inventaire.",
+              )
             }
             onUploadFrameImage={(image, input) =>
               inventoryService.uploadFrameImage(auth.storeId, image, input)
@@ -1362,14 +1274,6 @@ export function WorkspacePage({
             customersData={data.customers}
             storeId={auth.storeId}
             onLoadCustomerOrders={(customerId) => storesService.customerOrders(auth.storeId, customerId)}
-          />
-        );
-
-      case "profile":
-        return (
-          <OpticianProfile
-            profileData={data.profile}
-            onUpdateProfile={(values) => run(() => opticiansService.updateMe(values), "Profil professionnel du vendeur enregistré.")}
           />
         );
 

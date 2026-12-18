@@ -10,13 +10,13 @@ import {
   RoleMembre,
   RolePlateforme,
   StatutCommande,
-  TypeMouvementStock,
 } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
 import { StorePermissionCode } from '../common/guards/store-permissions';
 import { PaginationDto, paginated } from '../common/dto/pagination.dto';
 import { PrismaService } from '../prisma/prisma.service';
+import { StockService } from '../inventory/stock.service';
 import { StoreOrdersQueryDto } from './dto/store-orders-query.dto';
 import { UpdateStoreOrderStatusDto } from './dto/update-store-order-status.dto';
 
@@ -43,6 +43,7 @@ const orderDetails = {
       instantane_variante: true,
       instantane_reference: true,
       quantite: true,
+      stock_id: true,
       prix_unitaire: true,
       total_ligne: true,
     },
@@ -95,6 +96,7 @@ export class StoreOrdersService {
     private readonly prisma: PrismaService,
     private readonly storeAuthorization: StoreAuthorizationService,
     private readonly audit: AuditService,
+    private readonly stockService: StockService,
   ) {}
 
   async list(
@@ -226,7 +228,20 @@ export class StoreOrdersService {
       }
 
       if (input.status === StatutCommande.ANNULE) {
-        await this.releaseReservations(tx, current.numero_commande, userId);
+        await this.stockService.libererReservationsDansTransaction(
+          tx,
+          storeId,
+          current.numero_commande,
+          userId,
+        );
+      }
+      if (input.status === StatutCommande.TERMINE) {
+        await this.stockService.vendreReservationsDansTransaction(
+          tx,
+          storeId,
+          current.numero_commande,
+          userId,
+        );
       }
       const update = await tx.commande.updateMany({
         where: { id: current.id, magasin_id: storeId, statut: current.statut },
@@ -276,53 +291,6 @@ export class StoreOrdersService {
       [StatutCommande.EXPEDIE]: [StatutCommande.TERMINE],
     };
     return transitions[from]?.includes(to) ?? false;
-  }
-
-  private async releaseReservations(
-    tx: Prisma.TransactionClient,
-    orderNumber: string,
-    actorId: string,
-  ) {
-    const reservations = await tx.mouvementStock.findMany({
-      where: { reference: orderNumber, type: TypeMouvementStock.RESERVE },
-      select: { stock_id: true, quantite: true },
-    });
-    for (const reservation of reservations) {
-      const stock = await tx.stock.findUnique({
-        where: { id: reservation.stock_id },
-        select: {
-          id: true,
-          quantite_disponible: true,
-          quantite_reservee: true,
-        },
-      });
-      if (!stock || stock.quantite_reservee < reservation.quantite) {
-        throw new ConflictException('La réservation de stock de la commande est incohérente.');
-      }
-      const updated = await tx.stock.updateMany({
-        where: {
-          id: stock.id,
-          quantite_disponible: stock.quantite_disponible,
-          quantite_reservee: stock.quantite_reservee,
-        },
-        data: { quantite_reservee: { decrement: reservation.quantite } },
-      });
-      if (updated.count !== 1) throw new ConflictException('Le stock a été modifié entre-temps.');
-      await tx.mouvementStock.create({
-        data: {
-          stock_id: stock.id,
-          acteur_id: actorId,
-          type: TypeMouvementStock.LIBERE,
-          quantite: reservation.quantite,
-          quantite_precedente: stock.quantite_disponible,
-          quantite_suivante: stock.quantite_disponible,
-          reserve_precedente: stock.quantite_reservee,
-          reserve_suivante: stock.quantite_reservee - reservation.quantite,
-          reference: orderNumber,
-          note: 'Order cancellation reservation release',
-        },
-      });
-    }
   }
 
   private authorize(

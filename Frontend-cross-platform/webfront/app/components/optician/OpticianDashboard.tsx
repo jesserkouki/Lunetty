@@ -90,29 +90,15 @@ export function OpticianDashboard({
   const locations = Array.isArray(data.locations)
     ? (data.locations as Array<Record<string, unknown>>)
     : [];
-  const listingPage = (data.listings ?? {}) as Record<string, unknown>;
-  const managedListings = Array.isArray(data.listings)
-    ? (data.listings as Array<Record<string, unknown>>)
-    : Array.isArray(listingPage.data)
-      ? (listingPage.data as Array<Record<string, unknown>>)
-      : [];
-  const hasPricedVariant = managedListings.some((listing) =>
-    Array.isArray(listing.variantes) &&
-    (listing.variantes as Array<Record<string, unknown>>).some((variant) => {
-      const price = Number(variant.prix);
-      return Number.isFinite(price) && price > 0;
-    }),
-  );
   const productCount = Number(inventory.total_products ?? 0);
   const setupSteps = [
-    { label: "Ajouter des produits", href: "/optician/products", done: productCount > 0 },
+    { label: "Ajouter des produits avec leur prix", href: "/optician/inventory", done: productCount > 0 },
     { label: "Configurer les emplacements", href: "/optician/locations", done: locations.length > 0 },
-    { label: "Définir les tarifs", href: "/optician/products", done: hasPricedVariant },
     { label: "Créer une première commande", href: "/optician/orders", done: recentOrders.length > 0 },
   ];
   const setupCompletedCount = setupSteps.filter((step) => step.done).length;
   const setupProgress = Math.round((setupCompletedCount / setupSteps.length) * 100);
-  const setupVerificationErrors = [data.locationsError, data.listingsError].filter(
+  const setupVerificationErrors = [data.locationsError].filter(
     (message): message is string => typeof message === "string" && message.length > 0,
   );
   const dashboardError = typeof data.dashboardError === "string" ? data.dashboardError : "";

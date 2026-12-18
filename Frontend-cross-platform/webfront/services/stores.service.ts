@@ -136,11 +136,6 @@ export const storesService = {
       method: "POST",
       body: JSON.stringify(input),
     }),
-  addListingVariant: (storeId: string, listingId: string, input: JsonRecord) =>
-    apiRequest<JsonRecord>(`stores/${storeId}/listings/${listingId}/variants`, {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
   updateListingVariant: (
     storeId: string,
     listingId: string,

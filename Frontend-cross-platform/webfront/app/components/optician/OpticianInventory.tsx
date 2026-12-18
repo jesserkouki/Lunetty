@@ -13,7 +13,7 @@ import type {
   FrameImageUploadResult,
   PrivateFrameImageSuggestion,
 } from "../../../services/catalogue.service";
-import { formatDate, getMovementTypeBadge } from "./formatters";
+import { formatCurrency, formatDate, getMovementTypeBadge } from "./formatters";
 import {
   IconInventory,
   IconPlus,
@@ -27,8 +27,16 @@ interface OpticianInventoryProps {
   inventoryData: unknown;
   locationsData: unknown;
   locationTypesData: unknown;
-  currency?: string;
   onApplyMovement: (stockId: string, input: Record<string, unknown>) => Promise<void>;
+  onReceiveStock?: (stockId: string, input: Record<string, unknown>) => Promise<void>;
+  onAdjustStock?: (stockId: string, quantity: number, note: string) => Promise<void>;
+  onTransferStock?: (
+    stockId: string,
+    destinationLocationId: string,
+    quantity: number,
+  ) => Promise<void>;
+  onExportCsv?: () => Promise<void>;
+  onImportCsv?: (file: File) => Promise<void>;
   onUpdateThreshold: (stockId: string, threshold: number) => Promise<void>;
   onUpdateStock: (
     stockId: string,
@@ -64,8 +72,12 @@ export function OpticianInventory({
   inventoryData,
   locationsData,
   locationTypesData,
-  currency = "",
   onApplyMovement,
+  onReceiveStock,
+  onAdjustStock,
+  onTransferStock,
+  onExportCsv,
+  onImportCsv,
   onUpdateThreshold,
   onUpdateStock,
   onCreateStock,
@@ -92,19 +104,36 @@ export function OpticianInventory({
     stockId: string;
     productTitle: string;
     currentQty: number;
+    currentAvailable: number;
+    currentReserved: number;
+    locationId: string;
   } | null>(null);
   const [movType, setMovType] = useState<string>("RECEPTION");
   const [movQty, setMovQty] = useState<number>(1);
   const [movRef, setMovRef] = useState<string>("");
   const [movNote, setMovNote] = useState<string>("");
+  const [movementCost, setMovementCost] = useState("");
+  const [movementError, setMovementError] = useState("");
+  const [transferLocationId, setTransferLocationId] = useState("");
 
   // History Drawer State
   const [historyModal, setHistoryModal] = useState<{
     stockId: string;
     productTitle: string;
     movements: Array<Record<string, unknown>>;
+    sellingPrice: string | null;
+    purchasePrice: string | null;
+    margin: string | null;
+    available: number;
+    reserved: number;
   } | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [priceModal, setPriceModal] = useState<{
+    stockId: string;
+    title: string;
+    price: string;
+  } | null>(null);
 
   // New Stock Modal State
   const [newStockOpen, setNewStockOpen] = useState(false);
@@ -198,6 +227,7 @@ export function OpticianInventory({
   const [selectedLocationId, setSelectedLocationId] = useState("");
   const [articleType, setArticleType] = useState("VERRE_VUE");
   const [sellingPrice, setSellingPrice] = useState("");
+  const [purchasePrice, setPurchasePrice] = useState("");
   const [lensDesign, setLensDesign] = useState("SIMPLE");
   const [lensTreatment, setLensTreatment] = useState("BLEU");
   const [rightPower, setRightPower] = useState("");
@@ -231,6 +261,9 @@ export function OpticianInventory({
   const [locationCrudError, setLocationCrudError] = useState("");
   const [initialQty, setInitialQty] = useState<number>(10);
   const [initialThreshold, setInitialThreshold] = useState<number>(3);
+  const csvFileInput = useRef<HTMLInputElement>(null);
+  const [csvImporting, setCsvImporting] = useState(false);
+  const [csvError, setCsvError] = useState("");
 
   useEffect(
     () => () => {
@@ -310,9 +343,12 @@ export function OpticianInventory({
         frameAge !== "" &&
         frameSex !== "" &&
         frameSize.trim() !== "";
-  const isSellingPriceValid =
-    /^\d+(?:\.\d{1,3})?$/.test(sellingPrice.trim()) &&
-    Number(sellingPrice) > 0;
+  const isSellingPriceValid = isValidSellingPrice(sellingPrice);
+  const isPurchasePriceValid =
+    purchasePrice === "" ||
+    /^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/.test(
+      normalizeSellingPrice(purchasePrice),
+    );
   const internalSuggestion = catalogueSuggestions.find(
     (suggestion) => suggestion.images.length > 0,
   );
@@ -394,18 +430,37 @@ export function OpticianInventory({
   const totalOnHand = rawItems.reduce((acc, it) => acc + Number(it.quantite_disponible ?? 0), 0);
   const totalReserved = rawItems.reduce((acc, it) => acc + Number(it.quantite_reservee ?? 0), 0);
   const lowStockItems = rawItems.filter((it) => {
-    const q = Number(it.quantite_disponible ?? 0);
+    const q = Number(it.disponible_reel ?? (Number(it.quantite_disponible ?? 0) - Number(it.quantite_reservee ?? 0)));
     const th = Number(it.seuil_reapprovisionnement ?? 0);
     return q > 0 && q <= th;
   });
-  const outOfStockItems = rawItems.filter((it) => Number(it.quantite_disponible ?? 0) <= 0);
+  const outOfStockItems = rawItems.filter(
+    (it) =>
+      Number(
+        it.disponible_reel ??
+          (Number(it.quantite_disponible ?? 0) - Number(it.quantite_reservee ?? 0)),
+      ) <= 0,
+  );
 
   // Filter items
   const filteredItems = rawItems.filter((it) => {
-    const searchText = `${inventoryItemTitle(it)} ${String(it.marque_reference ?? "")}`.toLowerCase();
+    const searchText = [
+      inventoryItemTitle(it),
+      it.marque,
+      it.marque_reference,
+      it.reference,
+      it.ean,
+      it.code_ean,
+    ]
+      .map((value) => String(value ?? ""))
+      .join(" ")
+      .toLowerCase();
     const matchesSearch = !searchTerm || searchText.includes(searchTerm.toLowerCase());
 
-    const qty = Number(it.quantite_disponible ?? 0);
+    const qty = Number(
+      it.disponible_reel ??
+        (Number(it.quantite_disponible ?? 0) - Number(it.quantite_reservee ?? 0)),
+    );
     const threshold = Number(it.seuil_reapprovisionnement ?? 0);
 
     if (!matchesSearch) return false;
@@ -414,9 +469,33 @@ export function OpticianInventory({
     return true;
   });
 
-  async function openHistory(stockId: string, productTitle: string) {
+  async function openHistory(
+    stockId: string,
+    productTitle: string,
+    item: Record<string, unknown>,
+  ) {
+    const stockDetails = {
+      sellingPrice:
+        item.prix_vente === null || item.prix_vente === undefined
+          ? null
+          : String(item.prix_vente),
+      purchasePrice:
+        item.prix_achat === null || item.prix_achat === undefined
+          ? null
+          : String(item.prix_achat),
+      margin:
+        item.marge_unitaire === null || item.marge_unitaire === undefined
+          ? null
+          : String(item.marge_unitaire),
+      available: Number(
+        item.disponible_reel ??
+          (Number(item.quantite_disponible ?? 0) - Number(item.quantite_reservee ?? 0)),
+      ),
+      reserved: Number(item.quantite_reservee ?? 0),
+    };
     setLoadingHistory(true);
-    setHistoryModal({ stockId, productTitle, movements: [] });
+    setHistoryError("");
+    setHistoryModal({ stockId, productTitle, movements: [], ...stockDetails });
     try {
       const res = await onLoadMovements(stockId);
       const movs = Array.isArray(res)
@@ -424,7 +503,18 @@ export function OpticianInventory({
         : (res as Record<string, unknown>)?.data && Array.isArray((res as Record<string, unknown>).data)
           ? ((res as Record<string, unknown>).data as Array<Record<string, unknown>>)
           : [];
-      setHistoryModal({ stockId, productTitle, movements: movs as Array<Record<string, unknown>> });
+      setHistoryModal({
+        stockId,
+        productTitle,
+        movements: movs as Array<Record<string, unknown>>,
+        ...stockDetails,
+      });
+    } catch (reason) {
+      setHistoryError(
+        reason instanceof Error
+          ? reason.message
+          : "Impossible de charger l’historique des mouvements.",
+      );
     } finally {
       setLoadingHistory(false);
     }
@@ -761,6 +851,9 @@ export function OpticianInventory({
     setSubmitting(true);
     setStockSubmitError("");
     try {
+      if (!isPurchasePriceValid) {
+        throw new Error('Le coût d’achat doit être un montant TND valide à trois décimales maximum.');
+      }
       if (
         uploadedFrameImage &&
         uploadedFrameImage.id !== frameImageUploadId
@@ -799,7 +892,10 @@ export function OpticianInventory({
         creationRequestId: creationRequestId.current,
         quantite_disponible: initialQty,
         seuil_reapprovisionnement: initialThreshold,
-        prix_vente: Number(sellingPrice),
+        prix_vente: normalizeSellingPrice(sellingPrice),
+        ...(purchasePrice
+          ? { prix_achat: normalizeSellingPrice(purchasePrice) }
+          : {}),
       });
       setNewStockOpen(false);
       setCatalogueStep(false);
@@ -819,6 +915,7 @@ export function OpticianInventory({
       setPaidSearchStarted(false);
       setExternalPersistenceWarning(false);
       setSellingPrice("");
+      setPurchasePrice("");
       creationRequestId.current = null;
     } catch (reason) {
       setStockSubmitError(
@@ -1133,7 +1230,64 @@ export function OpticianInventory({
             <h3>Registre des stocks magasin</h3>
             <p className="opt-card-sub">Gestion des quantités, alertes de réapprovisionnement et traçabilité</p>
           </div>
-          {canCreateStock && (
+          <div className="opt-row-action-group">
+            {onExportCsv && (
+              <button
+                className="button secondary"
+                type="button"
+                onClick={async () => {
+                  setCsvError("");
+                  try {
+                    await onExportCsv();
+                  } catch (reason) {
+                    setCsvError(
+                      reason instanceof Error
+                        ? reason.message
+                        : "Impossible d’exporter le fichier CSV.",
+                    );
+                  }
+                }}
+              >
+                Exporter CSV
+              </button>
+            )}
+            {canCreateStock && onImportCsv && (
+              <>
+                <input
+                  ref={csvFileInput}
+                  type="file"
+                  accept=".csv,text/csv"
+                  hidden
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    setCsvImporting(true);
+                    setCsvError("");
+                    try {
+                      await onImportCsv(file);
+                    } catch (reason) {
+                      setCsvError(
+                        reason instanceof Error
+                          ? reason.message
+                          : "Impossible d’importer le fichier CSV.",
+                      );
+                    } finally {
+                      event.target.value = "";
+                      setCsvImporting(false);
+                    }
+                  }}
+                />
+                <button
+                  className="button secondary"
+                  type="button"
+                  disabled={csvImporting}
+                  onClick={() => csvFileInput.current?.click()}
+                >
+                  {csvImporting ? "Importation…" : "Importer CSV"}
+                </button>
+              </>
+            )}
+            {canCreateStock && (
             <button
               className="button primary"
               onClick={() => {
@@ -1171,6 +1325,7 @@ export function OpticianInventory({
                 setPaidSelection(null);
                 setExternalPersistenceWarning(false);
                 setSellingPrice("");
+                setPurchasePrice("");
                 setFrameBrandReference("");
                 setNewStockOpen(true);
               }}
@@ -1178,10 +1333,12 @@ export function OpticianInventory({
             >
               <IconPlus height={16} width={16} /> Nouveau stock article
             </button>
-          )}
+            )}
+          </div>
         </div>
 
         <div className="opt-card-body">
+          {csvError && <p className="error-message" role="alert">{csvError}</p>}
           {/* Search & Tabs */}
           <div className="opt-filter-bar">
             <div className="opt-search-input-wrap">
@@ -1228,8 +1385,8 @@ export function OpticianInventory({
                   <tr>
                     <th>Article / Monture</th>
                     <th>Emplacement</th>
-                    <th>Disponible</th>
-                    <th>Réservé</th>
+                    <th>Prix de vente</th>
+                    <th>Disponible / Réservé</th>
                     <th>Seuil réappro.</th>
                     <th>État</th>
                     {!readOnly && <th style={{ textAlign: "right" }}>Actions directes</th>}
@@ -1246,8 +1403,11 @@ export function OpticianInventory({
                     const sku = String(
                       item.marque_reference || listingVar?.reference_magasin || "—",
                     );
-                    const qty = Number(item.quantite_disponible ?? 0);
+                    const physicalQty = Number(item.quantite_disponible ?? 0);
                     const reserved = Number(item.quantite_reservee ?? 0);
+                    const qty = Number(
+                      item.disponible_reel ?? physicalQty - reserved,
+                    );
                     const threshold = Number(item.seuil_reapprovisionnement ?? 0);
                     const hasCatalogueImage = Boolean(item.catalogueImageId);
                     const hasUploadedImage = Boolean(item.frameImageUploadId);
@@ -1275,13 +1435,45 @@ export function OpticianInventory({
                         <td data-label="Emplacement">
                           <span className="opt-location-chip">{String(loc?.nom || "Boutique")}</span>
                         </td>
+                        <td data-label="Prix de vente">
+                          <div className="opt-row-action-group">
+                            <strong>
+                              {typeof item.prix_vente === "string" ||
+                              typeof item.prix_vente === "number"
+                                ? formatCurrency(item.prix_vente, "TND")
+                                : "Non défini"}
+                            </strong>
+                            {!readOnly && (
+                              <button
+                                className="button secondary small"
+                                onClick={() =>
+                                  setPriceModal({
+                                    stockId: String(item.id),
+                                    title,
+                                    price:
+                                      item.prix_vente === null ||
+                                      item.prix_vente === undefined
+                                        ? ""
+                                        : String(item.prix_vente),
+                                  })
+                                }
+                                type="button"
+                              >
+                                {item.prix_vente === null ||
+                                item.prix_vente === undefined
+                                  ? "Définir"
+                                  : "Modifier"}
+                              </button>
+                            )}
+                          </div>
+                        </td>
                         <td data-label="Disponible">
                           <span className={`opt-qty-badge ${isOut ? "out" : isLow ? "low" : "ok"}`}>
-                            {qty}
+                            {qty} / {reserved}
                           </span>
-                        </td>
-                        <td data-label="Réservé">
-                          <span className="opt-reserved-val">{reserved}</span>
+                          <small className="opt-reserved-val">
+                            {physicalQty} en main
+                          </small>
                         </td>
                         <td data-label="Seuil réappro.">
                           {readOnly ? threshold : (
@@ -1303,9 +1495,9 @@ export function OpticianInventory({
                           {isOut ? (
                             <span className="opt-status-pill badge-rose">Rupture</span>
                           ) : isLow ? (
-                            <span className="opt-status-pill badge-amber">Alerte stock</span>
+                            <span className="opt-status-pill badge-amber">Stock bas</span>
                           ) : (
-                            <span className="opt-status-pill badge-emerald">Optimal</span>
+                            <span className="opt-status-pill badge-emerald">OK</span>
                           )}
                         </td>
                         {!readOnly && (
@@ -1324,21 +1516,58 @@ export function OpticianInventory({
                               )}
                               <button
                                 className="button secondary small"
-                                onClick={() => setMovementModal({
-                                  stockId: String(item.id),
-                                  productTitle: title,
-                                  currentQty: qty,
-                                })}
+                                onClick={() => {
+                                  setMovType("RECEPTION");
+                                  setMovQty(1);
+                                  setMovRef("");
+                                  setMovNote("");
+                                  setMovementCost("");
+                                  setMovementError("");
+                                  setTransferLocationId("");
+                                  setMovementModal({
+                                    stockId: String(item.id),
+                                    productTitle: title,
+                                    currentQty: physicalQty,
+                                    currentAvailable: qty,
+                                    currentReserved: reserved,
+                                    locationId: String(item.emplacement_id ?? loc?.id ?? ""),
+                                  });
+                                }}
                                 type="button"
                               >
-                                + Mouvement
+                                Réceptionner
                               </button>
                               <button
                                 className="button secondary small"
-                                onClick={() => openHistory(String(item.id), title)}
+                                type="button"
+                                onClick={() => {
+                                  setMovType("TRANSFERT");
+                                  setMovQty(1);
+                                  setMovRef("");
+                                  setMovNote("");
+                                  setMovementCost("");
+                                  setMovementError("");
+                                  setTransferLocationId("");
+                                  setMovementModal({
+                                    stockId: String(item.id),
+                                    productTitle: title,
+                                    currentQty: physicalQty,
+                                    currentAvailable: qty,
+                                    currentReserved: reserved,
+                                    locationId: String(item.emplacement_id ?? loc?.id ?? ""),
+                                  });
+                                }}
+                              >
+                                Transférer
+                              </button>
+                              <button
+                                className="button secondary small"
+                                onClick={() =>
+                                  openHistory(String(item.id), title, item)
+                                }
                                 type="button"
                               >
-                                Historique
+                                Fiche produit
                               </button>
                             </div>
                           </td>
@@ -1353,7 +1582,7 @@ export function OpticianInventory({
             <div className="opt-empty-state">
               <IconInventory height={36} width={36} />
               <h4>Aucun article en inventaire</h4>
-              <p>Ajoutez un premier article à votre inventaire magasin ci-dessus.</p>
+              <p>Ajoutez votre premier produit pour commencer à suivre les stocks et les prix.</p>
             </div>
           )}
         </div>
@@ -1369,7 +1598,17 @@ export function OpticianInventory({
                   <IconInventory height={18} width={18} />
                 </div>
                 <div>
-                  <h3>Enregistrer un mouvement de stock</h3>
+                  <h3>
+                    {movType === "TRANSFERT"
+                      ? "Transférer le stock"
+                      : movType === "RECEPTION"
+                      ? "Réceptionner du stock"
+                      : movType === "AJUSTEMENT"
+                        ? "Ajuster le stock"
+                        : movType === "ENDOMMAGE"
+                          ? "Déclarer un article endommagé"
+                          : "Enregistrer un retour"}
+                  </h3>
                   <p className="opt-modal-sub">{movementModal.productTitle}</p>
                 </div>
               </div>
@@ -1380,32 +1619,91 @@ export function OpticianInventory({
 
             <div className="opt-modal-body">
               <div className="opt-stock-current-bar">
-                <span>Stock physique actuel :</span>
-                <strong>{movementModal.currentQty} unités</strong>
+                <span>Disponible / réservé :</span>
+                <strong>
+                  {movementModal.currentAvailable} / {movementModal.currentReserved}
+                  {" "}(physique : {movementModal.currentQty})
+                </strong>
               </div>
 
               <div className="field">
                 <span>Type d&apos;opération</span>
-                <select value={movType} onChange={(e) => setMovType(e.target.value)}>
+                <select
+                  value={movType}
+                  onChange={(e) => {
+                    setMovType(e.target.value);
+                    setMovementError("");
+                  }}
+                >
                   <option value="RECEPTION">Livraison / Réception fournisseur (+)</option>
-                  <option value="VENTE">Vente directe comptoir (-)</option>
                   <option value="RETOUR">Retour / Reprise client (+)</option>
                   <option value="AJUSTEMENT">Ajustement inventaire physique</option>
                   <option value="ENDOMMAGE">Casse / Monture abîmée (-)</option>
-                  <option value="TRANSFERT_ENTRANT">Transfert entrant (+)</option>
-                  <option value="TRANSFERT_SORTANT">Transfert sortant (-)</option>
+                  <option value="TRANSFERT">Transférer vers un autre emplacement</option>
                 </select>
               </div>
 
+              {movType === "TRANSFERT" && (
+                <div className="field">
+                  <span>Emplacement de destination *</span>
+                  <select
+                    value={transferLocationId}
+                    onChange={(event) => setTransferLocationId(event.target.value)}
+                  >
+                    <option value="">Choisir un emplacement…</option>
+                    {locations
+                      .filter(
+                        (location) =>
+                          location.est_actif !== false &&
+                          String(location.id) !== movementModal.locationId,
+                      )
+                      .map((location) => (
+                        <option key={String(location.id)} value={String(location.id)}>
+                          {String(location.nom)}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
               <div className="field">
-                <span>Quantité du mouvement</span>
+                <span>
+                  {movType === "AJUSTEMENT"
+                    ? "Nouvelle quantité physique"
+                    : "Quantité"}
+                </span>
                 <input
                   type="number"
-                  min={1}
+                  min={movType === "AJUSTEMENT" ? 0 : 1}
                   value={movQty}
-                  onChange={(e) => setMovQty(Math.max(1, Number(e.target.value)))}
+                  onChange={(e) =>
+                    setMovQty(
+                      Math.max(
+                        movType === "AJUSTEMENT" ? 0 : 1,
+                        Number(e.target.value),
+                      ),
+                    )
+                  }
                 />
               </div>
+
+              {movType === "RECEPTION" && (
+                <div className="field">
+                  <span>Coût d’achat unitaire (TND, facultatif)</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={movementCost}
+                    onChange={(event) => setMovementCost(event.target.value)}
+                    aria-invalid={
+                      Boolean(movementCost) &&
+                      !/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/.test(
+                        normalizeSellingPrice(movementCost),
+                      )
+                    }
+                  />
+                </div>
+              )}
 
               <div className="field">
                 <span>Référence (n° bon de livraison, facture...)</span>
@@ -1417,14 +1715,19 @@ export function OpticianInventory({
               </div>
 
               <div className="field">
-                <span>Note interne / Remarque</span>
+                <span>
+                  Note interne{movType === "AJUSTEMENT" || movType === "ENDOMMAGE" ? " *" : ""} / Remarque
+                </span>
                 <textarea
                   value={movNote}
                   onChange={(e) => setMovNote(e.target.value)}
-                  placeholder="Ex: Réception commande fournisseur Luxottica."
+                  placeholder="Motif de l’ajustement ou du dommage."
                   rows={2}
                 />
               </div>
+              {movementError && (
+                <p className="error-message" role="alert">{movementError}</p>
+              )}
             </div>
 
             <div className="opt-modal-footer">
@@ -1433,24 +1736,84 @@ export function OpticianInventory({
               </button>
               <button
                 className="button primary"
-                disabled={submitting}
+                disabled={
+                  submitting ||
+                  (movType === "RECEPTION" && !onReceiveStock) ||
+                  (movType === "AJUSTEMENT" && !onAdjustStock) ||
+                  (movType === "TRANSFERT" &&
+                    (!transferLocationId ||
+                      transferLocationId === movementModal.locationId ||
+                      !onTransferStock)) ||
+                  ((movType === "AJUSTEMENT" || movType === "ENDOMMAGE") &&
+                    !movNote.trim()) ||
+                  (movType === "RECEPTION" &&
+                    Boolean(movementCost) &&
+                    !/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/.test(
+                      normalizeSellingPrice(movementCost),
+                    ))
+                }
                 onClick={async () => {
                   setSubmitting(true);
                   try {
-                    await onApplyMovement(movementModal.stockId, {
-                      type: movType,
-                      quantite: movQty,
-                      reference: movRef || undefined,
-                      note: movNote || undefined,
-                    });
+                    if (movType === "TRANSFERT" && onTransferStock) {
+                      await onTransferStock(
+                        movementModal.stockId,
+                        transferLocationId,
+                        movQty,
+                      );
+                    } else if (movType === "TRANSFERT") {
+                      throw new Error(
+                        "Le transfert de stock n’est pas disponible pour votre compte.",
+                      );
+                    } else if (movType === "RECEPTION" && onReceiveStock) {
+                      await onReceiveStock(movementModal.stockId, {
+                        quantite: movQty,
+                        cout_unitaire: movementCost
+                          ? normalizeSellingPrice(movementCost)
+                          : undefined,
+                        reference: movRef || undefined,
+                      });
+                    } else if (movType === "AJUSTEMENT" && onAdjustStock) {
+                      await onAdjustStock(
+                        movementModal.stockId,
+                        movQty,
+                        movNote.trim(),
+                      );
+                    } else if (
+                      movType === "RECEPTION" ||
+                      movType === "AJUSTEMENT"
+                    ) {
+                      throw new Error(
+                        "Cette opération n’est pas disponible pour votre compte.",
+                      );
+                    } else {
+                      await onApplyMovement(movementModal.stockId, {
+                        type: movType,
+                        quantite: movQty,
+                        reference: movRef || undefined,
+                        note: movNote.trim() || undefined,
+                      });
+                    }
                     setMovementModal(null);
+                  } catch (reason) {
+                    setMovementError(
+                      reason instanceof Error
+                        ? reason.message
+                        : "Impossible d’enregistrer ce mouvement.",
+                    );
                   } finally {
                     setSubmitting(false);
                   }
                 }}
                 type="button"
               >
-                {submitting ? "Application…" : "Valider le mouvement"}
+                {submitting
+                  ? "Application…"
+                  : movType === "RECEPTION"
+                    ? "Réceptionner"
+                    : movType === "TRANSFERT"
+                      ? "Transférer"
+                    : "Valider"}
               </button>
             </div>
           </div>
@@ -1477,14 +1840,58 @@ export function OpticianInventory({
             </div>
 
             <div className="opt-modal-body">
-              {loadingHistory ? (
+              <div className="opt-stock-current-bar">
+                <span>Disponible / réservé :</span>
+                <strong>
+                  {historyModal.available} / {historyModal.reserved} unités
+                </strong>
+              </div>
+              <div className="opt-history-list">
+                <div className="opt-history-item">
+                  <div className="opt-history-mid">
+                    <strong>Prix de vente</strong>
+                    <span>
+                      {historyModal.sellingPrice === null
+                        ? "Non défini"
+                        : formatCurrency(historyModal.sellingPrice, "TND")}
+                    </span>
+                  </div>
+                  <div className="opt-history-mid">
+                    <strong>Prix d’achat</strong>
+                    <span>
+                      {historyModal.purchasePrice === null
+                        ? "Non défini"
+                        : formatCurrency(historyModal.purchasePrice, "TND")}
+                    </span>
+                  </div>
+                  <div className="opt-history-mid">
+                    <strong>Marge unitaire</strong>
+                    <span>
+                      {historyModal.margin === null
+                        ? "Non calculée"
+                        : formatCurrency(historyModal.margin, "TND")}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <h4>Historique des mouvements</h4>
+              {historyError ? (
+                <p className="error-message" role="alert">{historyError}</p>
+              ) : loadingHistory ? (
                 <div className="opt-loading-skeleton">Chargement des mouvements…</div>
               ) : historyModal.movements.length > 0 ? (
                 <div className="opt-history-list">
                   {historyModal.movements.map((m, idx) => {
                     const badge = getMovementTypeBadge(m.type as string);
                     const delta = Number(m.quantite ?? 0);
-                    const isPlus = ["RECEPTION", "RETOUR", "AJUSTEMENT", "TRANSFERT_ENTRANT"].includes(String(m.type));
+                    const isAdjustmentIncrease =
+                      m.type === "AJUSTEMENT" &&
+                      Number(m.quantite_suivante ?? 0) >=
+                        Number(m.quantite_precedente ?? 0);
+                    const isPlus =
+                      ["RECEPTION", "RETOUR", "TRANSFERT_ENTRANT"].includes(
+                        String(m.type),
+                      ) || isAdjustmentIncrease;
 
                     return (
                       <div key={m.id as string || idx} className="opt-history-item">
@@ -2504,11 +2911,10 @@ export function OpticianInventory({
               ) : null}
 
               <div className="field">
-                <span>Prix de vente unitaire{currency ? ` (${currency})` : ""} *</span>
+                <span>Prix de vente unitaire (TND) *</span>
                 <input
-                  type="number"
-                  min="0.001"
-                  step="0.001"
+                  type="text"
+                  inputMode="decimal"
                   value={sellingPrice}
                   onChange={(event) => setSellingPrice(event.target.value)}
                   required
@@ -2516,6 +2922,22 @@ export function OpticianInventory({
                 />
                 <small>Prix d’une unité, dans la devise de la boutique.</small>
                 {sellingPrice && !isSellingPriceValid && (
+                  <small className="error-message" role="alert">
+                    Saisissez un montant positif avec au plus trois décimales.
+                  </small>
+                )}
+              </div>
+
+              <div className="field">
+                <span>Prix d’achat unitaire (TND)</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={purchasePrice}
+                  onChange={(event) => setPurchasePrice(event.target.value)}
+                  aria-invalid={Boolean(purchasePrice) && !isPurchasePriceValid}
+                />
+                {purchasePrice && !isPurchasePriceValid && (
                   <small className="error-message" role="alert">
                     Saisissez un montant positif avec au plus trois décimales.
                   </small>
@@ -3463,7 +3885,120 @@ export function OpticianInventory({
           </div>
         </div>
       )}
+      {priceModal && (
+        <InventoryPriceModal
+          key={priceModal.stockId}
+          price={priceModal.price}
+          productTitle={priceModal.title}
+          currency="TND"
+          onClose={() => setPriceModal(null)}
+          onSave={async (price) => {
+            await onUpdateStock(priceModal.stockId, { prix_vente: price });
+            setPriceModal(null);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function InventoryPriceModal({
+  price,
+  productTitle,
+  currency,
+  onClose,
+  onSave,
+}: {
+  price: string;
+  productTitle: string;
+  currency: string;
+  onClose: () => void;
+  onSave: (price: string) => Promise<void>;
+}) {
+  const [value, setValue] = useState(price);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  return (
+    <div
+      className="opt-modal-overlay"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !saving) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="inventory-price-title"
+    >
+      <div className="opt-modal-card" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="opt-modal-header">
+          <div>
+            <h3 id="inventory-price-title">Prix de vente</h3>
+            <p className="opt-modal-sub">{productTitle}</p>
+          </div>
+          <button
+            aria-label="Fermer la modification du prix"
+            className="opt-modal-close"
+            disabled={saving}
+            onClick={onClose}
+            type="button"
+          >
+            <IconX height={18} width={18} />
+          </button>
+        </div>
+        <div className="opt-modal-body">
+          {error && <p className="error-message" role="alert">{error}</p>}
+          <label className="field">
+            <span>Prix unitaire ({currency})</span>
+            <input
+              autoFocus
+              inputMode="decimal"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              aria-invalid={Boolean(value) && !isValidSellingPrice(value)}
+            />
+          </label>
+          {value && !isValidSellingPrice(value) && (
+            <small className="error-message" role="alert">
+              Saisissez un montant positif avec au plus trois décimales.
+            </small>
+          )}
+        </div>
+        <div className="opt-modal-footer">
+          <button className="button secondary" disabled={saving} onClick={onClose} type="button">
+            Annuler
+          </button>
+          <button
+            className="button primary"
+            disabled={saving || !isValidSellingPrice(value)}
+            onClick={async () => {
+              setSaving(true);
+              setError("");
+              try {
+                await onSave(normalizeSellingPrice(value));
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : "Impossible d’enregistrer le prix.");
+              } finally {
+                setSaving(false);
+              }
+            }}
+            type="button"
+          >
+            {saving ? "Enregistrement…" : "Enregistrer"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function normalizeSellingPrice(value: string): string {
+  return value.trim().replace(",", ".");
+}
+
+function isValidSellingPrice(value: string): boolean {
+  const normalized = normalizeSellingPrice(value);
+  return (
+    /^(?=.*[1-9])\d{1,9}(?:\.\d{1,3})?$/.test(normalized)
   );
 }
 

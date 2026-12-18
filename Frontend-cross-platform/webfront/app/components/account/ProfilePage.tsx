@@ -8,7 +8,6 @@ import { useAuth } from "@/lib/auth-context";
 import { employeeService, type EmployeeStore } from "@/services/employee.service";
 import { ordersService } from "@/services/orders.service";
 import { usersService } from "@/services/users.service";
-import { storesService } from "@/services/stores.service";
 import type { JsonRecord } from "@/services/api";
 
 type OrderPage = { data: JsonRecord[]; meta: { total: number } };
@@ -24,7 +23,6 @@ export default function ProfilePage() {
     langue_preferee: "fr",
   });
   const [store, setStore] = useState<EmployeeStore | null>(null);
-  const [shopName, setShopName] = useState("");
   const [orders, setOrders] = useState<OrderPage | null>(null);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
@@ -67,7 +65,6 @@ export default function ProfilePage() {
           ) ?? stores[0];
           if (!membership) return;
           setStore(membership);
-          setShopName(membership.store.nom);
           const storeOrders = await ordersService.sellerProfileOrders(
             membership.storeId,
             1,
@@ -156,32 +153,11 @@ export default function ProfilePage() {
     setSaving(true);
     setError("");
     setNotice("");
-    let shopNameSaved = false;
     try {
-      const shopNameChanged = Boolean(
-        isVendor &&
-          store?.permissions.includes("shop.update") &&
-          shopName.trim() !== store.store.nom,
-      );
-      if (isVendor && !store) {
-        throw new Error("Aucune boutique active n’est associée à ce compte.");
-      }
-      if (shopNameChanged && store) {
-        await storesService.update(store.storeId, { nom: shopName.trim() });
-        shopNameSaved = true;
-        setStore((current) =>
-          current
-            ? { ...current, store: { ...current.store, nom: shopName.trim() } }
-            : current,
-        );
-      }
-
       const updated = await usersService.updateMe({
         prenom: values.prenom.trim(),
         nom: values.nom.trim(),
-        ...(!isVendor
-          ? { nom_utilisateur: values.nom_utilisateur.trim() || null }
-          : {}),
+        nom_utilisateur: values.nom_utilisateur.trim() || null,
         telephone: values.telephone.trim() || null,
         langue_preferee: values.langue_preferee.trim() || "fr",
       });
@@ -199,11 +175,7 @@ export default function ProfilePage() {
       });
       setNotice("Votre profil a été mis à jour.");
     } catch (cause: unknown) {
-      setError(
-        shopNameSaved
-          ? `Le nom de la boutique a été enregistré, mais le profil n’a pas pu être mis à jour : ${messageOf(cause)}`
-          : messageOf(cause),
-      );
+      setError(messageOf(cause));
     } finally {
       setSaving(false);
     }
@@ -245,24 +217,10 @@ export default function ProfilePage() {
               <span className="mb-2 block text-sm font-semibold">Nom</span>
               <input required maxLength={100} value={values.nom} onChange={(event) => setField("nom", event.target.value)} className={inputClass} />
             </label>
-            {isVendor ? (
-              <label>
-                <span className="mb-2 block text-sm font-semibold">Nom de la boutique</span>
-                <input
-                  required
-                  maxLength={160}
-                  disabled={!store?.permissions.includes("shop.update")}
-                  value={shopName}
-                  onChange={(event) => setShopName(event.target.value)}
-                  className={inputClass}
-                />
-              </label>
-            ) : (
-              <label>
-                <span className="mb-2 block text-sm font-semibold">Nom d’utilisateur</span>
-                <input maxLength={50} value={values.nom_utilisateur} onChange={(event) => setField("nom_utilisateur", event.target.value)} className={inputClass} />
-              </label>
-            )}
+            <label>
+              <span className="mb-2 block text-sm font-semibold">Nom d’utilisateur</span>
+              <input maxLength={50} value={values.nom_utilisateur} onChange={(event) => setField("nom_utilisateur", event.target.value)} className={inputClass} />
+            </label>
             <label>
               <span className="mb-2 block text-sm font-semibold">Téléphone</span>
               <input type="tel" maxLength={30} value={values.telephone} onChange={(event) => setField("telephone", event.target.value)} className={inputClass} />

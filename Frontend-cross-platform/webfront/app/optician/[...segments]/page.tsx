@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { WorkspacePage } from "@/app/components/workspace/WorkspacePage";
 
 const opticianSections = new Set([
@@ -8,14 +8,10 @@ const opticianSections = new Set([
   "inventory",
   "appointments",
   "customers",
-  "products",
   "members",
   "locations",
-  "store",
   "transactions",
   "activity",
-  "settings",
-  "profile",
   "setup",
 ]);
 
@@ -26,6 +22,10 @@ async function OpticianWorkspaceContent({
 }) {
   const { segments } = await params;
   const [section, resourceId, ...extraSegments] = segments;
+
+  if (["products", "store", "settings", "profile"].includes(section ?? "")) {
+    redirect("/optician/dashboard");
+  }
 
   if (!section || !opticianSections.has(section) || extraSegments.length > 0) {
     notFound();

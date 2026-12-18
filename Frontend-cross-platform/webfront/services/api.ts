@@ -77,14 +77,43 @@ export async function apiRequest<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  let response: Response;
-  try {
-    response = await fetch(apiUrl(path), {
-      ...init,
-      headers,
-      cache: "no-store",
-    });
-  } catch {
+  const method = (init.method ?? "GET").toUpperCase();
+  const transientRetryLimit = method === "GET" || method === "HEAD" ? 5 : 0;
+  let response: Response | undefined;
+
+  for (let attempt = 0; attempt <= transientRetryLimit; attempt += 1) {
+    response = undefined;
+    try {
+      response = await fetch(apiUrl(path), {
+        ...init,
+        headers,
+        cache: "no-store",
+      });
+    } catch {
+      if (attempt === transientRetryLimit) {
+        throw new ApiError(
+          0,
+          `Impossible de joindre l’API à ${apiUrl(path)}. Vérifiez que le backend est bien démarré et que LUNETTY_API_PROXY_TARGET pointe vers le bon service.`,
+        );
+      }
+    }
+
+    if (
+      response &&
+      (![502, 503, 504].includes(response.status) &&
+        (response.status !== 500 || attempt === transientRetryLimit))
+    ) {
+      break;
+    }
+
+    if (attempt < transientRetryLimit) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(500 * 2 ** attempt, 4_000)),
+      );
+    }
+  }
+
+  if (!response) {
     throw new ApiError(
       0,
       `Impossible de joindre l’API à ${apiUrl(path)}. Vérifiez que le backend est bien démarré et que LUNETTY_API_PROXY_TARGET pointe vers le bon service.`,

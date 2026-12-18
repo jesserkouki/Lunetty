@@ -36,9 +36,15 @@ import {
 import { PaginationDto } from '../common/dto/pagination.dto';
 import { CreateStockDto } from './dto/create-stock.dto';
 import { CreateStockMovementDto } from './dto/create-stock-movement.dto';
+import { AdjustStockDto } from './dto/adjust-stock.dto';
+import { DamageStockDto } from './dto/damage-stock.dto';
 import { InventoryQueryDto } from './dto/inventory-query.dto';
+import { ReceiveStockDto } from './dto/receive-stock.dto';
+import { TransferStockDto } from './dto/transfer-stock.dto';
 import { UpdateStockDto } from './dto/update-stock.dto';
 import { InventoryService } from './inventory.service';
+import { InventoryCsvService } from './inventory-csv.service';
+import { StockService } from './stock.service';
 import {
   ReferenceScanService,
   ReferenceScanUpload,
@@ -52,8 +58,10 @@ import {
 export class InventoryController {
   constructor(
     private readonly inventory: InventoryService,
+    private readonly inventoryCsv: InventoryCsvService,
     private readonly referenceScan: ReferenceScanService,
     private readonly frameImages: FrameImageUploadService,
+    private readonly stock: StockService,
   ) {}
 
   @Get()
@@ -65,7 +73,7 @@ export class InventoryController {
     @Param('storeId', ParseUUIDPipe) storeId: string,
     @Query() query: InventoryQueryDto,
   ) {
-    return this.inventory.list(user.id, storeId, query, query.locationId);
+    return this.inventory.list(user.id, storeId, query);
   }
 
   @Post()
@@ -78,6 +86,37 @@ export class InventoryController {
     @Body() input: CreateStockDto,
   ) {
     return this.inventory.create(user.id, storeId, input);
+  }
+
+  @Get('export.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="inventaire.csv"')
+  async exportCsv(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Query() query: InventoryQueryDto,
+  ) {
+    const csv = await this.inventoryCsv.exportCsv(user.id, storeId, query);
+    return new StreamableFile(Buffer.from(`\uFEFF${csv}`, 'utf8'));
+  }
+
+  @Post('import.csv')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: { file: { type: 'string', format: 'binary' } },
+      required: ['file'],
+    },
+  })
+  async importCsv(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @UploadedFile() file: { buffer: Buffer } | undefined,
+  ) {
+    if (!file) throw new BadRequestException('Sélectionnez un fichier CSV.');
+    return this.inventoryCsv.importCsv(user.id, storeId, file.buffer.toString('utf8'));
   }
 
   @Post('scan-reference')
@@ -187,6 +226,22 @@ export class InventoryController {
     );
   }
 
+  @Post('transfer')
+  @ApiOperation({ summary: 'Transfer stock between active locations in a store' })
+  transfer(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Body() input: TransferStockDto,
+  ) {
+    return this.stock.transferer(
+      user.id,
+      storeId,
+      input.source_stock_id,
+      input.emplacement_dest_id,
+      input.quantite,
+    );
+  }
+
   @Delete('frame-images/:imageId')
   @ApiOperation({
     summary: 'Delete an unlinked, unapproved uploaded frame image',
@@ -208,6 +263,57 @@ export class InventoryController {
     @Param('stockId', ParseUUIDPipe) stockId: string,
   ) {
     return this.inventory.find(user.id, storeId, stockId);
+  }
+
+  @Post(':stockId/receipt')
+  receive(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('stockId', ParseUUIDPipe) stockId: string,
+    @Body() input: ReceiveStockDto,
+  ) {
+    return this.stock.recevoir(
+      user.id,
+      storeId,
+      stockId,
+      input.quantite,
+      input.cout_unitaire,
+      input.reference,
+      input.note,
+    );
+  }
+
+  @Post(':stockId/adjustment')
+  adjust(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('stockId', ParseUUIDPipe) stockId: string,
+    @Body() input: AdjustStockDto,
+  ) {
+    return this.stock.ajuster(
+      user.id,
+      storeId,
+      stockId,
+      input.nouvelle_quantite,
+      input.note,
+    );
+  }
+
+  @Post(':stockId/damage')
+  damage(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('stockId', ParseUUIDPipe) stockId: string,
+    @Body() input: DamageStockDto,
+  ) {
+    return this.stock.endommager(
+      user.id,
+      storeId,
+      stockId,
+      input.quantite,
+      input.note,
+      input.reference,
+    );
   }
 
   @Patch(':stockId')

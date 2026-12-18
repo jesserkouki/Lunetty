@@ -3,15 +3,15 @@
 import { useState } from "react";
 import { IconCheck } from "../ui/Icons";
 
-interface OpticianProfileProps {
+interface SellerProfileFormProps {
   profileData: unknown;
   onUpdateProfile: (input: Record<string, unknown>) => Promise<void>;
 }
 
-export function OpticianProfile({
+export function SellerProfileForm({
   profileData,
   onUpdateProfile,
-}: OpticianProfileProps) {
+}: SellerProfileFormProps) {
   const profile = (profileData ?? {}) as Record<string, unknown>;
 
   const [title, setTitle] = useState(String(profile.titre_professionnel || ""));
@@ -20,11 +20,13 @@ export function OpticianProfile({
 
   const [submitting, setSubmitting] = useState(false);
   const [successNotice, setSuccessNotice] = useState(false);
+  const [formError, setFormError] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     setSuccessNotice(false);
+    setFormError("");
     try {
       await onUpdateProfile({
         titre_professionnel: title || undefined,
@@ -33,6 +35,8 @@ export function OpticianProfile({
       });
       setSuccessNotice(true);
       setTimeout(() => setSuccessNotice(false), 4000);
+    } catch (cause) {
+      setFormError(cause instanceof Error ? cause.message : "Impossible d’enregistrer le profil professionnel.");
     } finally {
       setSubmitting(false);
     }
@@ -55,6 +59,7 @@ export function OpticianProfile({
             <IconCheck height={16} width={16} /> Profil vendeur mis à jour avec succès.
           </div>
         )}
+        {formError && <p className="error-message" role="alert">{formError}</p>}
 
         <form onSubmit={handleSubmit}>
           <div className="opt-card-body">

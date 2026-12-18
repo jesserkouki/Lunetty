@@ -1,12 +1,11 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsInt,
-  IsNumber,
   IsOptional,
+  IsString,
   IsUUID,
-  Max,
+  Matches,
   Min,
 } from 'class-validator';
 
@@ -18,16 +17,14 @@ export class UpdateStockDto {
   seuil_reapprovisionnement?: number;
 
   @ApiPropertyOptional({
-    minimum: 0.001,
-    maximum: 999999999.999,
+    type: String,
+    example: '120.000',
     description: 'Selling price per unit in the store currency',
   })
-  @Type(() => Number)
   @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 3 })
-  @Min(0.001)
-  @Max(999999999.999)
-  prix_vente?: number;
+  @IsString()
+  @Matches(/^(?=.*[1-9])\d{1,9}(?:\.\d{1,3})?$/)
+  prix_vente?: string;
 
   @ApiPropertyOptional({
     description: 'Whether this frame stock item is published to the public shop',

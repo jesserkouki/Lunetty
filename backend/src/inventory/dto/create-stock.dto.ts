@@ -14,7 +14,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Max,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -131,13 +131,21 @@ export class CreateStockDto {
   seuil_reapprovisionnement = 0;
 
   @ApiProperty({
-    minimum: 0.001,
-    maximum: 999999999.999,
+    type: String,
+    example: '120.000',
     description: 'Selling price per unit in the store currency',
   })
-  @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 3 })
-  @Min(0.001)
-  @Max(999999999.999)
-  prix_vente!: number;
+  @IsString()
+  @Matches(/^(?=.*[1-9])\d{1,9}(?:\.\d{1,3})?$/)
+  prix_vente!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    example: '70.000',
+    description: 'Purchase cost per unit in TND',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/)
+  prix_achat?: string;
 }

@@ -4,13 +4,27 @@ import { PrismaService } from '../prisma/prisma.service';
 import { OpticiansService } from './opticians.service';
 
 describe('OpticiansService', () => {
+  const profilOpticien = { upsert: jest.fn(), findUnique: jest.fn() };
+  const tx = { profilOpticien };
   const prisma = {
     membreMagasin: { findFirst: jest.fn() },
-    profilOpticien: { upsert: jest.fn(), findUnique: jest.fn() },
+    profilOpticien,
+    $transaction: jest.fn(),
   };
-  const service = new OpticiansService(prisma as unknown as PrismaService);
+  const audit = { record: jest.fn() };
+  const service = new OpticiansService(
+    prisma as unknown as PrismaService,
+    audit as never,
+  );
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.$transaction.mockImplementation(
+      (operation: (transaction: typeof tx) => Promise<unknown>) =>
+        operation(tx),
+    );
+    profilOpticien.findUnique.mockResolvedValue(null);
+  });
 
   it('requires an active owner or optician membership before creating a profile', async () => {
     prisma.membreMagasin.findFirst.mockResolvedValue(null);
@@ -28,11 +42,17 @@ describe('OpticiansService', () => {
       }),
     );
     expect(prisma.profilOpticien.upsert).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it('allows an active store owner to update their optician profile', async () => {
-    prisma.membreMagasin.findFirst.mockResolvedValue({ id: 'membership-id' });
-    prisma.profilOpticien.upsert.mockResolvedValue({ utilisateur_id: 'user-id' });
+  it('allows an active store owner to update their global optician profile', async () => {
+    prisma.membreMagasin.findFirst.mockResolvedValue({
+      id: 'membership-id',
+    });
+    prisma.profilOpticien.upsert.mockResolvedValue({
+      id: 'profile-id',
+      utilisateur_id: 'user-id',
+    });
 
     await service.updateMe('user-id', { titre_professionnel: 'Optician' });
 
@@ -46,11 +66,26 @@ describe('OpticiansService', () => {
       }),
     );
     expect(prisma.profilOpticien.upsert).toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'user-id',
+        action: 'optician.profile_updated',
+        entityId: 'profile-id',
+      }),
+    );
+    const auditEvent = audit.record.mock.calls[0][1] as Record<string, unknown>;
+    expect(auditEvent).not.toHaveProperty('storeId');
   });
 
   it('upserts only the authenticated optician profile', async () => {
-    prisma.membreMagasin.findFirst.mockResolvedValue({ id: 'membership-id' });
-    prisma.profilOpticien.upsert.mockResolvedValue({ utilisateur_id: 'user-id' });
+    prisma.membreMagasin.findFirst.mockResolvedValue({
+      id: 'membership-id',
+    });
+    prisma.profilOpticien.upsert.mockResolvedValue({
+      id: 'profile-id',
+      utilisateur_id: 'user-id',
+    });
 
     await service.updateMe('user-id', { titre_professionnel: 'Optician' });
 

@@ -12,23 +12,25 @@ import BrandingImageEditor from "./BrandingImageEditor";
 
 type BrandingImageType = "logo" | "cover";
 
-const UNSAVED_CHANGES_MESSAGE = "Vous avez des modifications non enregistrées. Quitter cette page sans les enregistrer ?";
-
-interface OpticianStoreProps {
+interface StoreSettingsFormProps {
   storeData: unknown;
   storeId?: string;
+  canArchive: boolean;
   onUpdateStore: (input: Record<string, unknown>) => Promise<void>;
   onUploadImage: (type: "logo" | "cover", file: File) => Promise<string>;
   onArchiveStore: () => Promise<void>;
+  onDirtyChange: (dirty: boolean) => void;
 }
 
-export function OpticianStore({
+export function StoreSettingsForm({
   storeData,
   storeId,
+  canArchive,
   onUpdateStore,
   onUploadImage,
   onArchiveStore,
-}: OpticianStoreProps) {
+  onDirtyChange,
+}: StoreSettingsFormProps) {
   const store = (storeData ?? {}) as Record<string, unknown>;
 
   const nom = String(store.nom || "");
@@ -58,6 +60,7 @@ export function OpticianStore({
 
   const [submitting, setSubmitting] = useState(false);
   const [successNotice, setSuccessNotice] = useState(false);
+  const [formError, setFormError] = useState("");
   const [uploadingImage, setUploadingImage] = useState<BrandingImageType | null>(null);
   const [uploadError, setUploadError] = useState("");
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -66,58 +69,8 @@ export function OpticianStore({
   const coverInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!hasUnsavedChanges) return;
-
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    const currentUrl = window.location.href;
-    const handlePopState = (event: PopStateEvent) => {
-      if (window.confirm(UNSAVED_CHANGES_MESSAGE)) return;
-      event.stopImmediatePropagation();
-      window.history.pushState(window.history.state, "", currentUrl);
-    };
-    const handleLinkClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      if (!(event.target instanceof Element)) return;
-      const link = event.target.closest("a[href]");
-      if (!(link instanceof HTMLAnchorElement) || link.target === "_blank" || link.hasAttribute("download")) return;
-
-      const destination = new URL(link.href, window.location.href);
-      if (
-        destination.pathname === window.location.pathname &&
-        destination.search === window.location.search
-      ) return;
-      if (window.confirm(UNSAVED_CHANGES_MESSAGE)) return;
-
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    };
-    const handleStoreChange = (event: Event) => {
-      const select = event.target;
-      if (
-        !(select instanceof HTMLSelectElement) ||
-        select.getAttribute("aria-label") !== "Boutique active" ||
-        window.confirm(UNSAVED_CHANGES_MESSAGE)
-      ) return;
-
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      select.value = storeId ?? "";
-    };
-
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    window.addEventListener("popstate", handlePopState, true);
-    document.addEventListener("click", handleLinkClick, true);
-    document.addEventListener("change", handleStoreChange, true);
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-      window.removeEventListener("popstate", handlePopState, true);
-      document.removeEventListener("click", handleLinkClick, true);
-      document.removeEventListener("change", handleStoreChange, true);
-    };
-  }, [hasUnsavedChanges, storeId]);
+    onDirtyChange(hasUnsavedChanges);
+  }, [hasUnsavedChanges, onDirtyChange]);
 
   function openImageEditor(type: BrandingImageType, file?: File) {
     if (!file) return;
@@ -146,6 +99,7 @@ export function OpticianStore({
     e.preventDefault();
     setSubmitting(true);
     setSuccessNotice(false);
+    setFormError("");
     try {
       await onUpdateStore({
         description,
@@ -160,6 +114,8 @@ export function OpticianStore({
       setHasUnsavedChanges(false);
       setSuccessNotice(true);
       setTimeout(() => setSuccessNotice(false), 4000);
+    } catch (cause) {
+      setFormError(cause instanceof Error ? cause.message : "Impossible d’enregistrer les paramètres.");
     } finally {
       setSubmitting(false);
     }
@@ -172,6 +128,8 @@ export function OpticianStore({
         {publicStoreHref && (
           <Link
             href={publicStoreHref}
+            target="_blank"
+            rel="noreferrer"
             className="absolute right-4 top-4 z-[3] inline-flex min-h-11 items-center gap-2 rounded-full bg-[#f4efe5] px-4 text-sm font-semibold text-stone-900 shadow-md transition hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:right-6 sm:top-6"
           >
             <ExternalLink aria-hidden="true" className="h-4 w-4" />
@@ -215,6 +173,7 @@ export function OpticianStore({
           <IconCheck height={16} width={16} /> Informations de la boutique mises à jour avec succès.
         </div>
       )}
+      {formError && <p className="error-message" role="alert">{formError}</p>}
       {uploadError && <p className="opt-upload-error" role="alert">{uploadError}</p>}
 
       {/* Store Settings Form */}
@@ -409,26 +368,33 @@ export function OpticianStore({
             </button>
           </div>
 
-          <div className="opt-card danger-zone">
-            <div className="opt-card-header">
-              <div>
-                <h4 className="danger-title">Fermer la boutique</h4>
-                <p className="opt-card-sub">La boutique sera retirée de votre espace actif. Ses données resteront conservées dans Lunetty.</p>
+          {canArchive && (
+            <div className="opt-card danger-zone">
+              <div className="opt-card-header">
+                <div>
+                  <h4 className="danger-title">Fermer la boutique</h4>
+                  <p className="opt-card-sub">La boutique sera retirée de votre espace actif. Ses données resteront conservées dans Lunetty.</p>
+                </div>
+                <button
+                  className="button danger"
+                  onClick={async () => {
+                    if (hasUnsavedChanges && !window.confirm("Vous avez des modifications non enregistrées. Fermer sans les enregistrer ?")) return;
+                    if (window.confirm("Fermer cette boutique ? Elle ne sera plus active ni visible dans votre espace de gestion. Ses données resteront conservées dans Lunetty.")) {
+                      setFormError("");
+                      try {
+                        await onArchiveStore();
+                      } catch (cause) {
+                        setFormError(cause instanceof Error ? cause.message : "Impossible de fermer cette boutique.");
+                      }
+                    }
+                  }}
+                  type="button"
+                >
+                  Fermer la boutique
+                </button>
               </div>
-              <button
-                className="button danger"
-                onClick={async () => {
-                  if (hasUnsavedChanges && !window.confirm(UNSAVED_CHANGES_MESSAGE)) return;
-                  if (window.confirm("Fermer cette boutique ? Elle ne sera plus active ni visible dans votre espace de gestion. Ses données resteront conservées dans Lunetty.")) {
-                    await onArchiveStore();
-                  }
-                }}
-                type="button"
-              >
-                Fermer la boutique
-              </button>
             </div>
-          </div>
+          )}
         </div>
       </form>
       {imageEdit && (

@@ -16,7 +16,6 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { PaginationDto } from '../common/dto/pagination.dto';
 import { CreateStoreListingDto } from './dto/create-store-listing.dto';
 import { UpdateStoreListingDto } from './dto/update-store-listing.dto';
-import { CreateListingVariantDto } from './dto/create-listing-variant.dto';
 import { UpdateListingVariantDto } from './dto/update-listing-variant.dto';
 import { StoreListingsService } from './store-listings.service';
 
@@ -69,20 +68,6 @@ export class StoreListingsController {
     @Body() input: UpdateStoreListingDto,
   ) {
     return this.listings.update(user.id, storeId, listingId, input);
-  }
-
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @Post(':listingId/variants')
-  @ApiOperation({ summary: 'Add a priced product variant to a store listing' })
-  @ApiParam({ name: 'listingId', format: 'uuid' })
-  addVariant(
-    @CurrentUser() user: AuthenticatedRequest['user'],
-    @Param('storeId', ParseUUIDPipe) storeId: string,
-    @Param('listingId', ParseUUIDPipe) listingId: string,
-    @Body() input: CreateListingVariantDto,
-  ) {
-    return this.listings.addVariant(user.id, storeId, listingId, input);
   }
 
   @UseGuards(JwtAuthGuard)

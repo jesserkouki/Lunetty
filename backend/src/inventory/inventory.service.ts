@@ -21,7 +21,26 @@ import { StorePermissionCode } from '../common/guards/store-permissions';
 import { PaginationDto, paginated } from '../common/dto/pagination.dto';
 import { CreateStockDto } from './dto/create-stock.dto';
 import { CreateStockMovementDto } from './dto/create-stock-movement.dto';
+import { InventoryQueryDto } from './dto/inventory-query.dto';
 import { UpdateStockDto } from './dto/update-stock.dto';
+import { StockService } from './stock.service';
+
+const stockIdentitySelect = {
+  storeListingVariantId: true,
+  catalogueProductId: true,
+  catalogueVariantId: true,
+  catalogueImageId: true,
+  frameImageUploadId: true,
+  type_article: true,
+  conception_verre: true,
+  traitement_verre: true,
+  puissance_droite: true,
+  puissance_gauche: true,
+  marque_reference: true,
+  age_monture: true,
+  public_cible: true,
+  taille_monture: true,
+} satisfies Prisma.StockSelect;
 
 const stockSelect = {
   id: true,
@@ -74,6 +93,7 @@ const stockSelect = {
   quantite_reservee: true,
   seuil_reapprovisionnement: true,
   prix_vente: true,
+  prix_achat: true,
   est_publie: true,
   modifie_le: true,
 } satisfies Prisma.StockSelect;
@@ -84,13 +104,13 @@ export class InventoryService {
     private readonly prisma: PrismaService,
     private readonly storeAuthorization: StoreAuthorizationService,
     private readonly audit: AuditService,
+    private readonly stockService: StockService,
   ) {}
 
   async list(
     userId: string,
     storeId: string,
-    pagination: PaginationDto,
-    locationId?: string,
+    query: InventoryQueryDto,
   ) {
     await this.authorize(userId, storeId, 'inventory.view');
     const store = await this.prisma.magasin.findFirst({
@@ -100,8 +120,86 @@ export class InventoryService {
     if (!store) throw new NotFoundException('Boutique introuvable.');
     const where: Prisma.StockWhereInput = {
       location: { magasin_id: storeId },
-      ...(locationId ? { emplacement_id: locationId } : {}),
+      ...(query.locationId ? { emplacement_id: query.locationId } : {}),
+      ...(query.type_article ? { type_article: query.type_article } : {}),
     };
+    const and: Prisma.StockWhereInput[] = [];
+    if (query.marque?.trim()) {
+      const brand = query.marque.trim();
+      and.push({
+        OR: [
+          { marque_reference: { contains: brand, mode: 'insensitive' } },
+          {
+            catalogueProduct: {
+              is: { brand: { contains: brand, mode: 'insensitive' } },
+            },
+          },
+        ],
+      });
+    }
+    if (query.recherche?.trim()) {
+      const search = query.recherche.trim();
+      and.push({
+        OR: [
+          { marque_reference: { contains: search, mode: 'insensitive' } },
+          {
+            catalogueProduct: {
+              is: {
+                OR: [
+                  { brand: { contains: search, mode: 'insensitive' } },
+                  { reference: { contains: search, mode: 'insensitive' } },
+                  { model: { contains: search, mode: 'insensitive' } },
+                ],
+              },
+            },
+          },
+          {
+            catalogueVariant: {
+              is: { ean: { contains: search, mode: 'insensitive' } },
+            },
+          },
+          {
+            variante_annonce: {
+              is: {
+                OR: [
+                  { reference_magasin: { contains: search, mode: 'insensitive' } },
+                  { code_barres_magasin: { contains: search, mode: 'insensitive' } },
+                  {
+                    variante: {
+                      is: {
+                        OR: [
+                          { code_barres: { contains: search, mode: 'insensitive' } },
+                          { reference_globale: { contains: search, mode: 'insensitive' } },
+                        ],
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      });
+    }
+    if (query.etat) {
+      const statusPredicate =
+        query.etat === 'RUPTURE'
+          ? Prisma.sql`(s."quantity_on_hand" - s."quantity_reserved") <= 0`
+          : query.etat === 'STOCK_BAS'
+            ? Prisma.sql`(s."quantity_on_hand" - s."quantity_reserved") > 0
+                AND (s."quantity_on_hand" - s."quantity_reserved") <= s."reorder_level"`
+            : Prisma.sql`(s."quantity_on_hand" - s."quantity_reserved") > s."reorder_level"`;
+      const matching = await this.prisma.$queryRaw<{ id: string }[]>(
+        Prisma.sql`
+          SELECT s."id"
+          FROM "stocks" s
+          JOIN "emplacements_stock" l ON l."id" = s."location_id"
+          WHERE l."magasin_id" = ${storeId} AND ${statusPredicate}
+        `,
+      );
+      and.push({ id: { in: matching.map(({ id }) => id) } });
+    }
+    if (and.length > 0) where.AND = and;
     const [data, total] = await this.prisma.$transaction([
       this.prisma.stock.findMany({
         where,
@@ -140,13 +238,26 @@ export class InventoryService {
           },
         },
         orderBy: { modifie_le: 'desc' },
-        skip: pagination.skip,
-        take: pagination.limit,
+        skip: query.skip,
+        take: query.limit,
       }),
       this.prisma.stock.count({ where }),
     ]);
     return {
-      ...paginated(data, total, pagination.page, pagination.limit),
+      ...paginated(
+        data.map((stock) => ({
+          ...stock,
+          disponible_reel:
+            stock.quantite_disponible - stock.quantite_reservee,
+          marge_unitaire:
+            stock.prix_vente !== null && stock.prix_achat !== null
+              ? stock.prix_vente.sub(stock.prix_achat).toString()
+              : null,
+        })),
+        total,
+        query.page,
+        query.limit,
+      ),
       currency: store.devise,
     };
   }
@@ -459,26 +570,33 @@ export class InventoryService {
             ...(input.taille_monture
               ? { taille_monture: input.taille_monture.trim() }
               : {}),
-            quantite_disponible: input.quantite_disponible,
             seuil_reapprovisionnement: input.seuil_reapprovisionnement,
             prix_vente: new Prisma.Decimal(input.prix_vente),
+            ...(input.prix_achat !== undefined
+              ? { prix_achat: new Prisma.Decimal(input.prix_achat) }
+              : {}),
           },
           select: stockSelect,
         });
         if (input.quantite_disponible > 0) {
-          await tx.mouvementStock.create({
-            data: {
-              stock_id: stock.id,
-              acteur_id: userId,
-              type: TypeMouvementStock.RECEPTION,
-              quantite: input.quantite_disponible,
-              quantite_precedente: 0,
-              quantite_suivante: input.quantite_disponible,
-              reserve_precedente: 0,
-              reserve_suivante: 0,
-              note: 'Initial inventory quantity',
-            },
+          await this.stockService.recevoirDansTransaction(tx, {
+            userId,
+            storeId,
+            stockId: stock.id,
+            quantity: input.quantite_disponible,
+            unitCost: input.prix_achat,
+            note: 'Stock initial',
           });
+        }
+        const createdStock = await tx.stock.findFirst({
+          where: {
+            id: stock.id,
+            location: { magasin_id: storeId },
+          },
+          select: stockSelect,
+        });
+        if (!createdStock) {
+          throw new NotFoundException('Le stock créé est introuvable dans cette boutique.');
         }
         await this.audit.record(tx, {
           storeId,
@@ -489,14 +607,15 @@ export class InventoryService {
           description: 'Enregistrement de stock créé',
           before: { quantityOnHand: 0, quantityReserved: 0 },
           after: {
-            quantityOnHand: stock.quantite_disponible,
-            quantityReserved: stock.quantite_reservee,
-            reorderThreshold: stock.seuil_reapprovisionnement,
-            sellingPrice: stock.prix_vente?.toString(),
-            published: stock.est_publie,
+            quantityOnHand: createdStock.quantite_disponible,
+            quantityReserved: createdStock.quantite_reservee,
+            reorderThreshold: createdStock.seuil_reapprovisionnement,
+            sellingPrice: createdStock.prix_vente?.toString(),
+            purchasePrice: createdStock.prix_achat?.toString() ?? null,
+            published: createdStock.est_publie,
           },
         });
-        return stock;
+        return createdStock;
       });
     } catch (error) {
       if (input.creationRequestId && isUniqueConflict(error)) {
@@ -604,8 +723,16 @@ export class InventoryService {
           'Seuls les stocks de montures peuvent être publiés dans la boutique publique.',
         );
       }
-      const price = input.prix_vente ?? current.prix_vente?.toNumber();
-      if (price === undefined || !isValidSellingPrice(price)) {
+      const price =
+        input.prix_vente !== undefined
+          ? new Prisma.Decimal(input.prix_vente)
+          : current.prix_vente;
+      if (
+        price === null ||
+        price === undefined ||
+        !price.gt(0) ||
+        price.gt('999999999.999')
+      ) {
         throw new BadRequestException(
           'Définissez un prix de vente valide avant de publier cette monture.',
         );
@@ -852,7 +979,10 @@ export class InventoryService {
     if (!stock) {
       throw new NotFoundException('Enregistrement de stock introuvable.');
     }
-    const where = { stock_id: stockId };
+    const where = {
+      stock_id: stockId,
+      inventory: { location: { magasin_id: storeId } },
+    };
     const [data, total] = await this.prisma.$transaction([
       this.prisma.mouvementStock.findMany({
         where,
@@ -864,6 +994,7 @@ export class InventoryService {
           quantite_suivante: true,
           reserve_precedente: true,
           reserve_suivante: true,
+          cout_unitaire: true,
           reference: true,
           note: true,
           acteur_id: true,
@@ -885,7 +1016,6 @@ export class InventoryService {
     input: CreateStockMovementDto,
     expectedQuantityOnHand?: number,
   ) {
-    await this.authorize(userId, storeId, 'inventory.adjust_stock');
     if (
       input.type === TypeMouvementStock.TRANSFERT_ENTRANT ||
       input.type === TypeMouvementStock.TRANSFERT_SORTANT
@@ -906,12 +1036,31 @@ export class InventoryService {
       if (input.quantite < 1) {
         throw new BadRequestException('La quantité transférée doit être positive.');
       }
-      return this.transfer(
+      const [source, destination] = await Promise.all([
+        this.prisma.stock.findFirst({
+          where: { id: stockId, location: { magasin_id: storeId } },
+          select: stockIdentitySelect,
+        }),
+        this.prisma.stock.findFirst({
+          where: {
+            id: input.destination_stock_id,
+            location: { magasin_id: storeId },
+          },
+          select: { ...stockIdentitySelect, emplacement_id: true },
+        }),
+      ]);
+      if (!source || !destination) {
+        throw new NotFoundException('Stock source ou destination introuvable.');
+      }
+      if (!sameStockItem(source, destination)) {
+        throw new BadRequestException('Le stock de destination doit représenter le même article.');
+      }
+      return this.stockService.transferer(
         userId,
         storeId,
         stockId,
-        input.destination_stock_id,
-        input,
+        destination.emplacement_id,
+        input.quantite,
       );
     }
     if (input.type !== TypeMouvementStock.AJUSTEMENT && input.quantite < 1) {
@@ -934,280 +1083,73 @@ export class InventoryService {
       throw new BadRequestException('Type de mouvement de stock non pris en charge.');
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const current = await tx.stock.findFirst({
-        where: { id: stockId, location: { magasin_id: storeId } },
-        select: {
-          id: true,
-          quantite_disponible: true,
-          quantite_reservee: true,
-        },
-      });
-      if (!current) {
-        throw new NotFoundException('Enregistrement de stock introuvable.');
-      }
-      if (
-        expectedQuantityOnHand !== undefined &&
-        current.quantite_disponible !== expectedQuantityOnHand
-      ) {
-        throw new ConflictException(
-          'Le stock a changé depuis la préparation de la proposition. Rechargez la page et réessayez.',
-        );
-      }
-
-      const available = current.quantite_disponible - current.quantite_reservee;
-      const delta = movementDelta(input.type, input.quantite);
-      if (delta < 0 && available < Math.abs(delta)) {
-        throw new ConflictException('Le stock non réservé est insuffisant.');
-      }
-      if (
-        input.type === TypeMouvementStock.RESERVE &&
-        available < input.quantite
-      ) {
-        throw new ConflictException(
-          'Le stock disponible est insuffisant pour effectuer la réservation.',
-        );
-      }
-      if (
-        input.type === TypeMouvementStock.LIBERE &&
-        current.quantite_reservee < input.quantite
-      ) {
-        throw new ConflictException(
-          'La quantité libérée ne peut pas dépasser la quantité réservée.',
-        );
-      }
-
-      const updateCount = await tx.stock.updateMany({
-        where: {
-          id: stockId,
-          location: { magasin_id: storeId },
-          quantite_disponible: current.quantite_disponible,
-          quantite_reservee: current.quantite_reservee,
-        },
-        data: {
-          ...(delta !== 0 ? { quantite_disponible: { increment: delta } } : {}),
-          ...(input.type === TypeMouvementStock.RESERVE
-            ? { quantite_reservee: { increment: input.quantite } }
-            : {}),
-          ...(input.type === TypeMouvementStock.LIBERE
-            ? { quantite_reservee: { decrement: input.quantite } }
-            : {}),
-        },
-      });
-      if (updateCount.count !== 1) {
-        throw new ConflictException(
-          'Le stock a été modifié entre-temps. Réessayez l’opération.',
-        );
-      }
-
-      const movement = await tx.mouvementStock.create({
-        data: {
-          stock_id: stockId,
-          acteur_id: userId,
-          type: input.type,
-          quantite: input.quantite,
-          quantite_precedente: current.quantite_disponible,
-          quantite_suivante: current.quantite_disponible + delta,
-          reserve_precedente: current.quantite_reservee,
-          reserve_suivante:
-            current.quantite_reservee +
-            (input.type === TypeMouvementStock.RESERVE ? input.quantite : 0) -
-            (input.type === TypeMouvementStock.LIBERE ? input.quantite : 0),
-          reference: input.reference,
-          note: input.note,
-        },
-        select: {
-          id: true,
-          type: true,
-          quantite: true,
-          reference: true,
-          note: true,
-          cree_le: true,
-        },
-      });
-      await this.audit.record(tx, {
-        storeId,
-        actorId: userId,
-        action: `inventory.${input.type.toLowerCase()}`,
-        entityType: 'stock',
-        entityId: stockId,
-        description: `Mouvement de stock ${input.type.toLowerCase()} enregistré`,
-        before: {
-          quantityOnHand: current.quantite_disponible,
-          quantityReserved: current.quantite_reservee,
-        },
-        after: {
-          quantityOnHand: current.quantite_disponible + delta,
-          quantityReserved:
-            current.quantite_reservee +
-            (input.type === TypeMouvementStock.RESERVE ? input.quantite : 0) -
-            (input.type === TypeMouvementStock.LIBERE ? input.quantite : 0),
-        },
-        reason: input.note,
-        metadata: { quantity: input.quantite, reference: input.reference },
-      });
-      return movement;
-    });
-  }
-
-  private async transfer(
-    userId: string,
-    storeId: string,
-    sourceStockId: string,
-    destinationStockId: string,
-    input: CreateStockMovementDto,
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      const [source, destination] = await Promise.all([
-        tx.stock.findFirst({
-          where: {
-            id: sourceStockId,
-            location: { magasin_id: storeId },
-          },
-          select: {
-            id: true,
-            quantite_disponible: true,
-            quantite_reservee: true,
-          },
-        }),
-        tx.stock.findFirst({
-          where: {
-            id: destinationStockId,
-            location: { magasin_id: storeId },
-          },
-          select: {
-            id: true,
-            quantite_disponible: true,
-            quantite_reservee: true,
-          },
-        }),
-      ]);
-      if (!source || !destination) {
-        throw new NotFoundException(
-          'Stock source ou destination introuvable.',
-        );
-      }
-      if (
-        source.quantite_disponible - source.quantite_reservee <
-        input.quantite
-      ) {
-        throw new ConflictException(
-          'Le stock non réservé est insuffisant pour effectuer le transfert.',
-        );
-      }
-      const sourceUpdate = await tx.stock.updateMany({
-        where: {
-          id: sourceStockId,
-          quantite_disponible: source.quantite_disponible,
-          quantite_reservee: source.quantite_reservee,
-          location: { magasin_id: storeId },
-        },
-        data: { quantite_disponible: { decrement: input.quantite } },
-      });
-      if (sourceUpdate.count !== 1) {
-        throw new ConflictException(
-          'Le stock non réservé est insuffisant pour effectuer le transfert.',
-        );
-      }
-      const destinationUpdate = await tx.stock.updateMany({
-        where: {
-          id: destinationStockId,
-          quantite_disponible: destination.quantite_disponible,
-          quantite_reservee: destination.quantite_reservee,
-          location: { magasin_id: storeId },
-        },
-        data: { quantite_disponible: { increment: input.quantite } },
-      });
-      if (destinationUpdate.count !== 1) {
-        throw new ConflictException(
-          'Le stock de destination a été modifié. Réessayez le transfert.',
-        );
-      }
-
-      const [outbound, inbound] = await Promise.all([
-        tx.mouvementStock.create({
-          data: {
-            stock_id: sourceStockId,
-            acteur_id: userId,
-            type: TypeMouvementStock.TRANSFERT_SORTANT,
-            quantite: input.quantite,
-            quantite_precedente: source.quantite_disponible,
-            quantite_suivante: source.quantite_disponible - input.quantite,
-            reserve_precedente: source.quantite_reservee,
-            reserve_suivante: source.quantite_reservee,
-            reference: input.reference,
-            note: input.note,
-          },
-          select: {
-            id: true,
-            stock_id: true,
-            type: true,
-            quantite: true,
-            cree_le: true,
-          },
-        }),
-        tx.mouvementStock.create({
-          data: {
-            stock_id: destinationStockId,
-            acteur_id: userId,
-            type: TypeMouvementStock.TRANSFERT_ENTRANT,
-            quantite: input.quantite,
-            quantite_precedente: destination.quantite_disponible,
-            quantite_suivante: destination.quantite_disponible + input.quantite,
-            reserve_precedente: destination.quantite_reservee,
-            reserve_suivante: destination.quantite_reservee,
-            reference: input.reference,
-            note: input.note,
-          },
-          select: {
-            id: true,
-            stock_id: true,
-            type: true,
-            quantite: true,
-            cree_le: true,
-          },
-        }),
-      ]);
-      await Promise.all([
-        this.audit.record(tx, {
+    switch (input.type) {
+      case TypeMouvementStock.RECEPTION:
+        return this.stockService.recevoir(
+          userId,
           storeId,
-          actorId: userId,
-          action: 'inventory.transfer_out',
-          entityType: 'stock',
-          entityId: sourceStockId,
-          description: 'Stock transféré vers un autre emplacement de la boutique',
-          before: {
-            quantityOnHand: source.quantite_disponible,
-            quantityReserved: source.quantite_reservee,
-          },
-          after: {
-            quantityOnHand: source.quantite_disponible - input.quantite,
-            quantityReserved: source.quantite_reservee,
-          },
-          reason: input.note,
-          metadata: { destinationStockId, quantity: input.quantite },
-        }),
-        this.audit.record(tx, {
+          stockId,
+          input.quantite,
+          input.cout_unitaire,
+          input.reference,
+          input.note,
+        );
+      case TypeMouvementStock.VENTE:
+        return this.stockService.vendre(
+          userId,
           storeId,
-          actorId: userId,
-          action: 'inventory.transfer_in',
-          entityType: 'stock',
-          entityId: destinationStockId,
-          description: 'Stock reçu depuis un autre emplacement de la boutique',
-          before: {
-            quantityOnHand: destination.quantite_disponible,
-            quantityReserved: destination.quantite_reservee,
-          },
-          after: {
-            quantityOnHand: destination.quantite_disponible + input.quantite,
-            quantityReserved: destination.quantite_reservee,
-          },
-          reason: input.note,
-          metadata: { sourceStockId, quantity: input.quantite },
-        }),
-      ]);
-      return { outbound, inbound };
-    });
+          stockId,
+          input.quantite,
+          input.reference ?? '',
+          input.note,
+        );
+      case TypeMouvementStock.RETOUR:
+        return this.stockService.retourner(
+          userId,
+          storeId,
+          stockId,
+          input.quantite,
+          input.reference,
+          input.note,
+        );
+      case TypeMouvementStock.AJUSTEMENT:
+        return this.stockService.ajusterDelta(
+          userId,
+          storeId,
+          stockId,
+          input.quantite,
+          input.note!,
+          expectedQuantityOnHand,
+        );
+      case TypeMouvementStock.ENDOMMAGE:
+        return this.stockService.endommager(
+          userId,
+          storeId,
+          stockId,
+          input.quantite,
+          input.note ?? '',
+          input.reference,
+        );
+      case TypeMouvementStock.RESERVE:
+        return this.stockService.reserver(
+          userId,
+          storeId,
+          stockId,
+          input.quantite,
+          input.reference ?? '',
+        );
+      case TypeMouvementStock.LIBERE:
+        return this.stockService.liberer(
+          userId,
+          storeId,
+          stockId,
+          input.quantite,
+          input.reference ?? '',
+          input.note,
+        );
+      default:
+        throw new BadRequestException('Type de mouvement de stock non pris en charge.');
+    }
   }
 
   private authorize(
@@ -1233,24 +1175,6 @@ export class InventoryService {
   }
 }
 
-function movementDelta(type: TypeMouvementStock, quantity: number): number {
-  switch (type) {
-    case TypeMouvementStock.RECEPTION:
-    case TypeMouvementStock.RETOUR:
-      return quantity;
-    case TypeMouvementStock.VENTE:
-    case TypeMouvementStock.ENDOMMAGE:
-      return -quantity;
-    case TypeMouvementStock.AJUSTEMENT:
-      return quantity;
-    case TypeMouvementStock.RESERVE:
-    case TypeMouvementStock.LIBERE:
-      return 0;
-    default:
-      return 0;
-  }
-}
-
 function isUniqueConflict(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -1258,7 +1182,33 @@ function isUniqueConflict(error: unknown): boolean {
   );
 }
 
-function validateStockItem(input: CreateStockDto): void {
+function sameStockItem(
+  source: Prisma.StockGetPayload<{ select: typeof stockIdentitySelect }>,
+  destination: Prisma.StockGetPayload<{ select: typeof stockIdentitySelect }> & {
+    emplacement_id: string;
+  },
+): boolean {
+  if (source.storeListingVariantId) {
+    return source.storeListingVariantId === destination.storeListingVariantId;
+  }
+  return (
+    source.catalogueProductId === destination.catalogueProductId &&
+    source.catalogueVariantId === destination.catalogueVariantId &&
+    source.catalogueImageId === destination.catalogueImageId &&
+    source.frameImageUploadId === destination.frameImageUploadId &&
+    source.type_article === destination.type_article &&
+    source.conception_verre === destination.conception_verre &&
+    source.traitement_verre === destination.traitement_verre &&
+    source.puissance_droite?.equals(destination.puissance_droite ?? 0) !== false &&
+    source.puissance_gauche?.equals(destination.puissance_gauche ?? 0) !== false &&
+    source.marque_reference === destination.marque_reference &&
+    source.age_monture === destination.age_monture &&
+    source.public_cible === destination.public_cible &&
+    source.taille_monture === destination.taille_monture
+  );
+}
+
+export function validateStockItem(input: CreateStockDto): void {
   if (!isValidSellingPrice(input.prix_vente)) {
     throw new BadRequestException(
       'Le prix de vente doit être positif et comporter au maximum trois décimales.',
@@ -1314,9 +1264,10 @@ function validateStockItem(input: CreateStockDto): void {
   }
 }
 
-function isValidSellingPrice(value: number): boolean {
-  if (!Number.isFinite(value) || value <= 0 || value > 999999999.999) {
+export function isValidSellingPrice(value: string): boolean {
+  if (!/^(?=.*[1-9])\d{1,9}(?:\.\d{1,3})?$/.test(value)) {
     return false;
   }
-  return new Prisma.Decimal(value).decimalPlaces() <= 3;
+  const price = new Prisma.Decimal(value);
+  return price.gt(0) && price.lte('999999999.999');
 }

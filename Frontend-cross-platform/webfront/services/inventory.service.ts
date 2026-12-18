@@ -5,15 +5,45 @@ import type {
 } from "./catalogue.service";
 import type { Page } from "./users.service";
 
+export interface InventoryFilters {
+  type_article?: string;
+  marque?: string;
+  etat?: "OK" | "STOCK_BAS" | "RUPTURE";
+  recherche?: string;
+}
+
 export const inventoryService = {
-  list: (storeId: string, page = 1, locationId?: string) =>
+  list: (
+    storeId: string,
+    page = 1,
+    locationId?: string,
+    filters: InventoryFilters = {},
+  ) =>
     apiRequest<Page<JsonRecord>>(
       `stores/${storeId}/inventory${queryString({
         page,
         limit: 20,
         ...(locationId ? { locationId } : {}),
+        ...filters,
       })}`,
     ),
+  exportCsv: (storeId: string, filters: InventoryFilters = {}) =>
+    apiRequestBlob(
+      `stores/${storeId}/inventory/export.csv${queryString({
+        type_article: filters.type_article,
+        marque: filters.marque,
+        etat: filters.etat,
+        recherche: filters.recherche,
+      })}`,
+    ),
+  importCsv: (storeId: string, file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return apiRequest<{ created: number; updated: number }>(
+      `stores/${storeId}/inventory/import.csv`,
+      { method: "POST", body: formData },
+    );
+  },
   find: (storeId: string, stockId: string) =>
     apiRequest<JsonRecord>(`stores/${storeId}/inventory/${stockId}`),
   create: (storeId: string, input: JsonRecord) =>
@@ -70,6 +100,26 @@ export const inventoryService = {
     ),
   createMovement: (storeId: string, stockId: string, input: JsonRecord) =>
     apiRequest<JsonRecord>(`stores/${storeId}/inventory/${stockId}/movements`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  receive: (storeId: string, stockId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(
+      `stores/${storeId}/inventory/${stockId}/receipt`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  adjust: (storeId: string, stockId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(
+      `stores/${storeId}/inventory/${stockId}/adjustment`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  damage: (storeId: string, stockId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(
+      `stores/${storeId}/inventory/${stockId}/damage`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  transfer: (storeId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(`stores/${storeId}/inventory/transfer`, {
       method: "POST",
       body: JSON.stringify(input),
     }),

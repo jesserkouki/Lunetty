@@ -182,12 +182,17 @@ export class AnalyticsService {
             INNER JOIN "emplacements_stock" l ON l."id" = s."location_id"
             WHERE l."magasin_id" = ${storeId}::uuid
               AND l."is_active" = true
-              AND s."quantity_on_hand" > 0
-              AND s."quantity_on_hand" <= s."reorder_level"`,
+              AND (s."quantity_on_hand" - s."quantity_reserved") > 0
+              AND (s."quantity_on_hand" - s."quantity_reserved") <= s."reorder_level"`,
         ),
-        this.prisma.stock.count({
-          where: { location: { magasin_id: storeId, est_actif: true }, quantite_disponible: 0 },
-        }),
+        this.prisma.$queryRaw<{ count: number }[]>(
+          Prisma.sql`SELECT COUNT(*)::int AS count
+            FROM "stocks" s
+            INNER JOIN "emplacements_stock" l ON l."id" = s."location_id"
+            WHERE l."magasin_id" = ${storeId}::uuid
+              AND l."is_active" = true
+              AND (s."quantity_on_hand" - s."quantity_reserved") <= 0`,
+        ),
         this.prisma.annonceMagasin.count({
           where: { magasin_id: storeId, supprime_le: null },
         }),
@@ -331,7 +336,7 @@ export class AnalyticsService {
         quantity_reserved: stock._sum.quantite_reservee ?? 0,
         total_products: productCount,
         low_stock_products: lowStockCount[0]?.count ?? 0,
-        out_of_stock_products: outOfStockCount,
+        out_of_stock_products: outOfStockCount[0]?.count ?? 0,
         recent_movements: recentMovements,
       } } : {}),
       ...(permissions.has('employees.view') ? { employees: {

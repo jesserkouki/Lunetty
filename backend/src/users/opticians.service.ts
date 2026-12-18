@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, RoleMembre, StatutAdhesion } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateOpticianProfileDto } from './dto/update-optician-profile.dto';
 
@@ -20,7 +21,10 @@ const profileSelect = {
 
 @Injectable()
 export class OpticiansService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async findMe(userId: string) {
     await this.requireOpticianMembership(userId);
@@ -58,11 +62,37 @@ export class OpticiansService {
         : {}),
       ...(input.biographie !== undefined ? { biographie: input.biographie } : {}),
     };
-    return this.prisma.profilOpticien.upsert({
-      where: { utilisateur_id: userId },
-      create: createData,
-      update: data,
-      select: profileSelect,
+    return this.prisma.$transaction(async (tx) => {
+      const before = await tx.profilOpticien.findUnique({
+        where: { utilisateur_id: userId },
+        select: profileSelect,
+      });
+      const profile = await tx.profilOpticien.upsert({
+        where: { utilisateur_id: userId },
+        create: createData,
+        update: data,
+        select: profileSelect,
+      });
+      await this.audit.record(tx, {
+        actorId: userId,
+        action: 'optician.profile_updated',
+        entityType: 'optician_profile',
+        entityId: profile.id,
+        description: 'Profil professionnel du vendeur modifié',
+        before: before
+          ? {
+              title: before.titre_professionnel,
+              professionalNumber: before.numero_professionnel,
+              biography: before.biographie,
+            }
+          : {},
+        after: {
+          title: profile.titre_professionnel,
+          professionalNumber: profile.numero_professionnel,
+          biography: profile.biographie,
+        },
+      });
+      return profile;
     });
   }
 

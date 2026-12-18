@@ -284,6 +284,25 @@
   border-top: 1px solid var(--workspace-border);
 }
 
+.opt-user-profile-trigger {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.opt-user-profile-trigger:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--workspace-accent);
+  outline-offset: 3px;
+}
+
 .opt-user-avatar,
 .opt-member-avatar,
 .opt-customer-avatar {
@@ -1695,6 +1714,34 @@
 
 .opt-modal-card.large {
   width: min(100%, 780px);
+}
+
+.opt-store-settings-dialog,
+.opt-seller-profile-dialog {
+  display: flex;
+  max-height: min(94vh, 1000px);
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.opt-store-settings-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.opt-store-settings-link {
+  width: 100%;
+  justify-content: flex-start;
+  border: 1px solid var(--workspace-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  cursor: pointer;
+}
+
+.opt-store-settings-link:hover {
+  border-color: var(--workspace-accent);
+  color: var(--workspace-accent);
 }
 
 .inventory-catalogue-modal {
