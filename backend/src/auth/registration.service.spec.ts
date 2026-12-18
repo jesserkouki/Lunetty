@@ -563,6 +563,50 @@ describe('RegistrationService', () => {
     );
   });
 
+  it('creates a vendor shop from profile details without a dossier', async () => {
+    const { service, transaction } = makeHarness({
+      registration: {
+        role: RolePlateforme.VENDEUR,
+        prenom: 'Lun',
+        nom: 'User',
+        email: 'lun.user@example.test',
+        telephone: '+21620123456',
+        mode_inscription: ModeInscription.GOOGLE,
+        email_verifie_le: new Date(),
+        etape: EtapeInscription.VENDEUR,
+      },
+    });
+
+    await expect(
+      service.submitSellerApplication(
+        REGISTRATION_ID,
+        REGISTRATION_TOKEN,
+        { without_offer: 'true' },
+        [],
+      ),
+    ).resolves.toMatchObject({
+      result: 'ACTIVE',
+      user: { role: RolePlateforme.VENDEUR },
+    });
+
+    expect(transaction.magasin.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ nom: 'Lun User' }),
+      }),
+    );
+    expect(transaction.adresse.create).not.toHaveBeenCalled();
+    expect(transaction.demandeVendeur.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          nom_magasin: 'Lun User',
+          adresse_ligne_1: 'Adresse à compléter',
+          adresse_ville: 'Ville à compléter',
+          documents: { create: [] },
+        }),
+      }),
+    );
+  });
+
   it('starts Google signup with verified e-mail and no phone verification by default', async () => {
     const clerkIdentity = {
       verifySessionToken: jest.fn().mockResolvedValue('clerk-user-id'),

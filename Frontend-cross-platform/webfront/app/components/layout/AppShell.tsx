@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { ArrowUpRight, Bell, LogOut, Search } from "lucide-react";
+import { Bell, ExternalLink, LogOut, Search } from "lucide-react";
 import { useAuth, type Portal } from "../../../contexts/AuthContext";
 import {
   employeeService,
@@ -11,6 +11,7 @@ import {
 } from "../../../services/employee.service";
 import { sellerOffersService } from "../../../services/seller-offers.service";
 import type { SellerOfferSnapshot } from "../../../lib/auth";
+import { getStoreHref } from "@/app/lib/marketplace";
 import {
   IconDashboard,
   IconOrders,
@@ -213,14 +214,16 @@ export function AppShell({
       : portal === "employee"
         ? employeeOffer
         : null;
-  const hasStockManagement =
+  const hasEspacePro =
     sellerOffer?.features.stock_management === true;
-  const hasGlassesSales = sellerOffer?.features.glasses_sales === true;
+  const hasStockManagement = hasEspacePro;
+  const hasGlassesSales = true;
   const hasAiAssistant = sellerOffer?.features.ai_assistant === true;
   const visibleOpticianNavGroups = opticianNavGroups
     .map((group) => ({
       ...group,
       links: group.links.filter((link) => {
+        if (!hasEspacePro) return false;
         if (link.href === "inventory" || link.href === "locations") {
           return hasStockManagement;
         }
@@ -312,6 +315,19 @@ export function AppShell({
             </div>
             <span className="opt-brand-collapsed-mark" aria-hidden="true">L</span>
           </Link>
+          {portal === "optician" && activeStore && (
+            <Link
+              href={getStoreHref({
+                id: activeStore.storeId,
+                slug: activeStore.store.slug,
+              })}
+              aria-label="Voir le front office de ma boutique"
+              className="grid size-8 shrink-0 place-items-center rounded-full border border-white/20 bg-white/[0.04] text-[#f5f0e7] transition hover:border-[#ebcb8c] hover:text-[#ebcb8c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ebcb8c]"
+              title="Voir le front office"
+            >
+              <ExternalLink aria-hidden="true" size={15} />
+            </Link>
+          )}
           <button
             aria-expanded={!isSidebarCollapsed}
             aria-label={isSidebarCollapsed ? "Développer la barre latérale" : "Réduire la barre latérale"}
@@ -373,44 +389,43 @@ export function AppShell({
           data-lenis-prevent
         >
           {portal === "optician" ? (
-            visibleOpticianNavGroups.map((group) => (
-              <div key={group.title} className="opt-nav-group">
-                <span className="opt-nav-group-title">{group.title}</span>
-                {group.links.map((link) => {
-                  const target = `/optician/${link.href}`;
-                  const isActive = pathname === target || pathname.startsWith(`${target}/`);
-                  const Icon = link.icon;
-                  return (
-                    <Link
-                      key={link.href}
-                      className={`opt-nav-link ${isActive ? "active" : ""}`}
-                      href={target}
-                      aria-current={isActive ? "page" : undefined}
-                      aria-label={
-                        link.href === "orders" && pendingOrderCount > 0
-                          ? `${link.label}, ${pendingOrderCount} commandes à préparer`
-                          : link.label
-                      }
-                      title={link.label}
-                      onClick={() => {
-                        if (isMobile) setSidebarCollapsed(false);
-                      }}
-                    >
-                      <Icon className="opt-nav-icon" height={18} width={18} />
-                      <span className="opt-nav-label">{link.label}</span>
-                      {link.href === "orders" && pendingOrderCount > 0 && (
-                        <span
-                          className="opt-nav-badge"
-                          aria-hidden="true"
-                        >
-                          {pendingOrderCount > 99 ? "99+" : pendingOrderCount}
-                        </span>
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
-            ))
+            <>
+              {visibleOpticianNavGroups.map((group) => (
+                <div key={group.title} className="opt-nav-group">
+                  <span className="opt-nav-group-title">{group.title}</span>
+                  {group.links.map((link) => {
+                    const target = `/optician/${link.href}`;
+                    const isActive = pathname === target || pathname.startsWith(`${target}/`);
+                    const Icon = link.icon;
+                    return (
+                      <Link
+                        key={link.href}
+                        className={`opt-nav-link ${isActive ? "active" : ""}`}
+                        href={target}
+                        aria-current={isActive ? "page" : undefined}
+                        aria-label={
+                          link.href === "orders" && pendingOrderCount > 0
+                            ? `${link.label}, ${pendingOrderCount} commandes à préparer`
+                            : link.label
+                        }
+                        title={link.label}
+                        onClick={() => {
+                          if (isMobile) setSidebarCollapsed(false);
+                        }}
+                      >
+                        <Icon className="opt-nav-icon" height={18} width={18} />
+                        <span className="opt-nav-label">{link.label}</span>
+                        {link.href === "orders" && pendingOrderCount > 0 && (
+                          <span className="opt-nav-badge" aria-hidden="true">
+                            {pendingOrderCount > 99 ? "99+" : pendingOrderCount}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+                </div>
+              ))}
+            </>
           ) : portal === "client" ? (
             <div className="opt-nav-group">
               <span className="opt-nav-group-title">MON ESPACE</span>
@@ -483,7 +498,7 @@ export function AppShell({
                     : "Employé"}
               </span>
             </div>
-            {portal === "optician" && (
+            {portal === "optician" && hasEspacePro && (
               <section className="opt-plan-summary" aria-label="Votre offre vendeur">
                 <span className="opt-plan-summary-label">VOTRE OFFRE</span>
                 {sellerOffer ? (
@@ -609,7 +624,7 @@ export function AppShell({
 
         {children}
       </main>
-      {portal === "optician" && (
+      {portal === "optician" && hasEspacePro && (
         <aside className="chatbot-placeholder" aria-label="Assistant boutique">
           <OpticianAssistantPanel
             key={storeId || "no-store"}

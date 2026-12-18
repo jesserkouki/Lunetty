@@ -131,42 +131,7 @@ export class SellerPlansService {
       throw new NotFoundException('Cette offre n’est plus disponible.');
     }
 
-    const optionsById = new Map(plan.options.map((option) => [option.id, option]));
-    const selectedOptions = addonIds.map((id) => {
-      const option = optionsById.get(id);
-      if (!option) {
-        throw new BadRequestException(
-          'Une option sélectionnée ne fait pas partie de cette offre.',
-        );
-      }
-      return option;
-    });
-    const features = readFeatures(plan.features);
-    const addons = selectedOptions.map((option) => {
-      if (!(option.feature_key in features) || features[option.feature_key]) {
-        throw new ConflictException(
-          'Cette option ne peut pas être activée avec les fonctionnalités de l’offre.',
-        );
-      }
-      features[option.feature_key] = true;
-      return {
-        id: option.id,
-        name: option.nom,
-        price: option.prix.toNumber(),
-        featureKey: option.feature_key,
-      };
-    });
-    const price = plan.prix.toNumber();
-    const snapshot: SellerOfferSnapshot = {
-      planId: plan.id,
-      planName: plan.nom,
-      price,
-      billingPeriod: plan.periode,
-      features,
-      addons,
-      totalPrice: price + addons.reduce((total, addon) => total + addon.price, 0),
-      currency: 'DT',
-    };
+    const snapshot = this.createSnapshot(plan, addonIds);
 
     await this.prisma.inscriptionEnCours.update({
       where: { id: registration.id },
@@ -174,6 +139,63 @@ export class SellerPlansService {
         offre_vendeur_id: plan.id,
         offre_vendeur_snapshot: snapshot as Prisma.InputJsonValue,
         etape: EtapeInscription.OFFRE,
+      },
+    });
+    return snapshot;
+  }
+
+  async availableOffers(userId: string) {
+    const user = await this.prisma.utilisateur.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+    if (user?.role !== RolePlateforme.VENDEUR) {
+      throw new ForbiddenException('Ces offres sont réservées aux vendeurs.');
+    }
+    const plans = await this.prisma.offreVendeur.findMany({
+      where: { statut: StatutOffreVendeur.ACTIVE },
+      include: {
+        options: {
+          where: { actif: true },
+          orderBy: [{ ordre: 'asc' }, { nom: 'asc' }],
+        },
+      },
+      orderBy: [{ ordre: 'asc' }, { nom: 'asc' }],
+    });
+    return plans.map((plan) => this.serializePlan(plan));
+  }
+
+  async selectMyOffer(userId: string, input: unknown) {
+    if (!isRecord(input)) {
+      throw new BadRequestException('Une offre doit être sélectionnée.');
+    }
+    const user = await this.prisma.utilisateur.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+    if (user?.role !== RolePlateforme.VENDEUR) {
+      throw new ForbiddenException('Ces offres sont réservées aux vendeurs.');
+    }
+    const planId = requiredString(input.planId, 'planId', 36);
+    const addonIds = stringArray(input.addonIds, 'addonIds');
+    const plan = await this.prisma.offreVendeur.findFirst({
+      where: { id: planId, statut: StatutOffreVendeur.ACTIVE },
+      include: {
+        options: {
+          where: { actif: true },
+          orderBy: [{ ordre: 'asc' }, { nom: 'asc' }],
+        },
+      },
+    });
+    if (!plan) {
+      throw new NotFoundException('Cette offre n’est plus disponible.');
+    }
+    const snapshot = this.createSnapshot(plan, addonIds);
+    await this.prisma.utilisateur.update({
+      where: { id: userId },
+      data: {
+        offre_vendeur_id: plan.id,
+        offre_vendeur_snapshot: snapshot as Prisma.InputJsonValue,
       },
     });
     return snapshot;
@@ -404,6 +426,58 @@ export class SellerPlansService {
     }
   }
 
+  private createSnapshot(
+    plan: {
+      id: string;
+      nom: string;
+      prix: Prisma.Decimal;
+      periode: PeriodeOffreVendeur;
+      features: Prisma.JsonValue;
+      options: Array<{
+        id: string;
+        nom: string;
+        prix: Prisma.Decimal;
+        feature_key: string;
+      }>;
+    },
+    addonIds: string[],
+  ): SellerOfferSnapshot {
+    const optionsById = new Map(plan.options.map((option) => [option.id, option]));
+    const features = readFeatures(plan.features);
+    features.glasses_sales = true;
+    const addons = addonIds.map((id) => {
+      const option = optionsById.get(id);
+      if (!option) {
+        throw new BadRequestException(
+          'Une option sélectionnée ne fait pas partie de cette offre.',
+        );
+      }
+      if (!(option.feature_key in features) || features[option.feature_key]) {
+        throw new ConflictException(
+          'Cette option ne peut pas être activée avec les fonctionnalités de l’offre.',
+        );
+      }
+      features[option.feature_key] = true;
+      return {
+        id: option.id,
+        name: option.nom,
+        price: option.prix.toNumber(),
+        featureKey: option.feature_key,
+      };
+    });
+    const price = plan.prix.toNumber();
+    return {
+      planId: plan.id,
+      planName: plan.nom,
+      price,
+      billingPeriod: plan.periode,
+      features,
+      addons,
+      totalPrice: price + addons.reduce((total, addon) => total + addon.price, 0),
+      currency: 'DT',
+    };
+  }
+
   private serializePlan(plan: {
     id: string;
     nom: string;
@@ -432,7 +506,7 @@ export class SellerPlansService {
       badge: plan.badge,
       displayOrder: plan.ordre,
       status: plan.statut,
-      features: readFeatures(plan.features),
+      features: { ...readFeatures(plan.features), glasses_sales: true },
       addons: plan.options.map((option) => ({
         id: option.id,
         name: option.nom,
@@ -476,9 +550,9 @@ function validatePlanInput(input: unknown): PlanInput {
     throw new BadRequestException('status doit être ACTIVE ou INACTIVE.');
   }
   const features = readFeatures(input.features);
-  if (!('glasses_sales' in features)) {
+  if (features.glasses_sales !== true) {
     throw new BadRequestException(
-      'La fonctionnalité glasses_sales doit être définie.',
+      'La vente de lunettes est incluse dans toutes les offres.',
     );
   }
 

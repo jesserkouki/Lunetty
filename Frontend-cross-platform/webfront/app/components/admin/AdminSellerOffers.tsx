@@ -57,7 +57,7 @@ function editDraft(offer: AdminSellerOffer): OfferDraft {
     badge: offer.badge ?? "",
     displayOrder: String(offer.displayOrder),
     status: offer.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
-    features: { ...offer.features },
+    features: { ...initialFeatures, ...offer.features, glasses_sales: true },
     addons: offer.addons.map((addon) => ({
       name: addon.name,
       price: String(addon.price),
@@ -71,7 +71,6 @@ function editDraft(offer: AdminSellerOffer): OfferDraft {
 export function AdminSellerOffers() {
   const [offers, setOffers] = useState<AdminSellerOffer[]>([]);
   const [draft, setDraft] = useState<OfferDraft | null>(null);
-  const [featureKey, setFeatureKey] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -111,7 +110,7 @@ export function AdminSellerOffers() {
         badge: draft.badge.trim() || null,
         displayOrder: Number(draft.displayOrder),
         status: draft.status,
-        features: draft.features,
+        features: { ...draft.features, glasses_sales: true },
         addons: draft.addons.map((addon, index) => ({
           name: addon.name.trim(),
           price: Number(addon.price),
@@ -175,27 +174,12 @@ export function AdminSellerOffers() {
     }
   };
 
-  const addFeature = () => {
-    const key = featureKey.trim().toLowerCase().replace(/[\s-]+/g, "_");
-    if (!/^[a-z][a-z0-9_]{1,99}$/.test(key)) {
-      setError("Utilisez une clé de fonctionnalité valide (ex. gestion_rendez_vous).");
-      return;
-    }
-    if (!draft || key in draft.features) {
-      setError("Cette fonctionnalité existe déjà dans l’offre.");
-      return;
-    }
-    setDraft({ ...draft, features: { ...draft.features, [key]: false } });
-    setFeatureKey("");
-    setError("");
-  };
-
   return (
     <section className="admin-panel" aria-labelledby="seller-offers-title">
       <header className="admin-panel-heading">
         <div>
           <h3 id="seller-offers-title">Offres vendeur</h3>
-          <p>Les modifications s’appliquent aux nouvelles inscriptions; les choix existants sont conservés.</p>
+          <p>La configuration s’applique aux nouvelles inscriptions et aux prochaines sélections; les choix déjà enregistrés restent inchangés.</p>
         </div>
         {!draft && (
           <button
@@ -304,41 +288,47 @@ export function AdminSellerOffers() {
           </div>
 
           <fieldset className="admin-form-section">
-            <legend>Fonctionnalités incluses</legend>
+            <legend>Accès de l’offre</legend>
+            <p>Tous les vendeurs peuvent vendre des lunettes. Configurez ici l’accès à l’Espace Pro et à l’assistant IA.</p>
             <div className="admin-form-grid">
-              {Object.entries(draft.features).map(([key, enabled]) => (
-                <label key={key} className="admin-field-label">
-                  <span>{featureLabel(key)}</span>
-                  <input
-                    type="checkbox"
-                    checked={enabled}
-                    onChange={(event) =>
-                      setDraft({
-                        ...draft,
-                        features: {
-                          ...draft.features,
-                          [key]: event.target.checked,
-                        },
-                      })
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-            <div className="admin-inline-form">
-              <input
-                aria-label="Nouvelle clé de fonctionnalité"
-                placeholder="Nouvelle fonctionnalité"
-                value={featureKey}
-                onChange={(event) => setFeatureKey(event.target.value)}
-              />
-              <button
-                type="button"
-                className="admin-button admin-button-light"
-                onClick={addFeature}
-              >
-                Ajouter
-              </button>
+              <label className="admin-field-label">
+                <span>Vente de lunettes · incluse dans toutes les offres</span>
+                <input type="checkbox" checked disabled />
+              </label>
+              <label className="admin-field-label">
+                <span>Accès complet à l’Espace Pro</span>
+                <input
+                  type="checkbox"
+                  checked={draft.features.stock_management === true}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      features: {
+                        ...draft.features,
+                        glasses_sales: true,
+                        stock_management: event.target.checked,
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label className="admin-field-label">
+                <span>Assistant IA</span>
+                <input
+                  type="checkbox"
+                  checked={draft.features.ai_assistant === true}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      features: {
+                        ...draft.features,
+                        glasses_sales: true,
+                        ai_assistant: event.target.checked,
+                      },
+                    })
+                  }
+                />
+              </label>
             </div>
           </fieldset>
 
@@ -571,7 +561,7 @@ export function AdminSellerOffers() {
 function featureLabel(key: string) {
   const labels: Record<string, string> = {
     glasses_sales: "Vente de lunettes",
-    stock_management: "Gestion du stock",
+    stock_management: "Accès à l’Espace Pro",
     ai_assistant: "Assistant IA",
   };
   return labels[key] ?? key.replace(/_/g, " ");

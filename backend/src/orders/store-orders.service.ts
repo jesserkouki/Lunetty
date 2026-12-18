@@ -1,11 +1,14 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import {
   Prisma,
+  RoleMembre,
+  RolePlateforme,
   StatutCommande,
   TypeMouvementStock,
 } from '@prisma/client';
@@ -68,6 +71,17 @@ const orderDetails = {
   },
 } satisfies Prisma.CommandeSelect;
 
+const sellerProfileOrderSelect = {
+  id: true,
+  numero_commande: true,
+  statut: true,
+  devise: true,
+  total_general: true,
+  passee_le: true,
+  cree_le: true,
+  articles: { select: { id: true } },
+} satisfies Prisma.CommandeSelect;
+
 function orderDetailsFor(includeDeliveryAddress: boolean): Prisma.CommandeSelect {
   return {
     ...orderDetails,
@@ -116,6 +130,41 @@ export class StoreOrdersService {
       this.prisma.commande.findMany({
         where,
         select: orderDetailsFor(includeDeliveryAddress),
+        orderBy: { cree_le: 'desc' },
+        skip: pagination.skip,
+        take: pagination.limit,
+      }),
+      this.prisma.commande.count({ where }),
+    ]);
+    return paginated(data, total, pagination.page, pagination.limit);
+  }
+
+  async listForSellerProfile(
+    userId: string,
+    storeId: string,
+    pagination: PaginationDto,
+  ) {
+    const user = await this.prisma.utilisateur.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+    if (user?.role !== RolePlateforme.VENDEUR) {
+      throw new ForbiddenException('Cette liste est réservée au propriétaire vendeur.');
+    }
+
+    const membership = await this.storeAuthorization.requireActiveMembership(
+      userId,
+      storeId,
+    );
+    if (membership.role !== RoleMembre.PROPRIETAIRE) {
+      throw new ForbiddenException('Seul le propriétaire peut consulter les commandes de sa boutique.');
+    }
+
+    const where: Prisma.CommandeWhereInput = { magasin_id: storeId };
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.commande.findMany({
+        where,
+        select: sellerProfileOrderSelect,
         orderBy: { cree_le: 'desc' },
         skip: pagination.skip,
         take: pagination.limit,

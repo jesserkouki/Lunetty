@@ -108,6 +108,11 @@ export function WorkspacePage({
   const auth = useAuth();
   const router = useRouter();
   const isClientPortal = portal === "client";
+  const hasEspacePro =
+    auth.user?.offre_vendeur_snapshot?.features.stock_management === true;
+  const requiresEspacePro =
+    portal === "optician" &&
+    !hasEspacePro;
   const [data, setData] = useState<DataMap>({});
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
@@ -141,6 +146,15 @@ export function WorkspacePage({
   });
 
   const loadData = useCallback(async () => {
+    if (
+      portal === "optician" &&
+      auth.user?.offre_vendeur_snapshot?.features.stock_management !== true
+    ) {
+      setData({});
+      setError("");
+      setPending(false);
+      return;
+    }
     try {
       if (portal === "client") {
         switch (section) {
@@ -431,9 +445,13 @@ export function WorkspacePage({
       router.replace("/");
       return;
     }
+    if (requiresEspacePro) {
+      router.replace("/");
+      return;
+    }
     const timer = window.setTimeout(() => void loadData(), 0);
     return () => window.clearTimeout(timer);
-  }, [auth.loading, auth.portal, auth.user, loadData, portal, router, version]);
+  }, [auth.loading, auth.portal, auth.user, loadData, portal, requiresEspacePro, router, version]);
 
   const run = useCallback(async (operation: () => Promise<unknown>, success: string) => {
     setPending(true);
@@ -512,6 +530,9 @@ export function WorkspacePage({
         </section>
       </main>
     );
+  }
+  if (requiresEspacePro) {
+    return <main className="center-page"><p>Redirection vers l’accueil…</p></main>;
   }
 
   return (

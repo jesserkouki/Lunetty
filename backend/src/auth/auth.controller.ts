@@ -256,11 +256,6 @@ export class AuthController {
   @ApiBody({
     schema: {
       type: 'object',
-      required: [
-        'nom_magasin',
-        'adresse_ligne_1',
-        'adresse_ville',
-      ],
       properties: {
         nom_magasin: { type: 'string', maxLength: 160 },
         adresse_ligne_1: { type: 'string', maxLength: 255 },
@@ -275,7 +270,7 @@ export class AuthController {
       },
     },
   })
-  @ApiOperation({ summary: 'Submit a seller application after required verification' })
+  @ApiOperation({ summary: 'Create a vendor account and shop after required verification' })
   submitSellerApplication(
     @Param('registrationId', ParseUUIDPipe) registrationId: string,
     @Headers('x-registration-token') token: string | undefined,
@@ -322,6 +317,25 @@ export class AuthController {
   @ApiOperation({ summary: 'Get the authenticated seller offer snapshot' })
   getSellerOffer(@Req() request: AuthenticatedRequest) {
     return this.sellerPlans.myOffer(request.user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('seller-offers')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'List active offers for the authenticated seller' })
+  listSellerOffers(@Req() request: AuthenticatedRequest) {
+    return this.sellerPlans.availableOffers(request.user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Put('seller-offer')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Select an active seller offer' })
+  selectSellerOffer(
+    @Req() request: AuthenticatedRequest,
+    @Body() input: unknown,
+  ) {
+    return this.sellerPlans.selectMyOffer(request.user.id, input);
   }
 
   @UseGuards(JwtAuthGuard)

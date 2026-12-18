@@ -6,10 +6,13 @@ import { useState, useSyncExternalStore } from "react";
 import { ArrowUpRight, Glasses, Heart, MapPin, Navigation, Star } from "lucide-react";
 import type { Frame, Optician } from "../../lib/marketplace-types";
 import { getFrameHref, getStoreHref } from "../../lib/marketplace";
+import { useAuth } from "../../../lib/auth-context";
+import {
+  getFavoriteStorageKey,
+  LOCAL_OPTICIAN_FAVORITES_KEY,
+} from "../../../lib/favorites";
 import TiltCard from "./TiltCard";
 import OpenStatusBadge from "./OpenStatusBadge";
-
-const FAVORITES_KEY = "lunetty:favorites:opticians";
 
 const FALLBACK_TONES = [
   ["#d9c6a9", "#87735b"],
@@ -27,9 +30,9 @@ function parseFavoriteIds(snapshot: string): string[] {
   }
 }
 
-function getFavoriteSnapshot() {
+function getFavoriteSnapshot(storageKey: string) {
   try {
-    return JSON.stringify(parseFavoriteIds(localStorage.getItem(FAVORITES_KEY) ?? "[]"));
+    return JSON.stringify(parseFavoriteIds(localStorage.getItem(storageKey) ?? "[]"));
   } catch {
     return "[]";
   }
@@ -163,9 +166,17 @@ export default function OpticianCard({
   optician: Optician;
   distanceKm?: number;
 }) {
+  const { status, user } = useAuth();
+  const favoritesKey =
+    status === "loading"
+      ? `${LOCAL_OPTICIAN_FAVORITES_KEY}:loading`
+      : getFavoriteStorageKey(
+          LOCAL_OPTICIAN_FAVORITES_KEY,
+          status === "authenticated" ? user?.id : null,
+        );
   const favoriteSnapshot = useSyncExternalStore(
     subscribeToFavorites,
-    getFavoriteSnapshot,
+    () => getFavoriteSnapshot(favoritesKey),
     () => "[]",
   );
   const favorite = parseFavoriteIds(favoriteSnapshot).includes(optician.id);
@@ -178,11 +189,11 @@ export default function OpticianCard({
 
   const toggleFavorite = () => {
     try {
-      const favorites = parseFavoriteIds(getFavoriteSnapshot());
+      const favorites = parseFavoriteIds(getFavoriteSnapshot(favoritesKey));
       const updated = favorite
         ? favorites.filter((id) => id !== optician.id)
         : [...new Set([...favorites, optician.id])];
-      localStorage.setItem(FAVORITES_KEY, JSON.stringify(updated));
+      localStorage.setItem(favoritesKey, JSON.stringify(updated));
       window.dispatchEvent(new CustomEvent("lunetty:optician-favorites-changed"));
     } catch (error) {
       console.error("Impossible d’enregistrer le favori de boutique.", error);

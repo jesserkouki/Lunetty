@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth as useClerkAuth } from '@clerk/nextjs';
 import {
-  AccountType, ApiError, AuthUser, CurrentUser, clearSignupStorage,
+  AccountType, ApiError, AuthUser, CurrentUser, SellerOfferSnapshot, clearSignupStorage,
   fetchMe, getToken, PENDING_SIGNUP_ROLE_KEY, resolveAccountType, setToken,
   syncClerkUser, toCurrentUser, setSpace
 } from '@/lib/auth';
@@ -19,6 +19,7 @@ type AuthContextValue = {
   updateUserProfile: (patch: Partial<Pick<AuthUser,
     'prenom' | 'nom' | 'telephone' | 'url_image_profil' | 'langue_preferee' | 'email'
   >>) => void;
+  updateSellerOfferSnapshot: (snapshot: SellerOfferSnapshot) => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -90,6 +91,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const updateSellerOfferSnapshot = useCallback((snapshot: SellerOfferSnapshot) => {
+    setUser((current) =>
+      current ? { ...current, offre_vendeur_snapshot: snapshot } : current,
+    );
+  }, []);
+
   // Restore session on first load
   useEffect(() => {
     if (!clerkLoaded) return;
@@ -156,8 +163,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [signOut]);
 
   const value = useMemo(
-    () => ({ user, status, authError, signIn, signOut, updateUserProfile }),
-    [user, status, authError, signIn, signOut, updateUserProfile],
+    () => ({
+      user,
+      status,
+      authError,
+      signIn,
+      signOut,
+      updateUserProfile,
+      updateSellerOfferSnapshot,
+    }),
+    [user, status, authError, signIn, signOut, updateUserProfile, updateSellerOfferSnapshot],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

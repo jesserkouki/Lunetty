@@ -331,6 +331,9 @@ exposed until a payment provider and verified webhook configuration are selected
 
 Store-owner workflows are separate from customer order endpoints:
 
+- `GET /api/v1/stores/:storeId/orders/profile` — paginated, privacy-limited
+  order summaries for the active vendor who owns the store. This read-only
+  profile view remains available without Espace Pro.
 - `GET /api/v1/stores/:storeId/orders` — paginated store orders; supports
   `status`, `from`, `to`, and `search`.
 - `GET /api/v1/stores/:storeId/orders/:orderId` — details, customer summary,
@@ -532,11 +535,16 @@ registration starts.
   `planId` and `addonIds` list to the seller draft. The server validates
   add-on ownership and stores the price and feature snapshot.
 - `POST /api/v1/auth/register/:registrationId/seller-application` — submit
-  multipart shop details and optional PDF/JPG/PNG documents (10 MB maximum
-  each). The shop and active owner membership are created immediately; a paid
-  offer is optional. This no longer enters the admin approval queue.
+  optional multipart shop details and optional PDF/JPG/PNG documents (10 MB
+  maximum each). If omitted, the shop name is derived from the seller profile
+  and the seller can add the shop address from the storefront. The shop and
+  active owner membership are created immediately; a paid offer is optional.
+  This no longer enters the admin approval queue.
 - `GET /api/v1/auth/seller-offer` — return the authenticated seller's saved
   offer snapshot.
+- `GET /api/v1/auth/seller-offers` — list active offers for the authenticated
+  seller. `PUT /api/v1/auth/seller-offer` accepts `{ "planId": "...",
+  "addonIds": [] }` and immediately saves the selected offer.
 - `GET /api/v1/auth/stores/:storeId/seller-offer` — return a store's saved
   offer snapshot to one of its active members.
 - `GET /api/v1/admin/vendor-applications` — list pending vendor applications.
@@ -553,7 +561,9 @@ registration starts.
   /api/v1/admin/seller-offers/:offerId/archive` — activate/deactivate or
   archive an offer. Plans are never hard-deleted through the API. Billing
   periods are `MENSUEL`, `ANNUEL`, and `UNIQUE`; archived or edited offers do
-  not change saved seller snapshots.
+  not change saved seller snapshots. All offers include glasses sales;
+  `stock_management` controls full Espace Pro access and `ai_assistant`
+  controls the optional AI feature.
 
 ## Responses and errors
 

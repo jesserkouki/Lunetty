@@ -29,6 +29,10 @@ import {
   getStoreHref,
 } from "../../lib/marketplace";
 import { useAuth } from "../../../lib/auth-context";
+import {
+  getFavoriteStorageKey,
+  LOCAL_OPTICIAN_FAVORITES_KEY,
+} from "../../../lib/favorites";
 import { employeeService } from "../../../services/employee.service";
 import { isOpenDay, parseSchedule } from "./OpenStatusBadge";
 import OpenStatusBadge from "./OpenStatusBadge";
@@ -43,7 +47,6 @@ import {
 import { StorefrontShopEditDialog } from "./StorefrontShopEditDialog";
 import type { StorefrontProductAction } from "./ProductCard";
 
-const FAVORITES_KEY = "lunetty:favorites:opticians";
 const PENDING_BOOKING_KEY = "lunetty.pending-shop-booking";
 const WEEK_DAYS = [
   { index: 1, label: "Lundi" },
@@ -62,9 +65,9 @@ function routeToMaps(store: { latitude?: number; longitude?: number; address: st
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place)}`;
 }
 
-function readFavorite(id: string) {
+function readFavorite(id: string, storageKey: string) {
   try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(FAVORITES_KEY) ?? "[]");
+    const value: unknown = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]");
     return Array.isArray(value) && value.includes(id);
   } catch {
     return false;
@@ -349,10 +352,23 @@ export default function OpticianShowcasePage() {
   const params = useParams<{ id: string }>();
   const { frames, stores, isDemo, notice, error, loading, reload } = useMarketplaceData();
   const { status, user } = useAuth();
+  const favoritesKey =
+    status === "loading"
+      ? `${LOCAL_OPTICIAN_FAVORITES_KEY}:loading`
+      : getFavoriteStorageKey(
+          LOCAL_OPTICIAN_FAVORITES_KEY,
+          status === "authenticated" ? user?.id : null,
+        );
   const [bookingOpen, setBookingOpen] = useState(false);
   const [initialBooking, setInitialBooking] = useState<{ frameIds: string[]; date: string; time: string } | null>(null);
   const [activeSection, setActiveSection] = useState("produits");
-  const [favorite, setFavorite] = useState(false);
+  const [favoriteState, setFavoriteState] = useState<{
+    storageKey: string;
+    isFavorite: boolean;
+  } | null>(null);
+  const favorite =
+    favoriteState?.storageKey === favoritesKey &&
+    favoriteState.isFavorite;
   const [today, setToday] = useState<number | null>(null);
   const [publishPermission, setPublishPermission] = useState<{
     storeId: string;
@@ -464,7 +480,10 @@ export default function OpticianShowcasePage() {
     if (!store) return;
     const pending = status === "authenticated" ? readPendingBooking(store.id) : null;
     const frame = window.requestAnimationFrame(() => {
-      setFavorite(readFavorite(store.id));
+      setFavoriteState({
+        storageKey: favoritesKey,
+        isFavorite: readFavorite(store.id, favoritesKey),
+      });
       setToday(new Date().getDay());
       if (pending) {
         setInitialBooking(pending);
@@ -473,7 +492,7 @@ export default function OpticianShowcasePage() {
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [store, status]);
+  }, [favoritesKey, store, status]);
 
   useEffect(() => {
     const sections = ["produits", "apropos", "services", "infos"]
@@ -492,14 +511,14 @@ export default function OpticianShowcasePage() {
   const toggleFavorite = () => {
     if (!store) return;
     try {
-      const raw: unknown = JSON.parse(window.localStorage.getItem(FAVORITES_KEY) ?? "[]");
+      const raw: unknown = JSON.parse(window.localStorage.getItem(favoritesKey) ?? "[]");
       const favorites = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
       const updated = favorite
         ? favorites.filter((id) => id !== store.id)
         : [...new Set([...favorites, store.id])];
-      window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(updated));
+      window.localStorage.setItem(favoritesKey, JSON.stringify(updated));
       window.dispatchEvent(new CustomEvent("lunetty:optician-favorites-changed"));
-      setFavorite(!favorite);
+      setFavoriteState({ storageKey: favoritesKey, isFavorite: !favorite });
     } catch (cause) {
       console.error("Impossible d’enregistrer le favori de boutique.", cause);
     }

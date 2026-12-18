@@ -6,7 +6,6 @@ import { Camera, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { employeeService, type EmployeeStore } from "@/services/employee.service";
-import { backofficeService } from "@/services/backoffice.service";
 import { ordersService } from "@/services/orders.service";
 import { usersService } from "@/services/users.service";
 import { storesService } from "@/services/stores.service";
@@ -69,7 +68,10 @@ export default function ProfilePage() {
           if (!membership) return;
           setStore(membership);
           setShopName(membership.store.nom);
-          const storeOrders = await backofficeService.orders(membership.storeId, 1);
+          const storeOrders = await ordersService.sellerProfileOrders(
+            membership.storeId,
+            1,
+          );
           if (active) setOrders(storeOrders);
         }).catch((cause: unknown) => {
           if (active) setOrderError(messageOf(cause));

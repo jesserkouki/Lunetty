@@ -128,6 +128,28 @@ describe('StoreAuthorizationService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('keeps storefront view and updates available without an Espace Pro offer', async () => {
+    const prisma = {
+      membreMagasin: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'membership-id',
+          role: RoleMembre.PROPRIETAIRE,
+          permission_preset: null,
+          permissions: [],
+        }),
+      },
+    };
+    const service = new StoreAuthorizationService(prisma as unknown as PrismaService);
+
+    await expect(
+      service.requirePermission('owner-id', 'store-id', 'shop.update'),
+    ).resolves.toMatchObject({ id: 'membership-id' });
+    await expect(
+      service.requirePermission('owner-id', 'store-id', 'shop.view'),
+    ).resolves.toMatchObject({ id: 'membership-id' });
+    expect(prisma.membreMagasin.findFirst).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps paid product management gated but allows direct storefront publishing', async () => {
     const prisma = {
       membreMagasin: {

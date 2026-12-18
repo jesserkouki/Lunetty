@@ -100,11 +100,16 @@ export class StoreAuthorizationService {
     ) {
       throw new ForbiddenException('Une autorisation de la boutique est obligatoire.');
     }
+    if (
+      requiredPermissions.some(
+        (permission) => permission !== 'shop.update' && permission !== 'shop.view',
+      )
+    ) {
+      await this.requireFeature(storeId, 'stock_management');
+    }
     for (const permission of requiredPermissions) {
       if (!permissions.has(permission)) continue;
-      if (permission.startsWith('inventory.')) {
-        await this.requireFeature(storeId, 'stock_management');
-      } else if (permission === 'shop.manage_products') {
+      if (permission === 'shop.manage_products') {
         await this.requireFeature(storeId, 'glasses_sales');
       }
     }
@@ -123,6 +128,7 @@ export class StoreAuthorizationService {
   }
 
   async requireFeature(storeId: string, featureKey: string): Promise<void> {
+    if (featureKey === 'glasses_sales') return;
     const owner = await this.prisma.membreMagasin.findFirst({
       where: {
         magasin_id: storeId,
@@ -151,7 +157,9 @@ export class StoreAuthorizationService {
       snapshot.features[featureKey] !== true
     ) {
       throw new ForbiddenException(
-        'Cette fonctionnalité n’est pas incluse dans l’offre vendeur.',
+        featureKey === 'stock_management'
+          ? 'L’accès à l’Espace Pro n’est pas inclus dans l’offre vendeur.'
+          : 'Cette fonctionnalité n’est pas incluse dans l’offre vendeur.',
       );
     }
   }

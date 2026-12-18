@@ -1,11 +1,116 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
-import { RoleMembre, StatutCommande } from '@prisma/client';
+import { RoleMembre, RolePlateforme, StatutCommande } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StoreOrdersService } from './store-orders.service';
 
 describe('StoreOrdersService', () => {
+  it('returns limited order summaries to an active vendor shop owner', async () => {
+    const order = {
+      id: 'order-id',
+      numero_commande: 'LUN-100',
+      statut: StatutCommande.PAYE,
+      devise: 'TND',
+      total_general: 120,
+      passee_le: new Date('2025-03-01T10:00:00Z'),
+      cree_le: new Date('2025-03-01T09:00:00Z'),
+      articles: [{ id: 'item-id' }],
+    };
+    const prisma = {
+      utilisateur: {
+        findUnique: jest.fn().mockResolvedValue({ role: RolePlateforme.VENDEUR }),
+      },
+      commande: {
+        findMany: jest.fn().mockResolvedValue([order]),
+        count: jest.fn().mockResolvedValue(1),
+      },
+      $transaction: jest.fn((operations: Promise<unknown>[]) =>
+        Promise.all(operations),
+      ),
+    };
+    const authorization = {
+      requireActiveMembership: jest
+        .fn()
+        .mockResolvedValue({ role: RoleMembre.PROPRIETAIRE }),
+    };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      {} as AuditService,
+    );
+
+    await expect(
+      service.listForSellerProfile(
+        'vendor-id',
+        'store-id',
+        { page: 1, limit: 20 } as never,
+      ),
+    ).resolves.toEqual({
+      data: [order],
+      meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    });
+    expect(authorization.requireActiveMembership).toHaveBeenCalledWith(
+      'vendor-id',
+      'store-id',
+    );
+    expect(prisma.commande.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { magasin_id: 'store-id' },
+        select: {
+          id: true,
+          numero_commande: true,
+          statut: true,
+          devise: true,
+          total_general: true,
+          passee_le: true,
+          cree_le: true,
+          articles: { select: { id: true } },
+        },
+      }),
+    );
+  });
+
+  it('denies non-vendors and vendor members who are not shop owners', async () => {
+    const prisma = {
+      utilisateur: {
+        findUnique: jest.fn().mockResolvedValue({ role: RolePlateforme.CLIENT }),
+      },
+      commande: { findMany: jest.fn(), count: jest.fn() },
+    };
+    const authorization = {
+      requireActiveMembership: jest
+        .fn()
+        .mockResolvedValue({ role: RoleMembre.GERANT }),
+    };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      {} as AuditService,
+    );
+
+    await expect(
+      service.listForSellerProfile(
+        'client-id',
+        'store-id',
+        { page: 1, limit: 20 } as never,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(authorization.requireActiveMembership).not.toHaveBeenCalled();
+
+    prisma.utilisateur.findUnique.mockResolvedValue({
+      role: RolePlateforme.VENDEUR,
+    });
+    await expect(
+      service.listForSellerProfile(
+        'manager-id',
+        'store-id',
+        { page: 1, limit: 20 } as never,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.commande.findMany).not.toHaveBeenCalled();
+  });
+
   it('requires membership authorization before reading store orders', async () => {
     const authorization = {
       requirePermission: jest.fn().mockRejectedValue(new ForbiddenException()),

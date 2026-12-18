@@ -375,6 +375,7 @@ export default function AuthModal({
         <motion.div
           key="auth-modal-backdrop"
           className={`fixed inset-0 z-[100] flex items-end justify-center p-0 md:items-center md:p-5 ${styles.backdrop}`}
+          data-lenis-prevent
           initial={reducedMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reducedMotion ? undefined : { opacity: 0 }}
@@ -389,7 +390,8 @@ export default function AuthModal({
             aria-modal="true"
             aria-labelledby="auth-title"
             tabIndex={-1}
-            className={`auth-modal-card relative flex h-[100dvh] w-full flex-col overflow-hidden border border-line bg-background text-foreground shadow-2xl md:h-auto md:max-h-[min(90dvh,820px)] md:max-w-5xl md:grid-cols-[0.88fr_1fr] md:rounded-[2rem] md:border md:grid ${
+            data-lenis-prevent
+            className={`auth-modal-card relative flex h-[100dvh] w-full flex-col overflow-hidden border border-line bg-background text-foreground shadow-2xl md:h-auto md:max-h-[min(90dvh,820px)] md:max-w-5xl md:grid-cols-[0.88fr_1fr] md:grid-rows-[minmax(0,1fr)] md:rounded-[2rem] md:border md:grid ${
               isDark ? "dark" : ""
             }`}
             initial={reducedMotion ? false : { y: 22, rotateX: -4, scale: 0.985 }}
@@ -458,7 +460,10 @@ export default function AuthModal({
               <span aria-hidden="true" className="absolute -bottom-28 -right-20 h-72 w-72 rounded-full border border-[#c6a674]/15" />
             </aside>
 
-            <section className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-8 pt-10 sm:px-9 sm:pt-12 md:px-10 md:py-10">
+            <section
+              data-lenis-prevent
+              className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5 pb-8 pt-10 sm:px-9 sm:pt-12 md:px-10 md:py-10"
+            >
               <button
                 type="button"
                 onClick={closeIfIdle}

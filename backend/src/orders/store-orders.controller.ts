@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { PaginationDto } from '../common/dto/pagination.dto';
 import { StoreOrdersQueryDto } from './dto/store-orders-query.dto';
 import { UpdateStoreOrderStatusDto } from './dto/update-store-order-status.dto';
 import { StoreOrdersService } from './store-orders.service';
@@ -22,6 +23,18 @@ export class StoreOrdersController {
     @Query() query: StoreOrdersQueryDto,
   ) {
     return this.orders.list(user.id, storeId, query, query);
+  }
+
+  @Get('profile')
+  @ApiOperation({
+    summary: 'List order summaries for the shop owner’s public profile',
+  })
+  listForSellerProfile(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Query() pagination: PaginationDto,
+  ) {
+    return this.orders.listForSellerProfile(user.id, storeId, pagination);
   }
 
   @Get(':orderId')

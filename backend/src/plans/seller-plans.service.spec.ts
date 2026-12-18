@@ -207,6 +207,77 @@ describe('SellerPlansService', () => {
     expect(prisma.offreVendeur.findMany).not.toHaveBeenCalled();
   });
 
+  it('lists active offers for authenticated sellers only', async () => {
+    const prisma = {
+      utilisateur: {
+        findUnique: jest.fn().mockResolvedValue({ role: RolePlateforme.VENDEUR }),
+      },
+      offreVendeur: { findMany: jest.fn().mockResolvedValue([proOffer()]) },
+    };
+    const service = new SellerPlansService(prisma as unknown as PrismaService);
+
+    await expect(service.availableOffers('seller-id')).resolves.toMatchObject([
+      {
+        id: planId,
+        features: {
+          glasses_sales: true,
+          stock_management: true,
+        },
+      },
+    ]);
+
+    prisma.utilisateur.findUnique.mockResolvedValue({
+      role: RolePlateforme.CLIENT,
+    });
+    await expect(
+      service.availableOffers('client-id'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.offreVendeur.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('immediately updates a vendor plan and always enables glasses sales', async () => {
+    const update = jest.fn().mockResolvedValue({});
+    const prisma = {
+      utilisateur: {
+        findUnique: jest.fn().mockResolvedValue({ role: RolePlateforme.VENDEUR }),
+        update,
+      },
+      offreVendeur: {
+        findFirst: jest.fn().mockResolvedValue({
+          ...proOffer(),
+          features: {
+            glasses_sales: false,
+            stock_management: true,
+            ai_assistant: false,
+          },
+        }),
+      },
+    };
+    const service = new SellerPlansService(prisma as unknown as PrismaService);
+
+    await expect(
+      service.selectMyOffer('seller-id', { planId, addonIds: [] }),
+    ).resolves.toMatchObject({
+      planId,
+      features: {
+        glasses_sales: true,
+        stock_management: true,
+        ai_assistant: false,
+      },
+    });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'seller-id' },
+        data: expect.objectContaining({
+          offre_vendeur_id: planId,
+          offre_vendeur_snapshot: expect.objectContaining({
+            features: expect.objectContaining({ glasses_sales: true }),
+          }),
+        }),
+      }),
+    );
+  });
+
   it('expires a seller draft before loading its offers', async () => {
     process.env.REGISTRATION_DRAFT_TTL_HOURS = '1';
     const prisma = {

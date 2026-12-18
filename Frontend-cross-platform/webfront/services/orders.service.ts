@@ -12,6 +12,10 @@ export const ordersService = {
     apiRequest<JsonRecord>("orders", { method: "POST", body: JSON.stringify(input) }),
   orders: (page = 1) =>
     apiRequest<Page<JsonRecord>>(`orders${queryString({ page, limit: 20 })}`),
+  sellerProfileOrders: (storeId: string, page = 1) =>
+    apiRequest<Page<JsonRecord>>(
+      `stores/${storeId}/orders/profile${queryString({ page, limit: 20 })}`,
+    ),
   order: (id: string) => apiRequest<JsonRecord>(`orders/${id}`),
   cancel: (id: string) => apiRequest<JsonRecord>(`orders/${id}/cancel`, { method: "POST" }),
   payments: (id: string) => apiRequest<JsonRecord[]>(`orders/${id}/payments`),

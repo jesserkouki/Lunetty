@@ -83,7 +83,7 @@ only marked for the service behaviors currently covered by unit tests.
 | `OeilOrdonnance` | Prescriptions | Nested eye measurements in prescription create/update | Prescription owner | Partial; transactional replacement |
 | `Panier` | Cart | `GET|DELETE /api/v1/cart` | Authenticated cart owner | Partial |
 | `ArticlePanier` | Cart | `POST /api/v1/cart/items`; `DELETE /api/v1/cart/items/:itemId` | Cart owner; server-validated listing and stock | Partial |
-| `Commande` | Orders | Customer endpoints under `/api/v1/orders`; store-scoped list/detail/status under `/api/v1/stores/:storeId/orders` | Customer owner or Owner/Manager in the order's store | Partial; status transitions are constrained and audited |
+| `Commande` | Orders | Customer endpoints under `/api/v1/orders`; privacy-limited owner summaries at `/api/v1/stores/:storeId/orders/profile`; store-scoped list/detail/status under `/api/v1/stores/:storeId/orders` | Customer owner; active vendor shop owner for profile summaries; authorized store membership for back-office operations | Partial; status transitions are constrained and audited |
 | `ArticleCommande` | Orders | Snapshotted from cart; read within owned order | Parent order authorization | Internal operation; immutable order item snapshots |
 | `HistoriqueStatutCommande` | Orders | Read `/api/v1/orders/:orderId/history`; service writes transitions | Parent order owner | Internal history; order cancellation covered |
 | `Paiement` | Payments | Customer order reads and store transactions: `/api/v1/orders/:orderId/payments`, `/api/v1/stores/:storeId/transactions` | Owning customer or Owner/Manager in the order's store | Read-only; provider not configured |

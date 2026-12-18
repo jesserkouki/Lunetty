@@ -181,9 +181,10 @@ All API routes use the `/api/v1` prefix. Authentication endpoints:
 - `POST /api/v1/auth/register/:registrationId/resend` resends a code after the
   cooldown.
 - `POST /api/v1/auth/register/:registrationId/seller-application` submits
-  seller details and private business documents while retaining the
-  configured e-mail verification policy. Seller applications remain pending
-  until admin approval.
+  optional seller details and private business documents while retaining the
+  configured e-mail verification policy. If shop details are omitted, the
+  shop name comes from the seller profile and its address can be added later
+  from the storefront. The shop is activated immediately without admin approval.
 - `POST /api/v1/auth/login` with `{ "email", "password" }`
 - `POST /api/v1/auth/clerk/sync` with a verified Clerk bearer token
 - `GET /api/v1/auth/me` requires a bearer token

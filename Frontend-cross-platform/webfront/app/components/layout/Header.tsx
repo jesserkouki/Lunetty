@@ -15,6 +15,7 @@ import { getStoreHref } from "@/app/lib/marketplace";
 import { employeeService } from "@/services/employee.service";
 import { useReducedMotion } from "@/lib/motion/useReducedMotion";
 import { useCart } from "@/contexts/CartContext";
+import { SellerOfferUpgradeDialog } from "./SellerOfferUpgradeDialog";
 
 const LINKS = [
   { href: "/", label: "Accueil" },
@@ -57,7 +58,7 @@ export default function Header() {
   );
   const router = useRouter();
   const pathname = usePathname();
-  const { user, status, signIn } = useAppAuth();
+  const { user, status, signIn, updateSellerOfferSnapshot } = useAppAuth();
   const { logout, storeId } = usePortalAuth();
   const { itemCount } = useCart();
   const [hidden, setHidden] = useState(false);
@@ -68,9 +69,12 @@ export default function Header() {
   const [storefrontAttempt, setStorefrontAttempt] = useState(0);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [upgradeDialogOpen, setUpgradeDialogOpen] = useState(false);
   const userId = user?.id;
   const accountType = user?.accountType;
   const isVendorApplication = isVendorApplicationAccount(accountType);
+  const hasEspacePro =
+    user?.offre_vendeur_snapshot?.features.stock_management === true;
 
   // Le header se masque en descendant, réapparaît en remontant.
   useEffect(() => {
@@ -391,13 +395,27 @@ export default function Header() {
                 : "Demande en attente"}
             </Link>
           ) : isApprovedVendor(user.accountType) ? (
-            <Link
-              href="/optician/dashboard"
-              onClick={() => setOpen(false)}
-              className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
-            >
-              Espace vendeur
-            </Link>
+            hasEspacePro ? (
+              <Link
+                href="/optician/dashboard"
+                onClick={() => setOpen(false)}
+                className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
+              >
+                Espace vendeur
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setUserMenuOpen(false);
+                  setUpgradeDialogOpen(true);
+                }}
+                className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
+              >
+                Espace vendeur
+              </button>
+            )
           ) : (
             <Link
               href="/client/dashboard"
@@ -603,6 +621,18 @@ export default function Header() {
         onClose={() => setAuthOpen(false)}
         onSuccess={handleAuthSuccess}
       />
+      {upgradeDialogOpen && (
+        <SellerOfferUpgradeDialog
+          onClose={() => setUpgradeDialogOpen(false)}
+          onSelected={(snapshot) => {
+            updateSellerOfferSnapshot(snapshot);
+            setUpgradeDialogOpen(false);
+            if (snapshot.features.stock_management) {
+              router.push("/optician/dashboard");
+            }
+          }}
+        />
+      )}
     </>
   );
 }

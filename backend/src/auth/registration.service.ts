@@ -533,10 +533,18 @@ export class RegistrationService {
         `Vous pouvez ajouter jusqu’à ${MAX_DOCUMENTS} justificatifs.`,
       );
     }
+    const submittedStoreName = optionalString(input.nom_magasin, 160);
+    const submittedAddress = optionalString(input.adresse_ligne_1, 255);
+    const submittedCity = optionalString(input.adresse_ville, 100);
+    const profileStoreName = `${registration.prenom} ${registration.nom}`
+      .trim()
+      .slice(0, 160);
     const application = {
-      nom_magasin: requiredString(input.nom_magasin, 'nom_magasin', 160),
-      adresse_ligne_1: requiredString(input.adresse_ligne_1, 'adresse_ligne_1', 255),
-      adresse_ville: requiredString(input.adresse_ville, 'adresse_ville', 100),
+      nom_magasin:
+        submittedStoreName ??
+        (profileStoreName || registration.email.split('@')[0]),
+      adresse_ligne_1: submittedAddress ?? 'Adresse à compléter',
+      adresse_ville: submittedCity ?? 'Ville à compléter',
       adresse_region: optionalString(input.adresse_region, 100),
       adresse_code_postal: optionalString(input.adresse_code_postal, 20),
     };
@@ -609,16 +617,18 @@ export class RegistrationService {
           },
           select: { id: true },
         });
-        await transaction.adresse.create({
-          data: {
-            magasin_id: store.id,
-            type: TypeAdresse.STORE,
-            ligne_1: application.adresse_ligne_1,
-            ville: application.adresse_ville,
-            region: application.adresse_region,
-            code_postal: application.adresse_code_postal,
-          },
-        });
+        if (submittedAddress && submittedCity) {
+          await transaction.adresse.create({
+            data: {
+              magasin_id: store.id,
+              type: TypeAdresse.STORE,
+              ligne_1: submittedAddress,
+              ville: submittedCity,
+              region: application.adresse_region,
+              code_postal: application.adresse_code_postal,
+            },
+          });
+        }
         await transaction.membreMagasin.create({
           data: {
             magasin_id: store.id,

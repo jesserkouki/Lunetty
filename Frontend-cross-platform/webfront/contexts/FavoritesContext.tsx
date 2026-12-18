@@ -8,9 +8,9 @@ import {
   useMemo,
   useState,
 } from "react";
-import { ApiError } from "@/services/api";
 import { useAuth } from "@/lib/auth-context";
 import {
+  getFavoriteStorageKey,
   isFavoriteProductId,
   LOCAL_FAVORITES_KEY,
   LOCAL_STOREFRONT_FAVORITES_KEY,
@@ -117,8 +117,8 @@ function readLocalFavoriteIds(): string[] {
   return readLocalFavoriteState().ids;
 }
 
-function readLocalStorefrontFavorites(): FavoriteEntry[] {
-  const stored = window.localStorage.getItem(LOCAL_STOREFRONT_FAVORITES_KEY);
+function readLocalStorefrontFavorites(storageKey: string): FavoriteEntry[] {
+  const stored = window.localStorage.getItem(storageKey);
   if (!stored) return [];
 
   let value: unknown;
@@ -200,30 +200,10 @@ async function updateLocalFavorite(
   return getLocalProductFavorites(nextIds, productsById);
 }
 
-async function getAccountProductFavorites(): Promise<FavoriteProduct[]> {
-  const favorites = await getAllProductFavorites();
-  const localIds = readLocalFavoriteIds();
-  const alreadySaved = new Set(
-    favorites.map((favorite) => favorite.produit.id),
-  );
-  const newIds = localIds.filter((id) => !alreadySaved.has(id));
-
-  await Promise.all(newIds.map((id) => featuresService.favoriteProduct(id)));
-  if (window.localStorage.getItem(LOCAL_FAVORITES_KEY) !== null) {
-    window.localStorage.removeItem(LOCAL_FAVORITES_KEY);
-  }
-
-  return newIds.length ? getAllProductFavorites() : favorites;
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
     : "Une erreur est survenue lors de la mise à jour des favoris.";
-}
-
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 401;
 }
 
 export function FavoritesProvider({
@@ -235,27 +215,44 @@ export function FavoritesProvider({
   const currentUserId = user?.id;
   const isAuthenticatedUser =
     status === "authenticated" && Boolean(currentUserId);
+  const storefrontFavoritesKey =
+    status === "loading"
+      ? `${LOCAL_STOREFRONT_FAVORITES_KEY}:loading`
+      : getFavoriteStorageKey(
+          LOCAL_STOREFRONT_FAVORITES_KEY,
+          isAuthenticatedUser ? currentUserId : null,
+        );
   const [accountFavorites, setAccountFavorites] = useState<{
     userId: string;
     items: FavoriteEntry[];
   } | null>(null);
   const [localFavorites, setLocalFavorites] = useState<FavoriteEntry[]>([]);
   const [localFavoritesLoaded, setLocalFavoritesLoaded] = useState(false);
-  const [localFallback, setLocalFallback] = useState(false);
-  const [storefrontFavorites, setStorefrontFavorites] = useState<
-    FavoriteEntry[]
-  >([]);
-  const [storefrontFavoritesLoaded, setStorefrontFavoritesLoaded] =
-    useState(false);
+  const [storefrontFavoritesState, setStorefrontFavoritesState] = useState<{
+    storageKey: string;
+    items: FavoriteEntry[];
+  } | null>(null);
+  const [storefrontFavoritesLoadedFor, setStorefrontFavoritesLoadedFor] =
+    useState<string | null>(null);
   const [storefrontError, setStorefrontError] = useState<string | null>(null);
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [pendingProductIds, setPendingProductIds] = useState<Set<string>>(
     new Set(),
   );
   const [error, setError] = useState<string | null>(null);
+  const storefrontFavorites = useMemo(
+    () =>
+      storefrontFavoritesState?.storageKey === storefrontFavoritesKey
+        ? storefrontFavoritesState.items
+        : [],
+    [storefrontFavoritesKey, storefrontFavoritesState],
+  );
+  const storefrontFavoritesLoaded =
+    storefrontFavoritesLoadedFor === storefrontFavoritesKey;
 
   const favorites = useMemo(() => {
-    if (!isAuthenticatedUser || localFallback) return localFavorites;
+    if (status === "guest") return localFavorites;
+    if (!isAuthenticatedUser) return [];
     return accountFavorites && accountFavorites.userId === currentUserId
       ? accountFavorites.items
       : [];
@@ -263,8 +260,8 @@ export function FavoritesProvider({
     accountFavorites,
     currentUserId,
     isAuthenticatedUser,
-    localFallback,
     localFavorites,
+    status,
   ]);
   const isLoading =
     status === "loading" ||
@@ -276,26 +273,14 @@ export function FavoritesProvider({
     async (isCurrent: () => boolean = () => true) => {
       if (isAuthenticatedUser && currentUserId) {
         try {
-          const result = await getAccountProductFavorites();
+          const result = await getAllProductFavorites();
           if (!isCurrent()) return;
           setAccountFavorites({ userId: currentUserId, items: result });
-          setLocalFallback(false);
           setError(null);
         } catch (loadError) {
-          try {
-            const result = await getLocalProductFavorites();
-            if (!isCurrent()) return;
-            setLocalFavorites(result);
-            setLocalFavoritesLoaded(true);
-            setLocalFallback(true);
-            setError(isUnauthorized(loadError) ? null : errorMessage(loadError));
-          } catch (localError) {
-            if (!isCurrent()) return;
-            setLocalFavorites([]);
-            setLocalFavoritesLoaded(true);
-            setLocalFallback(true);
-            setError(errorMessage(localError));
-          }
+          if (!isCurrent()) return;
+          setAccountFavorites({ userId: currentUserId, items: [] });
+          setError(errorMessage(loadError));
         } finally {
           if (isCurrent()) setLoadedUserId(currentUserId);
         }
@@ -306,12 +291,10 @@ export function FavoritesProvider({
         const result = await getLocalProductFavorites();
         if (!isCurrent()) return;
         setLocalFavorites(result);
-        setLocalFallback(true);
         setError(null);
       } catch (loadError) {
         if (!isCurrent()) return;
         setLocalFavorites([]);
-        setLocalFallback(true);
         setError(errorMessage(loadError));
       } finally {
         if (isCurrent()) {
@@ -326,15 +309,22 @@ export function FavoritesProvider({
   const refresh = useCallback(async () => {
     await loadFavorites();
     try {
-      setStorefrontFavorites(readLocalStorefrontFavorites());
+      const items = readLocalStorefrontFavorites(storefrontFavoritesKey);
+      setStorefrontFavoritesState({
+        storageKey: storefrontFavoritesKey,
+        items,
+      });
       setStorefrontError(null);
     } catch (loadError) {
-      setStorefrontFavorites([]);
+      setStorefrontFavoritesState({
+        storageKey: storefrontFavoritesKey,
+        items: [],
+      });
       setStorefrontError(errorMessage(loadError));
     } finally {
-      setStorefrontFavoritesLoaded(true);
+      setStorefrontFavoritesLoadedFor(storefrontFavoritesKey);
     }
-  }, [loadFavorites]);
+  }, [loadFavorites, storefrontFavoritesKey]);
 
   useEffect(() => {
     if (status === "loading") return;
@@ -350,22 +340,28 @@ export function FavoritesProvider({
     let active = true;
     void Promise.resolve().then(() => {
       try {
-        const result = readLocalStorefrontFavorites();
+        const result = readLocalStorefrontFavorites(storefrontFavoritesKey);
         if (!active) return;
-        setStorefrontFavorites(result);
+        setStorefrontFavoritesState({
+          storageKey: storefrontFavoritesKey,
+          items: result,
+        });
         setStorefrontError(null);
       } catch (loadError) {
         if (!active) return;
-        setStorefrontFavorites([]);
+        setStorefrontFavoritesState({
+          storageKey: storefrontFavoritesKey,
+          items: [],
+        });
         setStorefrontError(errorMessage(loadError));
       } finally {
-        if (active) setStorefrontFavoritesLoaded(true);
+        if (active) setStorefrontFavoritesLoadedFor(storefrontFavoritesKey);
       }
     });
     return () => {
       active = false;
     };
-  }, [status]);
+  }, [status, storefrontFavoritesKey]);
 
   const isFavorite = useCallback(
     (productId: string) =>
@@ -391,7 +387,7 @@ export function FavoritesProvider({
       setError(null);
 
       try {
-        if (!isAuthenticatedUser || localFallback) {
+        if (!isAuthenticatedUser) {
           const localProducts = await updateLocalFavorite(
             productId,
             wasFavorite,
@@ -399,7 +395,6 @@ export function FavoritesProvider({
           );
           setLocalFavorites(localProducts);
           setLocalFavoritesLoaded(true);
-          setLocalFallback(true);
           return;
         }
 
@@ -410,21 +405,7 @@ export function FavoritesProvider({
         }
         await refresh();
       } catch (toggleError) {
-        if (isUnauthorized(toggleError)) {
-          setLocalFallback(true);
-          try {
-            setLocalFavorites(
-              await updateLocalFavorite(productId, wasFavorite, product),
-            );
-            setLocalFavoritesLoaded(true);
-            setError(null);
-          } catch (localError) {
-            setLocalFavorites([]);
-            setError(errorMessage(localError));
-          }
-        } else {
-          setError(errorMessage(toggleError));
-        }
+        setError(errorMessage(toggleError));
       } finally {
         setPendingProductIds((current) => {
           const next = new Set(current);
@@ -433,7 +414,7 @@ export function FavoritesProvider({
         });
       }
     },
-    [isAuthenticatedUser, isFavorite, localFallback, refresh],
+    [isAuthenticatedUser, isFavorite, refresh],
   );
 
   const toggleStorefrontFavorite = useCallback(
@@ -445,7 +426,7 @@ export function FavoritesProvider({
 
       setPendingProductIds((current) => new Set(current).add(productId));
       try {
-        const current = readLocalStorefrontFavorites();
+        const current = readLocalStorefrontFavorites(storefrontFavoritesKey);
         const wasFavorite = current.some(
           (favorite) => favorite.id === productId,
         );
@@ -460,11 +441,14 @@ export function FavoritesProvider({
               },
             ];
         window.localStorage.setItem(
-          LOCAL_STOREFRONT_FAVORITES_KEY,
+          storefrontFavoritesKey,
           JSON.stringify(next),
         );
-        setStorefrontFavorites(next);
-        setStorefrontFavoritesLoaded(true);
+        setStorefrontFavoritesState({
+          storageKey: storefrontFavoritesKey,
+          items: next,
+        });
+        setStorefrontFavoritesLoadedFor(storefrontFavoritesKey);
         setStorefrontError(null);
       } catch (toggleError) {
         setStorefrontError(errorMessage(toggleError));
@@ -476,7 +460,7 @@ export function FavoritesProvider({
         });
       }
     },
-    [],
+    [storefrontFavoritesKey],
   );
 
   const clearError = useCallback(() => {
