@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { formatCurrency, formatDate, getPaymentStatusBadge } from "./formatters";
+import { formatCurrency, formatDate, getNomClient, getPaymentStatusBadge } from "./formatters";
 import {
   IconTransactions,
   IconSearch,
@@ -125,8 +125,8 @@ export function OpticianTransactions({
                   {rawTx.map((tx) => {
                     const badge = getPaymentStatusBadge(tx.statut as string);
                     const order = (tx.order ?? tx.commande ?? {}) as Record<string, unknown>;
-                    const client = (order.client ?? order.utilisateur ?? {}) as Record<string, unknown>;
-                    const clientName = `${client.prenom || ""} ${client.nom || ""}`.trim() || "Client";
+                    const client = (order.client_magasin ?? order.utilisateur ?? {}) as Record<string, unknown>;
+                    const clientName = getNomClient(order);
                     const orderId = String(order.id || tx.order_id || "");
 
                     return (

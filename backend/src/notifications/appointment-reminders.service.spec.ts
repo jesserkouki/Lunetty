@@ -74,6 +74,28 @@ describe('AppointmentRemindersService', () => {
 
     await expect(
       service.createDueReminders(new Date('2030-01-01T10:00:00.000Z')),
-    ).resolves.toBe(1);
+    ).resolves.toBe(0);
+  });
+
+  it('does not create a platform notification for a store-only client', async () => {
+    const prisma = {
+      rendezVous: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'counter-appointment',
+            utilisateur_id: null,
+            commence_le: new Date('2030-01-02T09:30:00.000Z'),
+            magasin: { nom: 'Optique Lunetty' },
+          },
+        ]),
+      },
+      notification: { create: jest.fn() },
+    };
+    const service = new AppointmentRemindersService(prisma as unknown as PrismaService);
+
+    await expect(
+      service.createDueReminders(new Date('2030-01-01T10:00:00.000Z')),
+    ).resolves.toBe(0);
+    expect(prisma.notification.create).not.toHaveBeenCalled();
   });
 });

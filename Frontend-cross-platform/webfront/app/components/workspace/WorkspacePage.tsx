@@ -111,6 +111,7 @@ export function WorkspacePage({
   const [notice, setNotice] = useState("");
   const [version, setVersion] = useState(0);
   const [page, setPage] = useState(1);
+  const [clientFilters, setClientFilters] = useState({ q: "", source: "" });
   const [productFilters, setProductFilters] = useState({ q: "", type: "" });
   const [editAddressId, setEditAddressId] = useState("");
   const [dashboardRange, setDashboardRange] = useState("30d");
@@ -322,7 +323,13 @@ export function WorkspacePage({
             if (storeId) setData({ appointments: await storesService.appointments(storeId, page) });
             break;
           case "customers":
-            if (storeId) setData({ customers: await storesService.customers(storeId, page) });
+            if (storeId) {
+              setData({
+                customers: resourceId
+                  ? await clientsService.storeDetail(storeId, resourceId)
+                  : await clientsService.storeList(storeId, page, clientFilters),
+              });
+            }
             break;
           case "orders":
             if (storeId) {
@@ -371,6 +378,7 @@ export function WorkspacePage({
     auth.storeId,
     auth.user,
     backofficeFilters,
+    clientFilters,
     dashboardCustomRange,
     dashboardRange,
     page,
@@ -413,6 +421,24 @@ export function WorkspacePage({
       throw reason;
     }
   }, []);
+  const runReturning = useCallback(
+    async (operation: () => Promise<unknown>, success: string) => {
+      setPending(true);
+      setError("");
+      setNotice("");
+      try {
+        const result = await operation();
+        setNotice(success);
+        setVersion((previous) => previous + 1);
+        return result;
+      } catch (reason) {
+        setPending(false);
+        setError(messageOf(reason));
+        throw reason;
+      }
+    },
+    [],
+  );
   const runInventoryWrite = useCallback(
     async (operation: () => Promise<unknown>, success: string) => {
       setPending(true);
@@ -1047,6 +1073,27 @@ export function WorkspacePage({
                 "Statut de la commande mis à jour.",
               )
             }
+            onCreateCounterOrder={(input) =>
+              runReturning(
+                () => backofficeService.createCounterOrder(auth.storeId, input),
+                "Commande comptoir créée; le montant reste dû jusqu’au règlement.",
+              )
+            }
+            onSearchClients={(query) =>
+              clientsService.storeList(auth.storeId, 1, { q: query })
+            }
+            onLoadClient={(clientId) =>
+              clientsService.storeDetail(auth.storeId, clientId)
+            }
+            onSearchInventory={(query) =>
+              inventoryService.list(auth.storeId, 1, undefined, { recherche: query })
+            }
+            onCreateQuickClient={(input) =>
+              runReturning(
+                () => clientsService.createStoreClient(auth.storeId, input),
+                "Client ajouté.",
+              )
+            }
           />
         );
 
@@ -1273,7 +1320,78 @@ export function WorkspacePage({
           <OpticianCustomers
             customersData={data.customers}
             storeId={auth.storeId}
-            onLoadCustomerOrders={(customerId) => storesService.customerOrders(auth.storeId, customerId)}
+            resourceId={resourceId}
+            filters={clientFilters}
+            onFilterChange={(filters) => {
+              setPage(1);
+              setClientFilters(filters);
+              setPending(true);
+            }}
+            onCreateClient={(input) =>
+              run(
+                () => clientsService.createStoreClient(auth.storeId, input),
+                "Client ajouté.",
+              )
+            }
+            onUpdateClient={(clientId, input) =>
+              run(
+                () => clientsService.updateStoreClient(auth.storeId, clientId, input),
+                "Fiche client mise à jour.",
+              )
+            }
+            onDeleteClient={(clientId) =>
+              run(
+                () => clientsService.removeStoreClient(auth.storeId, clientId),
+                "Fiche client supprimée.",
+              )
+            }
+            onImportClients={async (file) => {
+              const report = await clientsService.importStoreClients(auth.storeId, file);
+              setNotice(`${report.created} client(s) importé(s).`);
+              setVersion((previous) => previous + 1);
+              return report;
+            }}
+            onLoadPrescriptions={(clientId) =>
+              clientsService.storePrescriptions(auth.storeId, clientId)
+            }
+            onCreatePrescription={(clientId, input) =>
+              run(
+                () => clientsService.createStorePrescription(auth.storeId, clientId, input),
+                "Ordonnance enregistrée.",
+              )
+            }
+            onUpdatePrescription={(clientId, prescriptionId, input) =>
+              run(
+                () =>
+                  clientsService.updateStorePrescription(
+                    auth.storeId,
+                    clientId,
+                    prescriptionId,
+                    input,
+                  ),
+                "Ordonnance mise à jour.",
+              )
+            }
+            onDeletePrescription={(clientId, prescriptionId) =>
+              run(
+                () =>
+                  clientsService.removeStorePrescription(
+                    auth.storeId,
+                    clientId,
+                    prescriptionId,
+                  ),
+                "Ordonnance supprimée.",
+              )
+            }
+            onLinkAccount={(clientId) =>
+              runReturning(
+                () => clientsService.linkStoreAccount(auth.storeId, clientId),
+                "Compte lié avec consentement.",
+              )
+            }
+            onExportClient={(clientId) =>
+              clientsService.exportStoreClient(auth.storeId, clientId)
+            }
           />
         );
 

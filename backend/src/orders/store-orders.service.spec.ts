@@ -1,7 +1,8 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
-import { RoleMembre, RolePlateforme, StatutCommande } from '@prisma/client';
+import { Prisma, RoleMembre, RolePlateforme, StatutCommande } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
+import { StockService } from '../inventory/stock.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StoreOrdersService } from './store-orders.service';
 
@@ -38,6 +39,7 @@ describe('StoreOrdersService', () => {
       prisma as unknown as PrismaService,
       authorization as unknown as StoreAuthorizationService,
       {} as AuditService,
+      {} as StockService,
     );
 
     await expect(
@@ -87,6 +89,7 @@ describe('StoreOrdersService', () => {
       prisma as unknown as PrismaService,
       authorization as unknown as StoreAuthorizationService,
       {} as AuditService,
+      {} as StockService,
     );
 
     await expect(
@@ -120,6 +123,7 @@ describe('StoreOrdersService', () => {
       prisma as unknown as PrismaService,
       authorization as unknown as StoreAuthorizationService,
       {} as AuditService,
+      {} as StockService,
     );
 
     await expect(service.list('outsider-id', 'store-id', { page: 1, limit: 20 } as never, {} as never))
@@ -160,6 +164,7 @@ describe('StoreOrdersService', () => {
       prisma as unknown as PrismaService,
       authorization as unknown as StoreAuthorizationService,
       audit as unknown as AuditService,
+      {} as StockService,
     );
 
     await service.updateStatus('manager-id', 'store-id', 'order-id', {
@@ -210,6 +215,7 @@ describe('StoreOrdersService', () => {
       prisma as unknown as PrismaService,
       authorization as unknown as StoreAuthorizationService,
       { record: jest.fn() } as never,
+      {} as StockService,
     );
 
     await expect(
@@ -247,6 +253,7 @@ describe('StoreOrdersService', () => {
       prisma as unknown as PrismaService,
       authorization as unknown as StoreAuthorizationService,
       { record: jest.fn() } as never,
+      {} as StockService,
     );
 
     await expect(
@@ -260,5 +267,86 @@ describe('StoreOrdersService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     expect(authorization.requirePermission).not.toHaveBeenCalled();
     expect(tx.commande.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('creates a counter order for a store client without a platform account', async () => {
+    const transaction = {
+      clientMagasin: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'store-client',
+          profil_client_id: null,
+          prenom: 'Sami',
+          nom: 'Trabelsi',
+        }),
+      },
+      stock: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'stock-id',
+            type_article: 'MONTURE',
+            marque_reference: 'REF-001',
+            prix_vente: new Prisma.Decimal('25.500'),
+          },
+        ]),
+      },
+      commande: {
+        create: jest.fn().mockResolvedValue({ id: 'order-id' }),
+        findFirstOrThrow: jest.fn().mockResolvedValue({ id: 'order-id' }),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn(
+        (callback: (tx: typeof transaction) => unknown) => callback(transaction),
+      ),
+    };
+    const authorization = {
+      requirePermission: jest.fn().mockResolvedValue({}),
+    };
+    const stockService = {
+      reserverDansTransaction: jest.fn().mockResolvedValue(undefined),
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      audit as unknown as AuditService,
+      stockService as unknown as StockService,
+    );
+
+    await service.createCounterOrder('staff-id', 'store-a', {
+      client_magasin_id: 'store-client',
+      articles: [{ stock_id: 'stock-id', quantite: 1 }],
+    });
+
+    expect(transaction.clientMagasin.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: 'store-client',
+          magasin_id: 'store-a',
+          supprime_le: null,
+        },
+      }),
+    );
+    expect(transaction.commande.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          utilisateur_id: null,
+          client_magasin_id: 'store-client',
+          statut: StatutCommande.CONFIRME,
+        }),
+      }),
+    );
+    expect(stockService.reserverDansTransaction).toHaveBeenCalledWith(
+      transaction,
+      expect.objectContaining({
+        storeId: 'store-a',
+        stockId: 'stock-id',
+        quantity: 1,
+      }),
+    );
+    expect(audit.record).toHaveBeenCalledWith(
+      transaction,
+      expect.objectContaining({ action: 'order.counter_created' }),
+    );
   });
 });

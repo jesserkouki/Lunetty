@@ -11,6 +11,7 @@ import { FavouritesModule } from './favourites/favourites.module';
 import { PaymentsModule } from './payments/payments.module';
 import { OrdersModule } from './orders/orders.module';
 import { CustomersModule } from './customers/customers.module';
+import { ClientsMagasinModule } from './clients-magasin/clients-magasin.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { ProductsModule } from './products/products.module';
 import { MembershipsModule } from './memberships/memberships.module';
@@ -48,6 +49,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PaymentsModule,
     OrdersModule,
     CustomersModule,
+    ClientsMagasinModule,
     InventoryModule,
     ProductsModule,
     MembershipsModule,

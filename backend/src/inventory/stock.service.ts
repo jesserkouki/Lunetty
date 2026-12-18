@@ -271,7 +271,8 @@ export class StockService {
         const locked = await tx.$queryRaw<{ id: string }[]>`
           SELECT "id"
           FROM "emplacements_stock"
-          WHERE "id" = ${locationId} AND "magasin_id" = ${storeId}
+          WHERE "id" = ${locationId}::uuid
+            AND "magasin_id" = ${storeId}::uuid
           FOR UPDATE
         `;
         if (locked.length === 0) {
@@ -701,9 +702,9 @@ export class StockService {
       SELECT stocks."id"
       FROM "stocks" AS stocks
       INNER JOIN "emplacements_stock" AS locations
-        ON locations."id" = stocks."emplacement_id"
-      WHERE stocks."id" = ${stockId}
-        AND locations."magasin_id" = ${storeId}
+        ON locations."id" = stocks."location_id"
+      WHERE stocks."id" = ${stockId}::uuid
+        AND locations."magasin_id" = ${storeId}::uuid
       FOR UPDATE OF stocks
     `;
     if (locked.length === 0) {

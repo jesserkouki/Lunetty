@@ -21,6 +21,7 @@ const MODULE_LABELS: Record<string, string> = {
   dashboard: "Tableau de bord",
   inventory: "Stock",
   orders: "Commandes",
+  clients: "Clients",
   customers: "Clients",
   employees: "Équipe",
   transactions: "Transactions",
@@ -30,6 +31,8 @@ const MODULE_LABELS: Record<string, string> = {
 };
 const ACTION_LABELS: Record<string, string> = {
   view: "Consulter",
+  read: "Consulter",
+  write: "Créer et modifier",
   view_financials: "Consulter les finances",
   create: "Créer",
   update: "Modifier",

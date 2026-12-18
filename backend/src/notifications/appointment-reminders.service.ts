@@ -43,7 +43,9 @@ export class AppointmentRemindersService implements OnModuleInit, OnModuleDestro
       },
     });
 
+    let created = 0;
     for (const appointment of appointments) {
+      if (!appointment.utilisateur_id) continue;
       try {
         await this.prisma.notification.create({
           data: {
@@ -60,6 +62,7 @@ export class AppointmentRemindersService implements OnModuleInit, OnModuleDestro
           },
           select: { id: true },
         });
+        created += 1;
       } catch (error) {
         if (
           error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -70,7 +73,7 @@ export class AppointmentRemindersService implements OnModuleInit, OnModuleDestro
         throw error;
       }
     }
-    return appointments.length;
+    return created;
   }
 
   private logFailure(error: unknown) {

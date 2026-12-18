@@ -58,6 +58,8 @@ export class PaymentsService {
               { order: { numero_commande: { contains: filters.search, mode: 'insensitive' } } },
               { order: { utilisateur: { nom: { contains: filters.search, mode: 'insensitive' } } } },
               { order: { utilisateur: { prenom: { contains: filters.search, mode: 'insensitive' } } } },
+              { order: { client_magasin: { nom: { contains: filters.search, mode: 'insensitive' } } } },
+              { order: { client_magasin: { prenom: { contains: filters.search, mode: 'insensitive' } } } },
             ],
           }
         : {}),
@@ -94,6 +96,9 @@ export class PaymentsService {
               utilisateur: {
                 select: { id: true, prenom: true, nom: true },
               },
+              client_magasin: {
+                select: { id: true, prenom: true, nom: true },
+              },
             },
           },
         },
@@ -109,7 +114,10 @@ export class PaymentsService {
         if (!canViewRefunds) return sanitized;
         const refundedAmount = remboursements
           .filter((refund) => refund.statut === StatutRemboursement.REUSSI)
-          .reduce((sum, refund) => sum + Number(refund.montant), 0);
+          .reduce(
+            (sum, refund) => sum.add(refund.montant),
+            new Prisma.Decimal(0),
+          );
         return {
           ...sanitized,
           remboursements,

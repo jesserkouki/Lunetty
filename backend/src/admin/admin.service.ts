@@ -698,6 +698,26 @@ export class AdminService {
                 },
               },
             },
+            {
+              client_magasin: {
+                is: {
+                  OR: [
+                    {
+                      nom: {
+                        contains: query.search,
+                        mode: 'insensitive',
+                      },
+                    },
+                    {
+                      prenom: {
+                        contains: query.search,
+                        mode: 'insensitive',
+                      },
+                    },
+                  ],
+                },
+              },
+            },
           ],
         }
       : {};
@@ -714,6 +734,9 @@ export class AdminService {
           magasin: { select: { id: true, nom: true } },
           utilisateur: {
             select: { id: true, prenom: true, nom: true, email: true },
+          },
+          client_magasin: {
+            select: { id: true, prenom: true, nom: true },
           },
         },
         orderBy: { cree_le: 'desc' },

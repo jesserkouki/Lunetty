@@ -406,6 +406,7 @@ export class AnalyticsService {
         by: ['utilisateur_id'],
         where: {
           magasin_id: storeId,
+          utilisateur_id: { not: null },
           statut: { in: purchaseStatuses },
         },
         _count: { _all: true },
@@ -417,11 +418,16 @@ export class AnalyticsService {
       this.prisma.$queryRaw<{ total: number }[]>(
         Prisma.sql`SELECT COUNT(DISTINCT "utilisateur_id")::int AS total
           FROM "commandes" WHERE "magasin_id" = ${storeId}::uuid
+          AND "utilisateur_id" IS NOT NULL
           AND "status"::text IN (${Prisma.join(purchaseStatuses)})`,
       ),
     ]);
+    const accountGroups = groups.filter(
+      (group): group is typeof group & { utilisateur_id: string } =>
+        group.utilisateur_id !== null,
+    );
     const users = await this.prisma.utilisateur.findMany({
-      where: { id: { in: groups.map((group) => group.utilisateur_id) } },
+      where: { id: { in: accountGroups.map((group) => group.utilisateur_id) } },
       select: {
         id: true,
         prenom: true,
@@ -430,7 +436,7 @@ export class AnalyticsService {
       },
     });
     const userById = new Map(users.map((user) => [user.id, user]));
-    const data = groups.map((group) => ({
+    const data = accountGroups.map((group) => ({
       customer: userById.get(group.utilisateur_id),
       order_count: group._count._all,
       last_order_at: group._max.cree_le,

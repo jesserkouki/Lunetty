@@ -10,12 +10,14 @@ import {
   StatutCommande,
   StatutMagasin,
   StatutPanier,
+  SourceClientMagasin,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaginationDto, paginated } from '../common/dto/pagination.dto';
 import { StockService } from '../inventory/stock.service';
+import { ClientsMagasinService } from '../clients-magasin/clients-magasin.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpsertCartItemDto } from './dto/upsert-cart-item.dto';
 
@@ -90,6 +92,7 @@ export class OrdersService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly stockService: StockService,
+    private readonly clientsMagasin: ClientsMagasinService,
   ) {}
 
   async getCart(userId: string) {
@@ -270,11 +273,18 @@ export class OrdersService {
     const orderNumber = `LUN-${randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase()}`;
 
     return this.prisma.$transaction(async (tx) => {
+      const storeClient = await this.clientsMagasin.upsertDansTransaction(
+        tx,
+        storeId,
+        userId,
+        SourceClientMagasin.EN_LIGNE,
+      );
       const order = await tx.commande.create({
         data: {
           numero_commande: orderNumber,
           utilisateur_id: userId,
           magasin_id: storeId,
+          client_magasin_id: storeClient.id,
           devise: currency,
           sous_total: subtotal,
           total_general: subtotal,

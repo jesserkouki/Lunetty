@@ -16,6 +16,7 @@ implicitly grants a mutation.
 | Inventory | `inventory.view_history` | Read stock movement history |
 | Inventory | `inventory.manage_locations` | Create/update store inventory locations |
 | Orders | `orders.view` | List and read store orders |
+| Orders | `orders.create` | Create a confirmed counter order and reserve its stock |
 | Orders | `orders.accept` | Confirm a paid order |
 | Orders | `orders.update_status` | Perform allowed non-cancel status transitions |
 | Orders | `orders.cancel` | Cancel an eligible unpaid order |
@@ -23,6 +24,8 @@ implicitly grants a mutation.
 | Customers | `customers.view_contact` | Include customer contact details where supported |
 | Customers | `customers.view_order_history` | Read a customer's orders from this store |
 | Customers | `customers.view_address` | Include delivery address snapshots on store orders |
+| Store clients | `clients.read` | Read customer records and store-scoped activity |
+| Store clients | `clients.write` | Create, update, import, link, and delete store customer records |
 | Employees | `employees.view` | List store memberships |
 | Employees | `employees.create` | Create an employee account and active store membership (owner only) |
 | Employees | `employees.update` | Change permitted non-owner membership status/role fields |
@@ -51,10 +54,10 @@ after selection; explicit overrides are applied afterward.
 
 | Preset | Starting permissions |
 |---|---|
-| `read_only` | `dashboard.view`, `inventory.view`, `inventory.view_history`, `orders.view`, `customers.view`, `shop.view`, `activity.view_own` |
+| `read_only` | `dashboard.view`, `inventory.view`, `inventory.view_history`, `orders.view`, `customers.view`, `clients.read`, `shop.view`, `activity.view_own` |
 | `stock_manager` | `inventory.view`, `inventory.create`, `inventory.update`, `inventory.adjust_stock`, `inventory.view_history`, `inventory.manage_locations` |
-| `order_manager` | `orders.view`, `orders.accept`, `orders.update_status` |
-| `customer_service` | `customers.view`, `customers.view_contact`, `customers.view_order_history`, `orders.view` |
+| `order_manager` | `orders.view`, `orders.create`, `orders.accept`, `orders.update_status` |
+| `customer_service` | `customers.view`, `customers.view_contact`, `customers.view_order_history`, `clients.read`, `orders.view` |
 | `custom` | No permissions |
 
 No role other than `PROPRIETAIRE` implicitly grants permissions. Existing

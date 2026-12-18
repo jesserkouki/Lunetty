@@ -17,6 +17,11 @@ export const backofficeService = {
     ),
   order: (storeId: string, orderId: string) =>
     apiRequest<JsonRecord>(`stores/${storeId}/orders/${orderId}`),
+  createCounterOrder: (storeId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(`stores/${storeId}/orders`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   updateOrderStatus: (storeId: string, orderId: string, input: JsonRecord) =>
     apiRequest<JsonRecord>(`stores/${storeId}/orders/${orderId}/status`, {
       method: "PATCH",

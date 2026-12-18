@@ -11,6 +11,7 @@ import {
   RolePlateforme,
   StatutCommande,
 } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
 import { StorePermissionCode } from '../common/guards/store-permissions';
@@ -19,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StockService } from '../inventory/stock.service';
 import { StoreOrdersQueryDto } from './dto/store-orders-query.dto';
 import { UpdateStoreOrderStatusDto } from './dto/update-store-order-status.dto';
+import { CreateCounterOrderDto } from './dto/create-counter-order.dto';
 
 const orderDetails = {
   id: true,
@@ -36,6 +38,7 @@ const orderDetails = {
   cree_le: true,
   instantane_adresse_livraison: true,
   utilisateur: { select: { id: true, prenom: true, nom: true, nom_utilisateur: true } },
+  client_magasin: { select: { id: true, prenom: true, nom: true } },
   articles: {
     select: {
       id: true,
@@ -83,10 +86,21 @@ const sellerProfileOrderSelect = {
   articles: { select: { id: true } },
 } satisfies Prisma.CommandeSelect;
 
-function orderDetailsFor(includeDeliveryAddress: boolean): Prisma.CommandeSelect {
+function orderDetailsFor(
+  includeDeliveryAddress: boolean,
+  includeClientContact = false,
+): Prisma.CommandeSelect {
   return {
     ...orderDetails,
     instantane_adresse_livraison: includeDeliveryAddress,
+    client_magasin: {
+      select: {
+        prenom: true,
+        nom: true,
+        ...(includeClientContact ? { id: true } : {}),
+        ...(includeClientContact ? { telephone: true, email: true } : {}),
+      },
+    },
   };
 }
 
@@ -106,9 +120,8 @@ export class StoreOrdersService {
     filters: StoreOrdersQueryDto,
   ) {
     const membership = await this.authorize(userId, storeId, 'orders.view');
-    const includeDeliveryAddress = this.storeAuthorization
-      .effectivePermissions(membership)
-      .has('customers.view_address');
+    const permissions = this.storeAuthorization.effectivePermissions(membership);
+    const includeDeliveryAddress = permissions.has('customers.view_address');
     if (filters.from && filters.to && filters.from > filters.to) {
       throw new BadRequestException('La date de début doit précéder la date de fin.');
     }
@@ -124,6 +137,8 @@ export class StoreOrdersService {
               { numero_commande: { contains: filters.search, mode: 'insensitive' } },
               { utilisateur: { nom: { contains: filters.search, mode: 'insensitive' } } },
               { utilisateur: { prenom: { contains: filters.search, mode: 'insensitive' } } },
+              { client_magasin: { prenom: { contains: filters.search, mode: 'insensitive' } } },
+              { client_magasin: { nom: { contains: filters.search, mode: 'insensitive' } } },
             ],
           }
         : {}),
@@ -131,7 +146,10 @@ export class StoreOrdersService {
     const [data, total] = await this.prisma.$transaction([
       this.prisma.commande.findMany({
         where,
-        select: orderDetailsFor(includeDeliveryAddress),
+        select: orderDetailsFor(
+          includeDeliveryAddress,
+          permissions.has('clients.read'),
+        ),
         orderBy: { cree_le: 'desc' },
         skip: pagination.skip,
         take: pagination.limit,
@@ -139,6 +157,146 @@ export class StoreOrdersService {
       this.prisma.commande.count({ where }),
     ]);
     return paginated(data, total, pagination.page, pagination.limit);
+  }
+
+  async createCounterOrder(
+    userId: string,
+    storeId: string,
+    input: CreateCounterOrderDto,
+  ) {
+    await this.authorize(userId, storeId, 'orders.create');
+    await this.authorize(userId, storeId, 'clients.read');
+    if (new Set(input.articles.map((item) => item.stock_id)).size !== input.articles.length) {
+      throw new BadRequestException('Chaque produit ne peut apparaître qu’une seule fois.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const client = await tx.clientMagasin.findFirst({
+        where: {
+          id: input.client_magasin_id,
+          magasin_id: storeId,
+          supprime_le: null,
+        },
+        select: {
+          id: true,
+          profil_client_id: true,
+          prenom: true,
+          nom: true,
+        },
+      });
+      if (!client) throw new NotFoundException('Client introuvable.');
+
+      const stocks = await tx.stock.findMany({
+        where: {
+          id: { in: input.articles.map((item) => item.stock_id) },
+          location: { magasin_id: storeId, est_actif: true },
+        },
+        select: {
+          id: true,
+          type_article: true,
+          marque_reference: true,
+          prix_vente: true,
+        },
+      });
+      if (stocks.length !== input.articles.length) {
+        throw new NotFoundException(
+          'Un ou plusieurs produits ne sont pas disponibles dans cette boutique.',
+        );
+      }
+      const stockById = new Map(stocks.map((stock) => [stock.id, stock]));
+      const lines = input.articles.map((item) => {
+        const stock = stockById.get(item.stock_id);
+        if (!stock) {
+          throw new NotFoundException('Produit introuvable dans cette boutique.');
+        }
+        if (stock.prix_vente === null) {
+          throw new BadRequestException(
+            'Chaque produit doit avoir un prix de vente avant la création de commande.',
+          );
+        }
+        const unitPrice = new Prisma.Decimal(stock.prix_vente);
+        return {
+          stock,
+          quantity: item.quantite,
+          unitPrice,
+          lineTotal: unitPrice.mul(item.quantite),
+        };
+      });
+      const subtotal = lines.reduce(
+        (sum, line) => sum.add(line.lineTotal),
+        new Prisma.Decimal(0),
+      );
+      const orderNumber = `LUN-${randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase()}`;
+      const order = await tx.commande.create({
+        data: {
+          numero_commande: orderNumber,
+          utilisateur_id: null,
+          profil_client_id: client.profil_client_id,
+          client_magasin_id: client.id,
+          magasin_id: storeId,
+          statut: StatutCommande.CONFIRME,
+          devise: 'TND',
+          sous_total: subtotal,
+          total_general: subtotal,
+          note_client: input.note_client,
+          passee_le: new Date(),
+          articles: {
+            create: lines.map((line) => ({
+              stock_id: line.stock.id,
+              instantane_nom_produit:
+                line.stock.marque_reference ??
+                line.stock.type_article ??
+                'Produit',
+              instantane_variante: {
+                type_article: line.stock.type_article,
+                reference: line.stock.marque_reference,
+              } satisfies Prisma.InputJsonValue,
+              instantane_reference: line.stock.marque_reference,
+              quantite: line.quantity,
+              prix_unitaire: line.unitPrice,
+              total_ligne: line.lineTotal,
+            })),
+          },
+          historique_statuts: {
+            create: {
+              statut_precedent: null,
+              statut_suivant: StatutCommande.CONFIRME,
+              note: 'Commande créée au comptoir; règlement restant dû.',
+              modifie_par_id: userId,
+            },
+          },
+        },
+        select: { id: true },
+      });
+      for (const line of lines) {
+        await this.stockService.reserverDansTransaction(tx, {
+          userId,
+          storeId,
+          stockId: line.stock.id,
+          quantity: line.quantity,
+          reference: orderNumber,
+          note: 'Réservation pour une commande créée au comptoir',
+        });
+      }
+      await this.audit.record(tx, {
+        storeId,
+        actorId: userId,
+        action: 'order.counter_created',
+        entityType: 'order',
+        entityId: order.id,
+        description: `Commande ${orderNumber} créée pour ${client.prenom} ${client.nom}`,
+        after: {
+          status: StatutCommande.CONFIRME,
+          total: subtotal.toString(),
+          currency: 'TND',
+          clientId: client.id,
+        },
+      });
+      return tx.commande.findFirstOrThrow({
+        where: { id: order.id, magasin_id: storeId },
+        select: orderDetails,
+      });
+    });
   }
 
   async listForSellerProfile(
@@ -178,12 +336,16 @@ export class StoreOrdersService {
 
   async get(userId: string, storeId: string, orderId: string) {
     const membership = await this.authorize(userId, storeId, 'orders.view');
+    const permissions = this.storeAuthorization.effectivePermissions(membership);
     const includeDeliveryAddress = this.storeAuthorization
       .effectivePermissions(membership)
       .has('customers.view_address');
     const order = await this.prisma.commande.findFirst({
       where: { id: orderId, magasin_id: storeId },
-      select: orderDetailsFor(includeDeliveryAddress),
+      select: orderDetailsFor(
+        includeDeliveryAddress,
+        permissions.has('clients.read'),
+      ),
     });
     if (!order) throw new NotFoundException('Commande introuvable.');
     return order;
@@ -218,6 +380,7 @@ export class StoreOrdersService {
             : 'orders.update_status',
       );
       const membership = await this.authorize(userId, storeId, 'orders.view');
+      const permissions = this.storeAuthorization.effectivePermissions(membership);
       const includeDeliveryAddress = this.storeAuthorization
         .effectivePermissions(membership)
         .has('customers.view_address');
@@ -276,7 +439,10 @@ export class StoreOrdersService {
       });
       return tx.commande.findFirstOrThrow({
         where: { id: current.id, magasin_id: storeId },
-        select: orderDetailsFor(includeDeliveryAddress),
+        select: orderDetailsFor(
+          includeDeliveryAddress,
+          permissions.has('clients.read'),
+        ),
       });
     });
   }

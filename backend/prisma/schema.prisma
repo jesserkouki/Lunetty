@@ -3,25 +3,25 @@ generator client {
 }
 
 model InscriptionEnCours {
-  id                         String                  @id @default(uuid()) @db.Uuid
-  jeton_hash                 String                  @unique @db.VarChar(64)
-  role                       RolePlateforme
-  prenom                     String                  @db.VarChar(100)
-  nom                        String                  @db.VarChar(100)
-  email                      String                  @unique @db.VarChar(255)
-  empreinte_mot_de_passe     String?                 @db.VarChar(255)
-  telephone                  String?                 @unique @db.VarChar(30)
-  clerk_user_id              String?                 @unique @db.VarChar(255)
-  mode_inscription           ModeInscription?
-  email_verifie_le           DateTime?               @db.Timestamptz(6)
-  telephone_verifie_le       DateTime?               @db.Timestamptz(6)
-  etape                      EtapeInscription        @default(DETAILS)
-  offre_vendeur_id           String?                 @db.Uuid
-  offre_vendeur_snapshot     Json?
-  cree_le                    DateTime                @default(now()) @db.Timestamptz(6)
-  modifie_le                 DateTime                @updatedAt @db.Timestamptz(6)
-  offre_vendeur              OffreVendeur?           @relation(fields: [offre_vendeur_id], references: [id], onDelete: Restrict)
-  codes_verification         CodeVerification[]
+  id                     String             @id @default(uuid()) @db.Uuid
+  jeton_hash             String             @unique @db.VarChar(64)
+  role                   RolePlateforme
+  prenom                 String             @db.VarChar(100)
+  nom                    String             @db.VarChar(100)
+  email                  String             @unique @db.VarChar(255)
+  empreinte_mot_de_passe String?            @db.VarChar(255)
+  telephone              String?            @unique @db.VarChar(30)
+  clerk_user_id          String?            @unique @db.VarChar(255)
+  mode_inscription       ModeInscription?
+  email_verifie_le       DateTime?          @db.Timestamptz(6)
+  telephone_verifie_le   DateTime?          @db.Timestamptz(6)
+  etape                  EtapeInscription   @default(DETAILS)
+  offre_vendeur_id       String?            @db.Uuid
+  offre_vendeur_snapshot Json?
+  cree_le                DateTime           @default(now()) @db.Timestamptz(6)
+  modifie_le             DateTime           @updatedAt @db.Timestamptz(6)
+  offre_vendeur          OffreVendeur?      @relation(fields: [offre_vendeur_id], references: [id], onDelete: Restrict)
+  codes_verification     CodeVerification[]
 
   @@index([etape, modifie_le])
   @@index([offre_vendeur_id])
@@ -29,36 +29,36 @@ model InscriptionEnCours {
 }
 
 model OffreVendeur {
-  id              String                @id @default(uuid()) @db.Uuid
-  nom             String                @db.VarChar(100)
-  nom_normalise   String                @unique @db.VarChar(100)
-  description     String?               @db.VarChar(500)
-  prix            Decimal               @db.Decimal(10, 2)
-  periode         PeriodeOffreVendeur   @default(MENSUEL)
-  badge           String?               @db.VarChar(60)
-  ordre           Int                   @default(0)
-  statut          StatutOffreVendeur    @default(ACTIVE)
-  features        Json                  @default("{}")
-  cree_le         DateTime              @default(now()) @db.Timestamptz(6)
-  modifie_le      DateTime              @updatedAt @db.Timestamptz(6)
-  options         OptionOffreVendeur[]
-  inscriptions    InscriptionEnCours[]
-  utilisateurs    Utilisateur[]
+  id            String               @id @default(uuid()) @db.Uuid
+  nom           String               @db.VarChar(100)
+  nom_normalise String               @unique @db.VarChar(100)
+  description   String?              @db.VarChar(500)
+  prix          Decimal              @db.Decimal(10, 2)
+  periode       PeriodeOffreVendeur  @default(MENSUEL)
+  badge         String?              @db.VarChar(60)
+  ordre         Int                  @default(0)
+  statut        StatutOffreVendeur   @default(ACTIVE)
+  features      Json                 @default("{}")
+  cree_le       DateTime             @default(now()) @db.Timestamptz(6)
+  modifie_le    DateTime             @updatedAt @db.Timestamptz(6)
+  options       OptionOffreVendeur[]
+  inscriptions  InscriptionEnCours[]
+  utilisateurs  Utilisateur[]
 
   @@index([statut, ordre])
   @@map("offres_vendeurs")
 }
 
 model OptionOffreVendeur {
-  id              String       @id @default(uuid()) @db.Uuid
-  offre_id        String       @db.Uuid
-  nom             String       @db.VarChar(100)
-  nom_normalise   String       @db.VarChar(100)
-  prix            Decimal      @db.Decimal(10, 2)
-  feature_key     String       @db.VarChar(100)
-  ordre           Int          @default(0)
-  actif           Boolean      @default(true)
-  offre           OffreVendeur @relation(fields: [offre_id], references: [id], onDelete: Cascade)
+  id            String       @id @default(uuid()) @db.Uuid
+  offre_id      String       @db.Uuid
+  nom           String       @db.VarChar(100)
+  nom_normalise String       @db.VarChar(100)
+  prix          Decimal      @db.Decimal(10, 2)
+  feature_key   String       @db.VarChar(100)
+  ordre         Int          @default(0)
+  actif         Boolean      @default(true)
+  offre         OffreVendeur @relation(fields: [offre_id], references: [id], onDelete: Cascade)
 
   @@unique([offre_id, nom_normalise])
   @@unique([offre_id, feature_key])
@@ -67,15 +67,15 @@ model OptionOffreVendeur {
 }
 
 model CodeVerification {
-  id               String                  @id @default(uuid()) @db.Uuid
-  inscription_id   String                  @db.Uuid
-  canal            CanalCodeVerification
-  empreinte_code   String                  @db.VarChar(64)
-  expire_le        DateTime                @db.Timestamptz(6)
-  tentatives       Int                     @default(0)
-  envoye_le        DateTime                @db.Timestamptz(6)
-  consomme_le      DateTime?               @db.Timestamptz(6)
-  inscription      InscriptionEnCours      @relation(fields: [inscription_id], references: [id], onDelete: Cascade)
+  id             String                @id @default(uuid()) @db.Uuid
+  inscription_id String                @db.Uuid
+  canal          CanalCodeVerification
+  empreinte_code String                @db.VarChar(64)
+  expire_le      DateTime              @db.Timestamptz(6)
+  tentatives     Int                   @default(0)
+  envoye_le      DateTime              @db.Timestamptz(6)
+  consomme_le    DateTime?             @db.Timestamptz(6)
+  inscription    InscriptionEnCours    @relation(fields: [inscription_id], references: [id], onDelete: Cascade)
 
   @@unique([inscription_id, canal])
   @@index([expire_le])
@@ -83,31 +83,31 @@ model CodeVerification {
 }
 
 model LimiteEnvoiCode {
-  cle_hash             String   @id @db.VarChar(64)
-  fenetre_debut        DateTime @db.Timestamptz(6)
-  nombre_envois        Int      @default(0)
-  dernier_envoi_le     DateTime @db.Timestamptz(6)
+  cle_hash         String   @id @db.VarChar(64)
+  fenetre_debut    DateTime @db.Timestamptz(6)
+  nombre_envois    Int      @default(0)
+  dernier_envoi_le DateTime @db.Timestamptz(6)
 
   @@map("limites_envoi_codes")
 }
 
 model DemandeVendeur {
-  id                  String                 @id @default(uuid()) @db.Uuid
-  utilisateur_id      String                 @unique @db.Uuid
-  magasin_id          String?                @unique @db.Uuid
-  nom_magasin         String                 @db.VarChar(160)
-  adresse_ligne_1     String                 @db.VarChar(255)
-  adresse_ville       String                 @db.VarChar(100)
-  adresse_region      String?                @db.VarChar(100)
-  adresse_code_postal String?                @db.VarChar(20)
-  statut              StatutDemandeVendeur   @default(EN_ATTENTE)
-  motif_refus         String?                @db.VarChar(1000)
-  modere_par_id       String?                @db.Uuid
-  modere_le           DateTime?              @db.Timestamptz(6)
-  cree_le             DateTime               @default(now()) @db.Timestamptz(6)
-  modifie_le          DateTime               @updatedAt @db.Timestamptz(6)
-  utilisateur         Utilisateur             @relation(fields: [utilisateur_id], references: [id], onDelete: Cascade)
-  magasin             Magasin?                @relation(fields: [magasin_id], references: [id], onDelete: SetNull)
+  id                  String                   @id @default(uuid()) @db.Uuid
+  utilisateur_id      String                   @unique @db.Uuid
+  magasin_id          String?                  @unique @db.Uuid
+  nom_magasin         String                   @db.VarChar(160)
+  adresse_ligne_1     String                   @db.VarChar(255)
+  adresse_ville       String                   @db.VarChar(100)
+  adresse_region      String?                  @db.VarChar(100)
+  adresse_code_postal String?                  @db.VarChar(20)
+  statut              StatutDemandeVendeur     @default(EN_ATTENTE)
+  motif_refus         String?                  @db.VarChar(1000)
+  modere_par_id       String?                  @db.Uuid
+  modere_le           DateTime?                @db.Timestamptz(6)
+  cree_le             DateTime                 @default(now()) @db.Timestamptz(6)
+  modifie_le          DateTime                 @updatedAt @db.Timestamptz(6)
+  utilisateur         Utilisateur              @relation(fields: [utilisateur_id], references: [id], onDelete: Cascade)
+  magasin             Magasin?                 @relation(fields: [magasin_id], references: [id], onDelete: SetNull)
   documents           DocumentDemandeVendeur[]
 
   @@index([statut, cree_le])
@@ -115,14 +115,14 @@ model DemandeVendeur {
 }
 
 model DocumentDemandeVendeur {
-  id                 String          @id @default(uuid()) @db.Uuid
-  demande_id         String          @db.Uuid
-  cle_stockage       String          @db.VarChar(80)
-  nom_fichier        String          @db.VarChar(255)
-  type_fichier       String          @db.VarChar(80)
-  taille_octets      Int
-  cree_le            DateTime        @default(now()) @db.Timestamptz(6)
-  demande            DemandeVendeur  @relation(fields: [demande_id], references: [id], onDelete: Cascade)
+  id            String         @id @default(uuid()) @db.Uuid
+  demande_id    String         @db.Uuid
+  cle_stockage  String         @db.VarChar(80)
+  nom_fichier   String         @db.VarChar(255)
+  type_fichier  String         @db.VarChar(80)
+  taille_octets Int
+  cree_le       DateTime       @default(now()) @db.Timestamptz(6)
+  demande       DemandeVendeur @relation(fields: [demande_id], references: [id], onDelete: Cascade)
 
   @@unique([demande_id, cle_stockage])
   @@index([demande_id])
@@ -406,6 +406,15 @@ enum CoteOeil {
   @@map("EyeSide")
 }
 
+enum SourceClientMagasin {
+  COMPTOIR
+  EN_LIGNE
+  RENDEZ_VOUS
+  IMPORT
+
+  @@map("SourceClientMagasin")
+}
+
 enum StatutPanier {
   ACTIVE
   CONVERTI  @map("CONVERTED")
@@ -574,6 +583,8 @@ model Utilisateur {
   modifie_le                      DateTime                   @updatedAt @db.Timestamptz(6)
   supprime_le                     DateTime?                  @db.Timestamptz(6)
   profil_client                   ProfilClient?
+  clients_magasins                ClientMagasin[]            @relation("ClientMagasinUtilisateur")
+  clients_magasins_crees          ClientMagasin[]            @relation("ClientMagasinCreePar")
   profil_opticien                 ProfilOpticien?
   adresses                        Adresse[]
   adhesions                       MembreMagasin[]
@@ -618,15 +629,16 @@ model Utilisateur {
 }
 
 model ProfilClient {
-  id                String       @id @default(uuid()) @db.Uuid
-  utilisateur_id    String       @unique @db.Uuid
-  date_naissance    DateTime?    @db.Date
-  accepte_marketing Boolean      @default(false) @map("marketing_opt_in")
-  cree_le           DateTime     @default(now()) @db.Timestamptz(6)
-  modifie_le        DateTime     @updatedAt @db.Timestamptz(6)
-  utilisateur       Utilisateur  @relation(fields: [utilisateur_id], references: [id], onDelete: Cascade)
+  id                String          @id @default(uuid()) @db.Uuid
+  utilisateur_id    String          @unique @db.Uuid
+  date_naissance    DateTime?       @db.Date
+  accepte_marketing Boolean         @default(false) @map("marketing_opt_in")
+  cree_le           DateTime        @default(now()) @db.Timestamptz(6)
+  modifie_le        DateTime        @updatedAt @db.Timestamptz(6)
+  utilisateur       Utilisateur     @relation(fields: [utilisateur_id], references: [id], onDelete: Cascade)
   ordonnances       Ordonnance[]
   commandes         Commande[]
+  clients_magasins  ClientMagasin[]
 
   @@map("profils_clients")
 }
@@ -678,10 +690,49 @@ model Magasin {
   clics                 ClicMagasin[]
   frameImageUploads     FrameImageUpload[]
   produits_vitrine      ProduitVitrine[]
-  demande_vendeur      DemandeVendeur?
+  demande_vendeur       DemandeVendeur?
+  clients               ClientMagasin[]
 
   @@index([statut, supprime_le])
   @@map("magasins")
+}
+
+model ClientMagasin {
+  id                             String              @id @default(uuid()) @db.Uuid
+  magasin_id                     String              @db.Uuid
+  utilisateur_id                 String?             @db.Uuid
+  profil_client_id               String?             @db.Uuid
+  prenom                         String              @db.VarChar(100)
+  nom                            String              @db.VarChar(100)
+  telephone                      String?             @db.VarChar(30)
+  email                          String?             @db.VarChar(255)
+  date_naissance                 DateTime?           @db.Date
+  adresse_ligne                  String?             @db.VarChar(255)
+  adresse_ville                  String?             @db.VarChar(100)
+  numero_cnam                    String?             @db.VarChar(80)
+  mutuelle                       String?             @db.VarChar(120)
+  notes                          String?             @db.Text
+  source                         SourceClientMagasin @default(COMPTOIR)
+  consentement_donnees_le        DateTime?           @db.Timestamptz(6)
+  consentement_communications_le DateTime?           @db.Timestamptz(6)
+  cree_par_id                    String?             @db.Uuid
+  cree_le                        DateTime            @default(now()) @db.Timestamptz(6)
+  modifie_le                     DateTime            @updatedAt @db.Timestamptz(6)
+  supprime_le                    DateTime?           @db.Timestamptz(6)
+  magasin                        Magasin             @relation(fields: [magasin_id], references: [id], onDelete: Cascade)
+  utilisateur                    Utilisateur?        @relation("ClientMagasinUtilisateur", fields: [utilisateur_id], references: [id], onDelete: SetNull)
+  profil_client                  ProfilClient?       @relation(fields: [profil_client_id], references: [id], onDelete: SetNull)
+  cree_par                       Utilisateur?        @relation("ClientMagasinCreePar", fields: [cree_par_id], references: [id], onDelete: SetNull)
+  commandes                      Commande[]
+  rendez_vous                    RendezVous[]
+  ordonnances                    Ordonnance[]
+
+  @@unique([magasin_id, telephone])
+  @@unique([magasin_id, email])
+  @@unique([magasin_id, utilisateur_id])
+  @@index([magasin_id, nom, prenom])
+  @@index([magasin_id, supprime_le])
+  @@map("clients_magasins")
 }
 
 model MembreMagasin {
@@ -1022,7 +1073,8 @@ model MouvementStock {
 
 model Ordonnance {
   id                      String            @id @default(uuid()) @db.Uuid
-  profil_client_id        String            @map("client_profile_id") @db.Uuid
+  profil_client_id        String?           @map("client_profile_id") @db.Uuid
+  client_magasin_id       String?           @db.Uuid
   magasin_prescripteur_id String?           @map("prescribing_store_id") @db.Uuid
   titre                   String?           @map("title") @db.VarChar(120)
   prescrit_le             DateTime?         @map("prescribed_at") @db.Date
@@ -1034,7 +1086,8 @@ model Ordonnance {
   est_active              Boolean           @default(false) @map("is_active")
   cree_le                 DateTime          @default(now()) @db.Timestamptz(6)
   modifie_le              DateTime          @updatedAt @db.Timestamptz(6)
-  profil_client           ProfilClient      @relation(fields: [profil_client_id], references: [id], onDelete: Cascade)
+  profil_client           ProfilClient?     @relation(fields: [profil_client_id], references: [id], onDelete: Cascade)
+  client_magasin          ClientMagasin?    @relation(fields: [client_magasin_id], references: [id], onDelete: Cascade)
   magasin_prescripteur    Magasin?          @relation("MagasinPrescripteur", fields: [magasin_prescripteur_id], references: [id], onDelete: SetNull)
   yeux                    OeilOrdonnance[]
   articles_commande       ArticleCommande[]
@@ -1042,6 +1095,7 @@ model Ordonnance {
 
   @@index([profil_client_id, prescrit_le])
   @@index([profil_client_id, est_active])
+  @@index([client_magasin_id])
   @@map("ordonnances")
 }
 
@@ -1092,9 +1146,10 @@ model ArticlePanier {
 model Commande {
   id                             String                     @id @default(uuid()) @db.Uuid
   numero_commande                String                     @unique @map("order_number") @db.VarChar(40)
-  utilisateur_id                 String                     @db.Uuid
+  utilisateur_id                 String?                    @db.Uuid
   profil_client_id               String?                    @map("client_profile_id") @db.Uuid
   magasin_id                     String                     @db.Uuid
+  client_magasin_id              String?                    @db.Uuid
   statut                         StatutCommande             @default(EN_ATTENTE_PAIEMENT) @map("status")
   devise                         String                     @default("TND") @map("currency") @db.Char(3)
   sous_total                     Decimal                    @map("subtotal") @db.Decimal(12, 3)
@@ -1110,8 +1165,9 @@ model Commande {
   annulee_le                     DateTime?                  @map("cancelled_at") @db.Timestamptz(6)
   cree_le                        DateTime                   @default(now()) @db.Timestamptz(6)
   modifie_le                     DateTime                   @updatedAt @db.Timestamptz(6)
-  utilisateur                    Utilisateur                @relation(fields: [utilisateur_id], references: [id], onDelete: Restrict)
+  utilisateur                    Utilisateur?               @relation(fields: [utilisateur_id], references: [id], onDelete: Restrict)
   profil_client                  ProfilClient?              @relation(fields: [profil_client_id], references: [id], onDelete: SetNull)
+  client_magasin                 ClientMagasin?             @relation(fields: [client_magasin_id], references: [id], onDelete: Restrict)
   magasin                        Magasin                    @relation(fields: [magasin_id], references: [id], onDelete: Restrict)
   articles                       ArticleCommande[]
   historique_statuts             HistoriqueStatutCommande[]
@@ -1122,6 +1178,7 @@ model Commande {
 
   @@index([utilisateur_id, cree_le])
   @@index([magasin_id, statut, cree_le])
+  @@index([magasin_id, client_magasin_id])
   @@map("commandes")
 }
 
@@ -1221,27 +1278,30 @@ model EvenementWebhookPaiement {
 }
 
 model RendezVous {
-  id             String           @id @default(uuid()) @db.Uuid
-  utilisateur_id String           @db.Uuid
-  magasin_id     String           @db.Uuid
-  commande_id    String?          @unique @map("order_id") @db.Uuid
-  ordonnance_id  String?          @map("prescription_id") @db.Uuid
-  statut         StatutRendezVous @default(DEMANDE) @map("status")
-  type_service   String           @map("service_type") @db.VarChar(100)
-  commence_le    DateTime         @map("starts_at") @db.Timestamptz(6)
-  termine_le     DateTime         @map("ends_at") @db.Timestamptz(6)
-  note_client    String?          @map("customer_note") @db.Text
-  note_interne   String?          @map("internal_note") @db.Text
-  cree_le        DateTime         @default(now()) @db.Timestamptz(6)
-  modifie_le     DateTime         @updatedAt @db.Timestamptz(6)
-  utilisateur    Utilisateur      @relation(fields: [utilisateur_id], references: [id], onDelete: Restrict)
-  magasin        Magasin          @relation(fields: [magasin_id], references: [id], onDelete: Restrict)
-  order          Commande?        @relation(fields: [commande_id], references: [id], onDelete: SetNull)
-  ordonnance     Ordonnance?      @relation(fields: [ordonnance_id], references: [id], onDelete: SetNull)
-  notifications  Notification[]
+  id                String           @id @default(uuid()) @db.Uuid
+  utilisateur_id    String?          @db.Uuid
+  magasin_id        String           @db.Uuid
+  client_magasin_id String?          @db.Uuid
+  commande_id       String?          @unique @map("order_id") @db.Uuid
+  ordonnance_id     String?          @map("prescription_id") @db.Uuid
+  statut            StatutRendezVous @default(DEMANDE) @map("status")
+  type_service      String           @map("service_type") @db.VarChar(100)
+  commence_le       DateTime         @map("starts_at") @db.Timestamptz(6)
+  termine_le        DateTime         @map("ends_at") @db.Timestamptz(6)
+  note_client       String?          @map("customer_note") @db.Text
+  note_interne      String?          @map("internal_note") @db.Text
+  cree_le           DateTime         @default(now()) @db.Timestamptz(6)
+  modifie_le        DateTime         @updatedAt @db.Timestamptz(6)
+  utilisateur       Utilisateur?     @relation(fields: [utilisateur_id], references: [id], onDelete: Restrict)
+  client_magasin    ClientMagasin?   @relation(fields: [client_magasin_id], references: [id], onDelete: Restrict)
+  magasin           Magasin          @relation(fields: [magasin_id], references: [id], onDelete: Restrict)
+  order             Commande?        @relation(fields: [commande_id], references: [id], onDelete: SetNull)
+  ordonnance        Ordonnance?      @relation(fields: [ordonnance_id], references: [id], onDelete: SetNull)
+  notifications     Notification[]
 
   @@index([magasin_id, commence_le, statut])
   @@index([utilisateur_id, commence_le])
+  @@index([magasin_id, client_magasin_id])
   @@index([ordonnance_id])
   @@map("rendez_vous")
 }
@@ -1265,25 +1325,25 @@ model AvisProduit {
 }
 
 model SignalementProduit {
-  id                 String                  @id @default(uuid()) @db.Uuid
+  id                 String                   @id @default(uuid()) @db.Uuid
   cible              CibleSignalementProduit
-  produit_id         String?                 @db.Uuid
-  stock_id           String?                 @db.Uuid
-  produit_vitrine_id String?                 @db.Uuid
-  utilisateur_id     String                  @db.Uuid
+  produit_id         String?                  @db.Uuid
+  stock_id           String?                  @db.Uuid
+  produit_vitrine_id String?                  @db.Uuid
+  utilisateur_id     String                   @db.Uuid
   type               TypeSignalementProduit
-  details            String?                 @db.VarChar(1000)
+  details            String?                  @db.VarChar(1000)
   statut             StatutSignalementProduit @default(PENDING)
-  resolution_note    String?                 @db.VarChar(1000)
-  reponse_publique   String?                 @db.VarChar(1000)
-  modere_par_id      String?                 @db.Uuid
-  modere_le          DateTime?               @db.Timestamptz(6)
-  cree_le            DateTime                @default(now()) @db.Timestamptz(6)
-  produit            Produit?                @relation(fields: [produit_id], references: [id], onDelete: Restrict)
-  stock              Stock?                  @relation(fields: [stock_id], references: [id], onDelete: Restrict)
-  produit_vitrine    ProduitVitrine?         @relation(fields: [produit_vitrine_id], references: [id], onDelete: Restrict)
-  utilisateur        Utilisateur             @relation(fields: [utilisateur_id], references: [id], onDelete: Restrict)
-  modere_par         Utilisateur?            @relation("ModerateurSignalementProduit", fields: [modere_par_id], references: [id], onDelete: SetNull)
+  resolution_note    String?                  @db.VarChar(1000)
+  reponse_publique   String?                  @db.VarChar(1000)
+  modere_par_id      String?                  @db.Uuid
+  modere_le          DateTime?                @db.Timestamptz(6)
+  cree_le            DateTime                 @default(now()) @db.Timestamptz(6)
+  produit            Produit?                 @relation(fields: [produit_id], references: [id], onDelete: Restrict)
+  stock              Stock?                   @relation(fields: [stock_id], references: [id], onDelete: Restrict)
+  produit_vitrine    ProduitVitrine?          @relation(fields: [produit_vitrine_id], references: [id], onDelete: Restrict)
+  utilisateur        Utilisateur              @relation(fields: [utilisateur_id], references: [id], onDelete: Restrict)
+  modere_par         Utilisateur?             @relation("ModerateurSignalementProduit", fields: [modere_par_id], references: [id], onDelete: SetNull)
 
   @@index([statut, cree_le])
   @@index([stock_id, cree_le])

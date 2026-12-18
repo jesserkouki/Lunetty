@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { formatCurrency, formatDate, getOrderStatusBadge } from "./formatters";
+import { formatCurrency, formatDate, getNomClient, getOrderStatusBadge } from "./formatters";
 import {
   IconOrders,
   IconSearch,
@@ -24,6 +24,11 @@ interface OpticianOrdersProps {
   };
   onFilterChange: (filters: { search: string; status: string; from: string; to: string }) => void;
   onUpdateStatus: (orderId: string, status: string, note?: string) => Promise<void>;
+  onCreateCounterOrder: (input: Record<string, unknown>) => Promise<unknown>;
+  onSearchClients: (query: string) => Promise<unknown>;
+  onLoadClient: (clientId: string) => Promise<unknown>;
+  onSearchInventory: (query: string) => Promise<unknown>;
+  onCreateQuickClient: (input: Record<string, unknown>) => Promise<unknown>;
 }
 
 export function OpticianOrders({
@@ -33,6 +38,11 @@ export function OpticianOrders({
   filters,
   onFilterChange,
   onUpdateStatus,
+  onCreateCounterOrder,
+  onSearchClients,
+  onLoadClient,
+  onSearchInventory,
+  onCreateQuickClient,
 }: OpticianOrdersProps) {
   const [modalOrderId, setModalOrderId] = useState<string | null>(null);
   const [targetOrderRef, setTargetOrderRef] = useState<string>("");
@@ -40,11 +50,112 @@ export function OpticianOrders({
   const [targetNote, setTargetNote] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [localSearch, setLocalSearch] = useState(filters.search);
+  const [createOrderOpen, setCreateOrderOpen] = useState(false);
+  const [clientQuery, setClientQuery] = useState("");
+  const [clientResults, setClientResults] = useState<Array<Record<string, unknown>>>([]);
+  const [selectedClient, setSelectedClient] = useState<Record<string, unknown> | null>(null);
+  const [inventoryQuery, setInventoryQuery] = useState("");
+  const [inventoryResults, setInventoryResults] = useState<Array<Record<string, unknown>>>([]);
+  const [orderLines, setOrderLines] = useState<Array<{ stock: Record<string, unknown>; quantity: number }>>([]);
+  const [quickClientOpen, setQuickClientOpen] = useState(false);
+  const [quickClient, setQuickClient] = useState({ prenom: "", nom: "", telephone: "" });
+  const [createError, setCreateError] = useState("");
+  const [creatingOrder, setCreatingOrder] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("create") !== "1") return;
+    const clientId = params.get("clientId");
+    window.history.replaceState(null, "", window.location.pathname);
+    const timer = window.setTimeout(() => {
+      setCreateOrderOpen(true);
+      if (clientId) {
+        void onLoadClient(clientId)
+          .then((value) => {
+            const client = asRecord(value);
+            if (client) {
+              setSelectedClient(client);
+              setClientResults((current) => [client, ...current]);
+            }
+          })
+          .catch((reason: unknown) => setCreateError(errorMessage(reason)));
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [onLoadClient]);
+
+  useEffect(() => {
+    if (!createOrderOpen) return;
+    const timer = window.setTimeout(() => {
+      void onSearchClients(clientQuery)
+        .then((value) => setClientResults(dataArray(value)))
+        .catch((reason: unknown) => setCreateError(errorMessage(reason)));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [clientQuery, createOrderOpen, onSearchClients]);
+
+  useEffect(() => {
+    if (!createOrderOpen || !inventoryQuery.trim()) return;
+    const timer = window.setTimeout(() => {
+      void onSearchInventory(inventoryQuery.trim())
+        .then((value) => setInventoryResults(dataArray(value)))
+        .catch((reason: unknown) => setCreateError(errorMessage(reason)));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [createOrderOpen, inventoryQuery, onSearchInventory]);
+
+  async function submitCounterOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedClient || orderLines.length === 0) return;
+    setCreatingOrder(true);
+    setCreateError("");
+    try {
+      await onCreateCounterOrder({
+        client_magasin_id:
+          typeof selectedClient.id === "string" ? selectedClient.id : "",
+        articles: orderLines.map(({ stock, quantity }) => ({
+          stock_id: typeof stock.id === "string" ? stock.id : "",
+          quantite: quantity,
+        })),
+      });
+      setCreateOrderOpen(false);
+      setSelectedClient(null);
+      setOrderLines([]);
+      setInventoryQuery("");
+      setClientQuery("");
+    } catch (reason) {
+      setCreateError(errorMessage(reason));
+    } finally {
+      setCreatingOrder(false);
+    }
+  }
+
+  async function submitQuickClient() {
+    if (!quickClient.prenom.trim() || !quickClient.nom.trim() || !quickClient.telephone.trim()) {
+      setCreateError("Le prénom, le nom et le téléphone sont obligatoires.");
+      return;
+    }
+    setCreateError("");
+    try {
+      const value = await onCreateQuickClient(quickClient);
+      const client = asRecord(value);
+      if (!client || typeof client.id !== "string") {
+        throw new Error("La fiche client n’a pas été retournée par le serveur.");
+      }
+      setSelectedClient(client);
+      setClientResults((current) => [client, ...current]);
+      setClientQuery("");
+      setQuickClient({ prenom: "", nom: "", telephone: "" });
+      setQuickClientOpen(false);
+    } catch (reason) {
+      setCreateError(errorMessage(reason));
+    }
+  }
 
   // If viewing a single order detail
   if (resourceId && orderDetailData) {
     const detail = (orderDetailData ?? {}) as Record<string, unknown>;
-    const client = (detail.client ?? detail.utilisateur ?? {}) as Record<string, unknown>;
+    const client = (asRecord(detail.client_magasin) ?? asRecord(detail.utilisateur) ?? {});
     const rawArticles = detail.articles ?? detail.lignes;
     const articles: Array<Record<string, unknown>> = Array.isArray(rawArticles)
       ? (rawArticles as Array<Record<string, unknown>>)
@@ -128,7 +239,6 @@ export function OpticianOrders({
               {articles.length > 0 ? (
                 <div className="opt-items-table">
                   {articles.map((art, idx) => {
-                    const price = Number(art.prix_unitaire ?? 0);
                     const qty = Number(art.quantite ?? 1);
                     return (
                       <div key={art.id as string || idx} className="opt-item-row">
@@ -136,12 +246,12 @@ export function OpticianOrders({
                           <IconOrders height={18} width={18} />
                         </div>
                         <div className="opt-item-info">
-                          <div className="opt-item-name">{String(art.titre_produit || art.nom || "Monture / Verres")}</div>
-                          <div className="opt-item-sku">Réf. SKU : {String(art.reference_variante || "—")} • Qté : {qty}</div>
+                          <div className="opt-item-name">{String(art.instantane_nom_produit || art.titre_produit || art.nom || "Monture / Verres")}</div>
+                          <div className="opt-item-sku">Réf. SKU : {String(art.instantane_reference || art.reference_variante || "—")} • Qté : {qty}</div>
                         </div>
                         <div className="opt-item-price">
-                          <div className="opt-item-total">{formatCurrency(price * qty, currency)}</div>
-                          <div className="opt-item-unit">{formatCurrency(price, currency)} / u.</div>
+                          <div className="opt-item-total">{formatCurrency(art.total_ligne, currency)}</div>
+                          <div className="opt-item-unit">{formatCurrency(art.prix_unitaire, currency)} / u.</div>
                         </div>
                       </div>
                     );
@@ -155,7 +265,7 @@ export function OpticianOrders({
               <div className="opt-totals-box">
                 <div className="opt-totals-row">
                   <span>Sous-total articles</span>
-                  <span>{formatCurrency(detail.total_articles, currency)}</span>
+                  <span>{formatCurrency(detail.sous_total ?? detail.total_articles, currency)}</span>
                 </div>
                 {Number(detail.total_remise ?? 0) > 0 && (
                   <div className="opt-totals-row discount">
@@ -163,10 +273,10 @@ export function OpticianOrders({
                     <span>-{formatCurrency(detail.total_remise, currency)}</span>
                   </div>
                 )}
-                {Number(detail.frais_livraison ?? 0) > 0 && (
+                {Number(detail.total_livraison ?? detail.frais_livraison ?? 0) > 0 && (
                   <div className="opt-totals-row">
                     <span>Frais de livraison</span>
-                    <span>{formatCurrency(detail.frais_livraison, currency)}</span>
+                    <span>{formatCurrency(detail.total_livraison ?? detail.frais_livraison, currency)}</span>
                   </div>
                 )}
                 <div className="opt-totals-row grand-total">
@@ -186,7 +296,7 @@ export function OpticianOrders({
               </div>
               <div className="opt-card-body">
                 <div className="opt-cust-name">
-                  {String(client.prenom || "")} {String(client.nom || "")}
+                  {getNomClient(detail)}
                 </div>
                 <div className="opt-cust-meta">
                   {client.email ? <p>✉ {String(client.email)}</p> : null}
@@ -308,6 +418,9 @@ export function OpticianOrders({
             <h3>Commandes de la boutique ({rawList.length})</h3>
             <p className="opt-card-sub">Suivi des commandes passées auprès de votre magasin</p>
           </div>
+          <button className="button primary" onClick={() => setCreateOrderOpen(true)} type="button">
+            Nouvelle commande comptoir
+          </button>
         </div>
 
         <div className="opt-card-body-tight">
@@ -315,8 +428,7 @@ export function OpticianOrders({
             <div className="opt-order-grid">
               {rawList.map((ord) => {
                 const badge = getOrderStatusBadge(ord.statut as string);
-                const client = (ord.utilisateur ?? ord.client ?? {}) as Record<string, unknown>;
-                const clientName = client ? `${client.prenom || ""} ${client.nom || ""}`.trim() : "Client invité";
+                const storeClient = asRecord(ord.client_magasin);
                 const total = formatCurrency(ord.total_general, (ord.devise as string) || "TND");
 
                 return (
@@ -333,8 +445,13 @@ export function OpticianOrders({
 
                     <div className="opt-order-card-body">
                       <div className="opt-order-client-line">
-                        <span className="opt-client-name">{clientName || "Client"}</span>
-                        {client.email ? <span className="opt-client-email">{String(client.email)}</span> : null}
+                        {storeClient?.id ? (
+                          <Link className="opt-client-name" href={`/optician/customers/${storeClient.id}`}>
+                            {getNomClient(ord)}
+                          </Link>
+                        ) : (
+                          <span className="opt-client-name">{getNomClient(ord)}</span>
+                        )}
                       </div>
 
                       <div className="opt-order-card-pricing">
@@ -449,6 +566,112 @@ export function OpticianOrders({
           </div>
         </div>
       )}
+      {createOrderOpen && (
+        <div className="opt-modal-overlay" onClick={() => setCreateOrderOpen(false)} role="dialog" aria-modal="true">
+          <form className="opt-modal-card" onSubmit={(event) => void submitCounterOrder(event)} onClick={(event) => event.stopPropagation()}>
+            <div className="opt-modal-header">
+              <div>
+                <h3>Nouvelle commande comptoir</h3>
+                <p className="opt-modal-sub">La commande sera confirmée et le montant restera dû jusqu’au règlement.</p>
+              </div>
+              <button className="opt-modal-close" onClick={() => setCreateOrderOpen(false)} type="button">
+                <IconX height={18} width={18} />
+              </button>
+            </div>
+            <div className="opt-modal-body">
+              {createError && <p className="notice error" role="alert">{createError}</p>}
+              <div className="field">
+                <span>Client</span>
+                {selectedClient ? (
+                  <div className="selected-order-client">
+                    <strong>{getNomClient({ client_magasin: selectedClient })}</strong>
+                    {typeof selectedClient.telephone === "string" && <span>{selectedClient.telephone}</span>}
+                    <button className="button secondary small" onClick={() => setSelectedClient(null)} type="button">Changer</button>
+                  </div>
+                ) : (
+                  <>
+                    <input value={clientQuery} onChange={(event) => setClientQuery(event.target.value)} placeholder="Rechercher par nom ou téléphone" />
+                    <div className="order-search-results">
+                      {clientResults.map((client) => (
+                        <button key={String(client.id)} onClick={() => setSelectedClient(client)} type="button">
+                          <strong>{getNomClient({ client_magasin: client })}</strong>
+                          <span>{String(client.telephone ?? client.email ?? "")}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <button className="button secondary small" onClick={() => setQuickClientOpen((open) => !open)} type="button">
+                      + Nouveau client
+                    </button>
+                    {quickClientOpen && (
+                      <div className="quick-order-client">
+                        <label>Prénom<input required value={quickClient.prenom} onChange={(event) => setQuickClient({ ...quickClient, prenom: event.target.value })} /></label>
+                        <label>Nom<input required value={quickClient.nom} onChange={(event) => setQuickClient({ ...quickClient, nom: event.target.value })} /></label>
+                        <label>Téléphone<input required value={quickClient.telephone} onChange={(event) => setQuickClient({ ...quickClient, telephone: event.target.value })} /></label>
+                        <button className="button secondary" onClick={() => void submitQuickClient()} type="button">Créer et sélectionner</button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+              <div className="field">
+                <span>Produits</span>
+                <input value={inventoryQuery} onChange={(event) => {
+                  setInventoryQuery(event.target.value);
+                  if (!event.target.value.trim()) setInventoryResults([]);
+                }} placeholder="Rechercher une référence ou une marque" />
+                <div className="order-search-results">
+                  {inventoryResults.map((stock) => {
+                    const available = Number(stock.quantite_disponible ?? 0) - Number(stock.quantite_reservee ?? 0);
+                    const alreadyAdded = orderLines.some((line) => line.stock.id === stock.id);
+                    const hasPrice = stock.prix_vente !== null && stock.prix_vente !== undefined;
+                    return (
+                      <button key={String(stock.id)} disabled={available < 1 || alreadyAdded || !hasPrice} onClick={() => setOrderLines((current) => [...current, { stock, quantity: 1 }])} type="button">
+                        <strong>{String(stock.marque_reference ?? stock.type_article ?? "Produit")}</strong>
+                        <span>{available} disponible(s) · {hasPrice ? formatCurrency(stock.prix_vente, "TND") : "Prix à renseigner"}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {orderLines.map(({ stock, quantity }) => (
+                  <div className="order-line-row" key={String(stock.id)}>
+                    <span>{String(stock.marque_reference ?? stock.type_article ?? "Produit")}</span>
+                    <span>{formatCurrency(stock.prix_vente, "TND")}</span>
+                    <input aria-label="Quantité" min={1} max={Number(stock.quantite_disponible ?? 0) - Number(stock.quantite_reservee ?? 0)} type="number" value={quantity} onChange={(event) => {
+                    const maximum = Number(stock.quantite_disponible ?? 0) - Number(stock.quantite_reservee ?? 0);
+                    const nextQuantity = Math.min(maximum, Math.max(1, Math.floor(Number(event.target.value) || 1)));
+                    setOrderLines((current) => current.map((line) => line.stock.id === stock.id ? { ...line, quantity: nextQuantity } : line));
+                    }} />
+                    <button className="button secondary small" onClick={() => setOrderLines((current) => current.filter((line) => line.stock.id !== stock.id))} type="button">Retirer</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="opt-modal-footer">
+              <button className="button secondary" onClick={() => setCreateOrderOpen(false)} type="button">Annuler</button>
+              <button className="button primary" disabled={creatingOrder || !selectedClient || orderLines.length === 0} type="submit">
+                {creatingOrder ? "Création…" : "Créer la commande"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function dataArray(value: unknown): Array<Record<string, unknown>> {
+  const record = asRecord(value);
+  return Array.isArray(record?.data)
+    ? record.data.filter((item): item is Record<string, unknown> => asRecord(item) !== null)
+    : [];
+}
+
+function errorMessage(reason: unknown): string {
+  return reason instanceof Error ? reason.message : "La requête a échoué.";
 }
