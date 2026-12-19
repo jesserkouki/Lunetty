@@ -1,24 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import {
-  formatCurrency,
-  formatDate,
-  formatDateShort,
-  getOrderStatusBadge,
-  getMovementTypeBadge,
-} from "./formatters";
-import { describeActivity } from "./OpticianActivity";
-import {
-  IconOrders,
-  IconInventory,
-  IconAppointments,
-  IconTrendingUp,
-  IconArrowRight,
-  IconActivity,
-  IconMembers,
-  IconCheck,
-} from "../ui/Icons";
+import { formatCurrency, formatDateShort } from "./formatters";
+import { IconCustomers, IconInventory, IconOrders, IconTrendingUp } from "../ui/Icons";
 
 interface OpticianDashboardProps {
   data: Record<string, unknown>;
@@ -27,86 +11,68 @@ interface OpticianDashboardProps {
   onRangeChange: (newRange: string) => void;
 }
 
+type DashboardRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): DashboardRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as DashboardRecord)
+    : {};
+}
+
+function asRecords(value: unknown): DashboardRecord[] {
+  return Array.isArray(value) ? value.map(asRecord) : [];
+}
+
+function comparisonText(comparison: unknown): string {
+  const variation = asRecord(comparison).variation_pct;
+  if (variation === null || variation === undefined) return "Comparaison indisponible";
+  const value = Number(variation);
+  if (!Number.isFinite(value)) return "Comparaison indisponible";
+  return `${value > 0 ? "+" : ""}${value.toLocaleString("fr-TN", {
+    maximumFractionDigits: 1,
+  })} % vs période précédente`;
+}
+
+function amountLabel(value: unknown, currency: string, emptyLabel: string): string {
+  if (value === null || value === undefined) return "Non disponible";
+  if (Number(value) === 0) return emptyLabel;
+  return formatCurrency(value, currency);
+}
+
 export function OpticianDashboard({
   data,
   isLoading,
   range,
   onRangeChange,
 }: OpticianDashboardProps) {
-  const dashboard = (data.dashboard ?? null) as Record<string, unknown> | null;
-  const store = (data.store ?? null) as Record<string, unknown> | null;
-
-  const financial = (dashboard?.financial ?? {}) as Record<string, unknown>;
-  const grossByCurr = Array.isArray(financial.gross_revenue_by_currency)
-    ? (financial.gross_revenue_by_currency as Array<{ currency: string; amount: number }>)
-    : [];
-  const refundsByCurr = Array.isArray(financial.refunds_by_currency)
-    ? (financial.refunds_by_currency as Array<{ currency: string; amount: number }>)
-    : [];
-  const netByCurr = Array.isArray(financial.net_cash_flow_by_currency)
-    ? (financial.net_cash_flow_by_currency as Array<{ currency: string; amount: number }>)
-    : [];
-  const revenuePeriods = Array.isArray(financial.revenue_periods_by_currency)
-    ? (financial.revenue_periods_by_currency as Array<Record<string, unknown>>)
-    : [];
-
-  const mainCurrency = grossByCurr[0]?.currency || (store?.devise as string) || "TND";
-  const totalGross = grossByCurr[0]?.amount ?? 0;
-  const totalRefunds = refundsByCurr[0]?.amount ?? 0;
-  const totalNet = netByCurr[0]?.amount ?? 0;
-  const completedTransactions = Number(financial.completed_transactions ?? 0);
-
-  const orders = (dashboard?.orders ?? {}) as Record<string, unknown>;
-  const orderCount = Number(orders.total ?? 0);
-  const pendingOrders = Number(orders.pending ?? 0);
-  const processingOrders = Number(orders.processing ?? 0);
-  const recentOrders = Array.isArray(orders.recent)
-    ? (orders.recent as Array<Record<string, unknown>>)
-    : [];
-
-  const inventory = (dashboard?.inventory ?? {}) as Record<string, unknown>;
-  const qtyOnHand = Number(inventory.quantity_on_hand ?? 0);
-  const qtyReserved = Number(inventory.quantity_reserved ?? 0);
-  const lowStockCount = Number(inventory.low_stock_products ?? 0);
-  const outOfStockCount = Number(inventory.out_of_stock_products ?? 0);
-  const recentMovements = Array.isArray(inventory.recent_movements)
-    ? (inventory.recent_movements as Array<Record<string, unknown>>)
-    : [];
-
-  const employees = (dashboard?.employees ?? {}) as Record<string, unknown>;
-  const totalEmployees = Number(employees.total ?? 0);
-  const activeEmployees = Number(employees.active ?? 0);
-
-  const appointments = (dashboard?.appointments ?? {}) as Record<string, unknown>;
-  const appointmentCount = Number(appointments.total ?? 0);
-
-  const recentActivity = Array.isArray(dashboard?.recent_activity)
-    ? (dashboard.recent_activity as Array<Record<string, unknown>>)
-    : [];
-
-  const salesTrend = Array.isArray(dashboard?.sales_trend)
-    ? (dashboard.sales_trend as Array<{ day: string; currency: string; revenue: number; refunds: number }>)
-    : [];
-  const locations = Array.isArray(data.locations)
-    ? (data.locations as Array<Record<string, unknown>>)
-    : [];
-  const productCount = Number(inventory.total_products ?? 0);
-  const setupSteps = [
-    { label: "Ajouter des produits avec leur prix", href: "/optician/inventory", done: productCount > 0 },
-    { label: "Configurer les emplacements", href: "/optician/locations", done: locations.length > 0 },
-    { label: "Créer une première commande", href: "/optician/orders", done: recentOrders.length > 0 },
-  ];
-  const setupCompletedCount = setupSteps.filter((step) => step.done).length;
-  const setupProgress = Math.round((setupCompletedCount / setupSteps.length) * 100);
-  const setupVerificationErrors = [data.locationsError].filter(
-    (message): message is string => typeof message === "string" && message.length > 0,
+  const dashboard = asRecord(data.sellerDashboard);
+  const indicators = asRecord(dashboard.indicateurs);
+  const comparisons = asRecord(dashboard.comparaison);
+  const orders = asRecord(dashboard.commandes);
+  const inventory = asRecord(dashboard.inventaire);
+  const clients = asRecord(dashboard.clients);
+  const actions = asRecord(dashboard.a_faire);
+  const currency = typeof dashboard.devise === "string" ? dashboard.devise : "TND";
+  const dailySeries = asRecords(dashboard.serie_journaliere);
+  const topSales = asRecords(dashboard.top_ventes);
+  const prepOrders = asRecords(actions.commandes);
+  const outOfStock = asRecords(actions.ruptures);
+  const lowStock = asRecords(actions.stock_bas);
+  const dueClients = asRecords(actions.clients_solde_du);
+  const maxTrend = Math.max(
+    ...dailySeries.map((point) =>
+      Math.max(
+        Number(point.chiffre_affaires ?? 0),
+        Number(point.remboursements ?? 0),
+      ),
+    ),
+    1,
   );
-  const dashboardError = typeof data.dashboardError === "string" ? data.dashboardError : "";
-  const pendingOrdersError =
-    typeof data.pendingOrdersError === "string" ? data.pendingOrdersError : "";
-
-  // Maximum value for trend chart scaling
-  const maxTrend = Math.max(...salesTrend.map((t) => Number(t.revenue || 0)), 100);
+  const hasActivity = dailySeries.some(
+    (point) =>
+      Number(point.chiffre_affaires ?? 0) > 0 ||
+      Number(point.remboursements ?? 0) > 0,
+  );
 
   if (isLoading) {
     return (
@@ -119,7 +85,7 @@ export function OpticianDashboard({
           <span className="opt-skeleton-control" />
         </div>
         <div className="opt-kpi-grid">
-          {Array.from({ length: 4 }, (_, index) => (
+          {Array.from({ length: 5 }, (_, index) => (
             <div className="opt-kpi-card" key={index}>
               <span className="opt-skeleton-line" />
               <span className="opt-skeleton-value" />
@@ -127,25 +93,20 @@ export function OpticianDashboard({
             </div>
           ))}
         </div>
-        <div className="opt-card opt-chart-skeleton">
-          <span className="opt-skeleton-line wide" />
-          <div className="opt-skeleton-chart" />
-        </div>
       </div>
     );
   }
 
+  const loadError =
+    typeof data.sellerDashboardError === "string" ? data.sellerDashboardError : "";
+
   return (
     <div className="opt-dashboard-wrap">
-      {/* Top Controls Bar */}
       <div className="opt-dash-header">
         <div className="opt-dash-header-title">
           <h2>Vue d&apos;ensemble de la boutique</h2>
-          <p className="opt-dash-sub">
-            Chiffres financiers calculés sur les paiements réels et remboursements finalisés.
-          </p>
+          <p className="opt-dash-sub">Indicateurs calculés à partir des données réelles de la boutique.</p>
         </div>
-
         <div className="opt-period-selector" role="group" aria-label="Période du tableau de bord">
           {[
             { value: "7d", label: "7 j" },
@@ -166,145 +127,126 @@ export function OpticianDashboard({
         </div>
       </div>
 
-      {dashboardError && (
+      {loadError && (
         <p className="opt-dashboard-error" role="alert">
-          Impossible de charger les données du tableau de bord : {dashboardError}
-        </p>
-      )}
-      {pendingOrdersError && (
-        <p className="opt-dashboard-error" role="alert">
-          Impossible de vérifier le nombre de commandes à préparer : {pendingOrdersError}
+          Impossible de charger les données du tableau de bord : {loadError}
         </p>
       )}
 
-      {/* KPI Cards Row */}
       <div className="opt-kpi-grid">
-        {/* KPI 1: Chiffre d'affaires brut */}
-        <div className="opt-kpi-card gold-accent">
+        <Link className="opt-kpi-card gold-accent" href="/optician/orders?payees=1">
           <div className="opt-kpi-top">
             <span className="opt-kpi-label">Chiffre d&apos;affaires payé</span>
-            <div className="opt-kpi-icon-bubble gold">
-              <IconTrendingUp height={18} width={18} />
-            </div>
+            <span className="opt-kpi-icon-bubble gold"><IconTrendingUp height={18} width={18} /></span>
           </div>
-          <div className="opt-kpi-value">{formatCurrency(totalGross, mainCurrency)}</div>
-          <div className="opt-kpi-comparison neutral">
-            <span aria-hidden="true">—</span> Comparaison indisponible
+          <div className="opt-kpi-value">
+            {amountLabel(indicators.chiffre_affaires_paye, currency, "Aucune vente encaissée")}
           </div>
+          <div className="opt-kpi-comparison neutral">{comparisonText(comparisons.chiffre_affaires_paye)}</div>
           <div className="opt-kpi-footer">
-            <span className={`opt-kpi-pill ${completedTransactions > 0 ? "success" : "neutral"}`}>
-              {completedTransactions > 0 ? `${completedTransactions} transactions` : "0 vente"}
+            <span className="opt-kpi-pill neutral">
+              {indicators.ventes === null ? "Non disponible" : `${Number(indicators.ventes ?? 0)} vente(s)`}
             </span>
-            <span className="opt-kpi-subtext">Période sélectionnée</span>
+            <span className="opt-kpi-subtext">Paiements réussis</span>
           </div>
-        </div>
+        </Link>
 
-        {/* KPI 2: Flux Net */}
-        <div className="opt-kpi-card blue-accent">
+        <Link className="opt-kpi-card blue-accent" href="/optician/transactions?remboursements=1">
           <div className="opt-kpi-top">
-            <span className="opt-kpi-label">Flux net de trésorerie</span>
-            <div className="opt-kpi-icon-bubble blue">
-              <IconCheck height={18} width={18} />
-            </div>
+            <span className="opt-kpi-label">Flux net</span>
+            <span className="opt-kpi-icon-bubble blue"><IconTrendingUp height={18} width={18} /></span>
           </div>
-          <div className="opt-kpi-value">{formatCurrency(totalNet, mainCurrency)}</div>
-          <div className="opt-kpi-comparison neutral">
-            <span aria-hidden="true">—</span> Comparaison indisponible
+          <div className="opt-kpi-value">
+            {amountLabel(indicators.flux_net, currency, "Aucun mouvement net")}
           </div>
+          <div className="opt-kpi-comparison neutral">{comparisonText(comparisons.flux_net)}</div>
           <div className="opt-kpi-footer">
-            {totalRefunds > 0 ? (
-              <span className="opt-kpi-pill danger">
-                -{formatCurrency(totalRefunds, mainCurrency)} remboursés
-              </span>
-            ) : (
-              <span className="opt-kpi-pill neutral">Aucun remboursement</span>
-            )}
-            <span className="opt-kpi-subtext">Après déductions</span>
+            <span className="opt-kpi-pill danger">
+              {amountLabel(indicators.remboursements, currency, "Aucun remboursement")}
+            </span>
+            <span className="opt-kpi-subtext">Remboursements</span>
           </div>
-        </div>
+        </Link>
 
-        {/* KPI 3: Commandes à traiter */}
-        <div className="opt-kpi-card purple-accent">
+        <Link className="opt-kpi-card purple-accent" href="/optician/orders?a_preparer=1">
           <div className="opt-kpi-top">
             <span className="opt-kpi-label">Commandes du magasin</span>
-            <div className="opt-kpi-icon-bubble purple">
-              <IconOrders height={18} width={18} />
-            </div>
+            <span className="opt-kpi-icon-bubble purple"><IconOrders height={18} width={18} /></span>
           </div>
-          <div className="opt-kpi-value">{orderCount}</div>
-          <div className="opt-kpi-comparison neutral">
-            <span aria-hidden="true">—</span> Comparaison indisponible
+          <div className="opt-kpi-value">
+            {indicators.commandes === null ? "Non disponible" : Number(indicators.commandes ?? 0)}
           </div>
+          <div className="opt-kpi-comparison neutral">{comparisonText(comparisons.commandes)}</div>
           <div className="opt-kpi-footer">
-            <span className={`opt-kpi-pill ${pendingOrders + processingOrders > 0 ? "warning" : "neutral"}`}>
-              {pendingOrders + processingOrders > 0
-                ? `${pendingOrders + processingOrders} à préparer / en cours`
-                : "Aucune commande à préparer"}
+            <span className="opt-kpi-pill warning">
+              {Number(orders.a_preparer_total ?? 0)} à préparer
             </span>
-            <Link className="opt-kpi-link" href="/optician/orders">
-              Voir tout <IconArrowRight height={12} width={12} />
-            </Link>
+            <span className="opt-kpi-subtext">Sur la période</span>
           </div>
-        </div>
+        </Link>
 
-        {/* KPI 4: État des Stocks */}
-        <div className="opt-kpi-card emerald-accent">
+        <Link className="opt-kpi-card emerald-accent" href="/optician/inventory?etat=STOCK_BAS">
           <div className="opt-kpi-top">
             <span className="opt-kpi-label">Stock en boutique</span>
-            <div className="opt-kpi-icon-bubble emerald">
-              <IconInventory height={18} width={18} />
-            </div>
+            <span className="opt-kpi-icon-bubble emerald"><IconInventory height={18} width={18} /></span>
           </div>
-          <div className="opt-kpi-value">{qtyOnHand} <span className="opt-kpi-unit">unités</span></div>
-          <div className="opt-kpi-comparison neutral">
-            <span aria-hidden="true">—</span> Comparaison indisponible
+          <div className="opt-kpi-value">
+            {indicators.quantite_disponible === null
+              ? "Non disponible"
+              : `${Number(indicators.quantite_disponible ?? 0)} unités`}
           </div>
+          <div className="opt-kpi-comparison neutral">Instantané actuel</div>
           <div className="opt-kpi-footer">
-            {lowStockCount > 0 || outOfStockCount > 0 ? (
-              <span className="opt-kpi-pill warning">
-                {lowStockCount + outOfStockCount} alertes réappro.
-              </span>
-            ) : qtyOnHand > 0 ? (
-              <span className="opt-kpi-pill success">Niveaux optimaux</span>
-            ) : (
-              <span className="opt-kpi-pill neutral">Aucun stock enregistré</span>
-            )}
-            <span className="opt-kpi-subtext">{qtyReserved} réservées</span>
+            <span className="opt-kpi-pill warning">
+              {Number(inventory.ruptures_total ?? 0) + Number(inventory.stock_bas_total ?? 0)} alertes
+            </span>
+            <span className="opt-kpi-subtext">{Number(indicators.quantite_reservee ?? 0)} réservées</span>
           </div>
-        </div>
+        </Link>
+
+        <Link className="opt-kpi-card blue-accent" href="/optician/customers">
+          <div className="opt-kpi-top">
+            <span className="opt-kpi-label">Clients</span>
+            <span className="opt-kpi-icon-bubble blue"><IconCustomers height={18} width={18} /></span>
+          </div>
+          <div className="opt-kpi-value">
+            {indicators.clients_total === null ? "Non disponible" : Number(indicators.clients_total ?? 0)}
+          </div>
+          <div className="opt-kpi-comparison neutral">{comparisonText(comparisons.nouveaux_clients)}</div>
+          <div className="opt-kpi-footer">
+            <span className="opt-kpi-pill neutral">{Number(indicators.nouveaux_clients ?? 0)} nouveaux</span>
+            <span className="opt-kpi-subtext">Tous les clients du magasin</span>
+          </div>
+        </Link>
       </div>
 
-      {/* Sales Trend Chart */}
       <div className="opt-card">
         <div className="opt-card-header">
           <div>
-            <h3>Évolution des ventes et encaissements</h3>
-            <p className="opt-card-sub">Chiffre d&apos;affaires journalier encaissé par rapport aux remboursements</p>
+            <h3>Évolution des ventes et remboursements</h3>
+            <p className="opt-card-sub">Montants journaliers dans le fuseau horaire de la boutique.</p>
           </div>
           <div className="opt-chart-legend">
-            <span className="opt-legend-item">
-              <span className="opt-legend-color blue" /> Chiffre d&apos;affaires
-            </span>
-            <span className="opt-legend-item">
-              <span className="opt-legend-color rose" /> Remboursements
-            </span>
+            <span className="opt-legend-item"><span className="opt-legend-color blue" /> Chiffre d&apos;affaires</span>
+            <span className="opt-legend-item"><span className="opt-legend-color rose" /> Remboursements</span>
           </div>
         </div>
-
         <div className="opt-card-body">
-          {salesTrend.length > 0 ? (
+          {hasActivity ? (
             <div className="opt-trend-chart">
               <div className="opt-trend-bars">
-                {salesTrend.map((point, idx) => {
-                  const revHeight = Math.min(100, Math.max(8, (Number(point.revenue) / maxTrend) * 100));
-                  const refHeight = point.refunds > 0 ? Math.min(60, Math.max(6, (Number(point.refunds) / maxTrend) * 100)) : 0;
+                {dailySeries.map((point, index) => {
+                  const revenue = Number(point.chiffre_affaires ?? 0);
+                  const refunds = Number(point.remboursements ?? 0);
+                  const revenueHeight = revenue > 0 ? Math.max(4, (revenue / maxTrend) * 100) : 0;
+                  const refundsHeight = refunds > 0 ? Math.max(4, (refunds / maxTrend) * 100) : 0;
                   return (
-                    <div key={point.day || idx} className="opt-trend-bar-group" title={`Le ${point.day} : ${formatCurrency(point.revenue, point.currency)}`}>
-                      <div className="opt-bar-container">
-                        <div className="opt-bar-rev" style={{ height: `${revHeight}%` }} />
-                        {refHeight > 0 && <div className="opt-bar-ref" style={{ height: `${refHeight}%` }} />}
+                    <div className="opt-trend-bar-group" key={String(point.jour ?? index)}>
+                      <div className="opt-bar-container" title={`${String(point.jour)} — CA ${formatCurrency(point.chiffre_affaires, currency)}, remboursements ${formatCurrency(point.remboursements, currency)}`}>
+                        <div className="opt-bar-rev" style={{ height: `${revenueHeight}%` }} />
+                        {refundsHeight > 0 && <div className="opt-bar-ref" style={{ height: `${refundsHeight}%` }} />}
                       </div>
-                      <span className="opt-bar-label">{formatDateShort(point.day)}</span>
+                      <span className="opt-bar-label">{formatDateShort(point.jour)}</span>
                     </div>
                   );
                 })}
@@ -312,287 +254,108 @@ export function OpticianDashboard({
             </div>
           ) : (
             <div className="opt-empty-chart">
-              <svg aria-hidden="true" className="opt-empty-chart-curve" viewBox="0 0 360 100" preserveAspectRatio="none">
-                <path d="M4 78 C42 72 52 38 92 48 S148 86 184 58 S236 25 270 42 S324 68 356 20" />
-              </svg>
-              <p>Aucune transaction enregistrée sur la période.</p>
-              <Link className="button secondary small" href="/optician/orders">
-                Explorer les commandes
+              <p>Aucune vente encaissée sur cette période.</p>
+              <Link className="button secondary small" href="/optician/orders">Explorer les commandes</Link>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="opt-dash-two-col">
+        <div className="opt-card">
+          <div className="opt-card-header">
+            <div><h3>À faire aujourd&apos;hui</h3><p className="opt-card-sub">Les actions qui nécessitent votre attention.</p></div>
+          </div>
+          <div className="opt-card-body-tight">
+            <div className="opt-table-list">
+              <Link className="opt-table-row" href="/optician/orders?a_preparer=1">
+                <div className="opt-row-main"><strong>Commandes à préparer</strong><span className="opt-row-sub">{Number(orders.a_preparer_total ?? 0)} commande(s)</span></div>
+                <span className="opt-kpi-link">Voir</span>
+              </Link>
+              <Link className="opt-table-row" href="/optician/inventory?etat=RUPTURE">
+                <div className="opt-row-main"><strong>Produits en rupture</strong><span className="opt-row-sub">{Number(inventory.ruptures_total ?? 0)} produit(s)</span></div>
+                <span className="opt-kpi-link">Voir</span>
+              </Link>
+              <Link className="opt-table-row" href="/optician/inventory?etat=STOCK_BAS">
+                <div className="opt-row-main"><strong>Stock bas</strong><span className="opt-row-sub">{Number(inventory.stock_bas_total ?? 0)} produit(s)</span></div>
+                <span className="opt-kpi-link">Voir</span>
+              </Link>
+              <Link className="opt-table-row" href="/optician/customers">
+                <div className="opt-row-main"><strong>Clients avec solde dû</strong><span className="opt-row-sub">{Number(clients.solde_du_clients_total ?? 0)} client(s) · {formatCurrency(indicators.solde_du_total, currency)}</span></div>
+                <span className="opt-kpi-link">Voir</span>
               </Link>
             </div>
-          )}
-        </div>
-      </div>
-
-      <div className="opt-card opt-onboarding-card">
-        <div className="opt-card-header">
-          <div>
-            <h3>Bien démarrer avec votre boutique</h3>
-            <p className="opt-card-sub">Suivez les étapes pour configurer votre espace opticien.</p>
+            {!prepOrders.length && !outOfStock.length && !lowStock.length && !dueClients.length && (
+              <p className="muted opt-pad">Aucune action urgente pour le moment.</p>
+            )}
           </div>
-          <span className="opt-onboarding-progress-label">{setupCompletedCount}/{setupSteps.length} étapes</span>
         </div>
-        <div className="opt-card-body">
-          <div
-            aria-label={`Progression de configuration : ${setupProgress} %`}
-            aria-valuemax={100}
-            aria-valuemin={0}
-            aria-valuenow={setupProgress}
-            className="opt-onboarding-progress"
-            role="progressbar"
-          >
-            <span style={{ width: `${setupProgress}%` }} />
-          </div>
-          <ul className="opt-onboarding-checklist">
-            {setupSteps.map((step) => (
-              <li className={step.done ? "done" : ""} key={step.label}>
-                <span aria-hidden="true" className="opt-onboarding-check">
-                  {step.done ? "✓" : ""}
-                </span>
-                <span>{step.label}</span>
-                <Link href={step.href}>{step.done ? "Voir" : "Configurer"}</Link>
-              </li>
-            ))}
-          </ul>
-          {setupVerificationErrors.length > 0 && (
-            <p className="opt-onboarding-note" role="alert">
-              Vérification partielle : {setupVerificationErrors.join(" ")}
-            </p>
-          )}
-        </div>
-      </div>
 
-      {/* Revenue Periods Comparative Summary */}
-      {revenuePeriods.length > 0 && (
         <div className="opt-card">
           <div className="opt-card-header">
-            <div>
-              <h3>Bilan périodique consolidé</h3>
-              <p className="opt-card-sub">Comparaison des encaissements sur les périodes clés</p>
-            </div>
+            <div><h3>Top ventes</h3><p className="opt-card-sub">Produits les plus vendus sur la période.</p></div>
+            <Link className="button secondary small" href="/optician/inventory">Inventaire</Link>
           </div>
-          <div className="opt-card-body">
-            <div className="opt-period-grid">
-              {revenuePeriods.map((rp, i) => (
-                <div key={i} className="opt-period-box">
-                  <div className="opt-period-col">
-                    <span className="opt-period-col-title">Aujourd&apos;hui</span>
-                    <span className="opt-period-col-val">{formatCurrency(rp.today_revenue, String(rp.currency))}</span>
-                    <span className="opt-period-col-sub">{formatCurrency(rp.today_refunds, String(rp.currency))} remb.</span>
-                  </div>
-                  <div className="opt-period-col">
-                    <span className="opt-period-col-title">Cette semaine</span>
-                    <span className="opt-period-col-val">{formatCurrency(rp.this_week_revenue, String(rp.currency))}</span>
-                    <span className="opt-period-col-sub">{formatCurrency(rp.this_week_refunds, String(rp.currency))} remb.</span>
-                  </div>
-                  <div className="opt-period-col">
-                    <span className="opt-period-col-title">Ce mois</span>
-                    <span className="opt-period-col-val">{formatCurrency(rp.this_month_revenue, String(rp.currency))}</span>
-                    <span className="opt-period-col-sub">{formatCurrency(rp.this_month_refunds, String(rp.currency))} remb.</span>
-                  </div>
-                  <div className="opt-period-col highlight">
-                    <span className="opt-period-col-title">Année en cours</span>
-                    <span className="opt-period-col-val bold">{formatCurrency(rp.this_year_revenue, String(rp.currency))}</span>
-                    <span className="opt-period-col-sub">{formatCurrency(rp.this_year_refunds, String(rp.currency))} remb.</span>
-                  </div>
-                </div>
-              ))}
-            </div>
+          <div className="opt-card-body-tight">
+            {topSales.length ? (
+              <div className="opt-table-list">
+                {topSales.map((item, index) => (
+                  <Link className="opt-table-row" href="/optician/inventory" key={`${String(item.id ?? item.reference ?? item.nom)}-${index}`}>
+                    <div className="opt-row-main"><strong>{String(item.nom ?? "Produit")}</strong><span className="opt-row-sub">{String(item.reference ?? "Sans référence")}</span></div>
+                    <div className="opt-row-end"><strong>{Number(item.quantite_vendue ?? 0)} vendu(s)</strong><span>{formatCurrency(item.montant, currency)}</span></div>
+                  </Link>
+                ))}
+              </div>
+            ) : <p className="muted opt-pad">Les meilleures ventes apparaîtront ici.</p>}
           </div>
         </div>
-      )}
+      </div>
 
-      {/* Dual Column Operations Grid */}
       <div className="opt-dash-two-col">
-        {/* Left Column: Recent Orders */}
         <div className="opt-card">
-          <div className="opt-card-header">
-            <div>
-              <h3>Dernières commandes</h3>
-              <p className="opt-card-sub">Suivi immédiat des commandes clients</p>
-            </div>
-            <Link className="button secondary small" href="/optician/orders">
-              Voir tout
-            </Link>
-          </div>
+          <div className="opt-card-header"><div><h3>Stock à surveiller</h3><p className="opt-card-sub">Réapprovisionnements et ruptures.</p></div></div>
           <div className="opt-card-body-tight">
-            {recentOrders.length > 0 ? (
+            {[...outOfStock, ...lowStock].length ? (
               <div className="opt-table-list">
-                {recentOrders.map((ord) => {
-                  const badge = getOrderStatusBadge(ord.statut as string);
-                  const user = ord.utilisateur as Record<string, unknown> | undefined;
-                  const clientName = user ? `${user.prenom || ""} ${user.nom || ""}`.trim() : "Client";
-                  return (
-                    <div key={ord.id as string} className="opt-table-row">
-                      <div className="opt-row-main">
-                        <div className="opt-row-title-line">
-                          <span className="opt-order-ref">#{String(ord.numero_commande || ord.id).slice(0, 8)}</span>
-                          <span className={`opt-status-pill ${badge.className}`}>{badge.label}</span>
-                        </div>
-                        <div className="opt-row-sub">
-                          <span>{clientName || "Client invité"}</span> • <span>{formatDate(ord.cree_le)}</span>
-                        </div>
-                      </div>
-                      <div className="opt-row-end">
-                        <span className="opt-row-price">{formatCurrency(ord.total_general, (ord.devise as string) || mainCurrency)}</span>
-                        <Link className="button secondary small" href={`/optician/orders/${ord.id}`}>
-                          Détails
-                        </Link>
-                      </div>
-                    </div>
-                  );
-                })}
+                {[...outOfStock, ...lowStock].slice(0, 8).map((item, index) => (
+                  <Link className="opt-table-row" href="/optician/inventory?etat=STOCK_BAS" key={`${String(item.id ?? item.reference ?? item.nom)}-${index}`}>
+                    <div className="opt-row-main"><strong>{String(item.nom ?? "Produit")}</strong><span className="opt-row-sub">{String(item.emplacement ?? "Emplacement")} · {String(item.reference ?? "Sans référence")}</span></div>
+                    <span className={`opt-status-pill ${Number(item.disponible ?? 0) <= 0 ? "danger" : "warning"}`}>
+                      {Number(item.disponible ?? 0) <= 0 ? "Rupture" : `${Number(item.disponible)} disponible(s)`}
+                    </span>
+                  </Link>
+                ))}
               </div>
-            ) : (
-              <div className="opt-empty-state">
-                <IconOrders height={28} width={28} />
-                <p>Aucune commande récente enregistrée.</p>
-              </div>
-            )}
+            ) : <p className="muted opt-pad">Aucun produit en stock bas ou en rupture.</p>}
           </div>
         </div>
 
-        {/* Right Column: Inventory Movements & Critical Stock */}
         <div className="opt-card">
-          <div className="opt-card-header">
-            <div>
-              <h3>Mouvements de stock récents</h3>
-              <p className="opt-card-sub">Traçabilité des flux de marchandises</p>
-            </div>
-            <Link className="button secondary small" href="/optician/inventory">
-              Inventaire
-            </Link>
-          </div>
+          <div className="opt-card-header"><div><h3>Clients avec solde dû</h3><p className="opt-card-sub">Soldes calculés à partir des commandes et paiements.</p></div><Link className="button secondary small" href="/optician/customers">Clients</Link></div>
           <div className="opt-card-body-tight">
-            {recentMovements.length > 0 ? (
+            {dueClients.length ? (
               <div className="opt-table-list">
-                {recentMovements.map((mov) => {
-                  const badge = getMovementTypeBadge(mov.type as string);
-                  const stockObj = mov.stock as Record<string, unknown> | undefined;
-                  const variante = stockObj?.variante_annonce as Record<string, unknown> | undefined;
-                  const annonce = variante?.annonce as Record<string, unknown> | undefined;
-                  const produit = annonce?.produit as Record<string, unknown> | undefined;
-                  const productName = (produit?.nom as string) || "Article optique";
-                  const delta = Number(mov.quantite ?? 0);
-                  const isPlus = ["RECEPTION", "RETOUR", "AJUSTEMENT", "TRANSFERT_ENTRANT"].includes(String(mov.type));
-
-                  return (
-                    <div key={mov.id as string} className="opt-table-row">
-                      <div className="opt-row-main">
-                        <div className="opt-row-title-line">
-                          <span className="opt-item-name">{productName}</span>
-                          <span className={`opt-status-pill ${badge.className}`}>{badge.label}</span>
-                        </div>
-                        <div className="opt-row-sub">
-                          <span>Stock : {String(mov.quantite_precedente ?? "—")} → {String(mov.quantite_suivante ?? "—")}</span>
-                          <span> • {formatDate(mov.cree_le)}</span>
-                        </div>
-                      </div>
-                      <div className="opt-row-end">
-                        <span className={`opt-stock-delta ${isPlus ? "plus" : "minus"}`}>
-                          {isPlus ? `+${delta}` : `-${delta}`}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                {dueClients.map((client) => (
+                  <Link className="opt-table-row" href="/optician/customers" key={String(client.id)}>
+                    <div className="opt-row-main"><strong>{String(client.nom ?? "Client")}</strong><span className="opt-row-sub">{String(client.telephone ?? "Sans téléphone")} · {Number(client.commandes ?? 0)} commande(s)</span></div>
+                    <strong>{formatCurrency(client.solde_du, currency)}</strong>
+                  </Link>
+                ))}
               </div>
-            ) : (
-              <div className="opt-empty-state">
-                <IconInventory height={28} width={28} />
-                <p>Aucun mouvement de stock récent.</p>
-              </div>
-            )}
+            ) : <p className="muted opt-pad">Aucun solde client à recouvrer.</p>}
           </div>
         </div>
       </div>
 
-      {/* Bottom Triple Row: Activities, Appointments, Team */}
-      <div className="opt-dash-three-col">
-        {/* Activity feed */}
-        <div className="opt-card">
-          <div className="opt-card-header">
-            <div className="opt-title-with-icon">
-              <IconActivity height={18} width={18} />
-              <h4>Journal d&apos;activité</h4>
-            </div>
-            <Link className="opt-card-link" href="/optician/activity">
-              Historique
-            </Link>
-          </div>
-          <div className="opt-card-body-tight">
-            {recentActivity.length > 0 ? (
-              <div className="opt-mini-feed">
-                {recentActivity.slice(0, 5).map((act) => {
-                  const ident = act.acteur_identite as Record<string, unknown> | undefined;
-                  const actorName = ident ? `${ident.prenom || ""} ${ident.nom || ""}`.trim() : "Système";
-                  return (
-                    <div key={act.id as string} className="opt-feed-item">
-                      <div className="opt-feed-dot" />
-                      <div className="opt-feed-content">
-                        <p className="opt-feed-text">
-                          <strong>{actorName}</strong> : {describeActivity(String(act.action ?? ""), act.description)}
-                        </p>
-                        <span className="opt-feed-time">{formatDate(act.cree_le)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="muted opt-pad">Aucune activité enregistrée sur cette période.</p>
-            )}
-          </div>
-        </div>
-
-        {/* Appointments Summary */}
-        <div className="opt-card">
-          <div className="opt-card-header">
-            <div className="opt-title-with-icon">
-              <IconAppointments height={18} width={18} />
-              <h4>Rendez-vous clients</h4>
-            </div>
-            <Link className="opt-card-link" href="/optician/appointments">
-              Agenda
-            </Link>
-          </div>
-          <div className="opt-card-body">
-            <div className="opt-stat-highlight">
-              <span className="opt-stat-number">{appointmentCount}</span>
-              <span className="opt-stat-label">Rendez-vous programmés</span>
-            </div>
-            <p className="opt-stat-desc">
-              Examens de vue, essais et ajustements de montures.
+      <div className="opt-card">
+        <div className="opt-card-header"><div><h3>Marge estimée</h3><p className="opt-card-sub">Lignes sans coût d&apos;achat exclues du calcul.</p></div></div>
+        <div className="opt-card-body">
+          <strong>{amountLabel(indicators.marge, currency, "Aucune marge calculable sur la période")}</strong>
+          {Number(indicators.lignes_sans_cout ?? 0) > 0 && (
+            <p className="opt-onboarding-note">
+              {Number(indicators.lignes_sans_cout)} ligne(s) exclue(s) : coût d&apos;achat manquant.
             </p>
-            <Link className="button secondary small full-width" href="/optician/appointments">
-              Gérer l&apos;agenda des rendez-vous
-            </Link>
-          </div>
-        </div>
-
-        {/* Team & Members */}
-        <div className="opt-card">
-          <div className="opt-card-header">
-            <div className="opt-title-with-icon">
-              <IconMembers height={18} width={18} />
-              <h4>Équipe & Collaborateurs</h4>
-            </div>
-            <Link className="opt-card-link" href="/optician/members">
-              Équipe
-            </Link>
-          </div>
-          <div className="opt-card-body">
-            <div className="opt-stat-highlight">
-              <span className="opt-stat-number">{activeEmployees}</span>
-              <span className="opt-stat-label">Membres actifs</span>
-            </div>
-            <div className="opt-team-meta">
-              <span>Total : {totalEmployees}</span>
-            </div>
-            <Link className="button secondary small full-width" href="/optician/members">
-              Gérer l’équipe
-            </Link>
-          </div>
+          )}
         </div>
       </div>
     </div>

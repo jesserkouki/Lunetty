@@ -4,16 +4,24 @@ import type { Page } from "./users.service";
 type Filters = Record<string, string | number | undefined>;
 
 export const backofficeService = {
-  orders: (storeId: string, page = 1, filters: Filters = {}) =>
+  orders: (
+    storeId: string,
+    page = 1,
+    filters: Filters = {},
+    signal?: AbortSignal,
+  ) =>
     apiRequest<Page<JsonRecord>>(
       `stores/${storeId}/orders${queryString({
         page,
-        limit: 20,
-        search: typeof filters.search === "string" ? filters.search : undefined,
+        taille: 20,
+        q: typeof filters.search === "string" ? filters.search : undefined,
         status: typeof filters.status === "string" ? filters.status : undefined,
-        from: dateStart(filters.from),
-        to: dateEnd(filters.to),
+        type: typeof filters.type === "string" ? filters.type : undefined,
+        tri: typeof filters.tri === "string" ? filters.tri : undefined,
+        du: dateStart(filters.from),
+        au: dateEnd(filters.to),
       })}`,
+      { signal },
     ),
   order: (storeId: string, orderId: string) =>
     apiRequest<JsonRecord>(`stores/${storeId}/orders/${orderId}`),
@@ -27,6 +35,16 @@ export const backofficeService = {
       method: "PATCH",
       body: JSON.stringify(input),
     }),
+  recordCounterPayment: (storeId: string, orderId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(`stores/${storeId}/orders/${orderId}/payments`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  createCounterRefund: (storeId: string, orderId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(`stores/${storeId}/orders/${orderId}/refunds`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   transactions: (storeId: string, page = 1, filters: Filters = {}) =>
     apiRequest<Page<JsonRecord>>(
       `stores/${storeId}/transactions${queryString({
@@ -35,6 +53,7 @@ export const backofficeService = {
         search: typeof filters.search === "string" ? filters.search : undefined,
         status: typeof filters.status === "string" ? filters.status : undefined,
         provider: typeof filters.provider === "string" ? filters.provider : undefined,
+        remboursements: filters.refundsOnly === "1" ? "1" : undefined,
         from: dateStart(filters.from),
         to: dateEnd(filters.to),
       })}`,

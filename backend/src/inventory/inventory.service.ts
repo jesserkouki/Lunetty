@@ -8,6 +8,8 @@ import {
   ConceptionVerreStock,
   FrameImageReviewStatus,
   Prisma,
+  PublicCible,
+  StatutCommande,
   StatutMagasin,
   TraitementVerreStock,
   TypeMouvementStock,
@@ -24,6 +26,14 @@ import { CreateStockMovementDto } from './dto/create-stock-movement.dto';
 import { InventoryQueryDto } from './dto/inventory-query.dto';
 import { UpdateStockDto } from './dto/update-stock.dto';
 import { StockService } from './stock.service';
+import {
+  buildMontureSearchText,
+  parseReferenceMonture,
+  normalizeMontureSearch,
+  tokenizeMontureSearch,
+} from './monture-identity';
+import { StockSuggestionsQueryDto } from './dto/stock-suggestions-query.dto';
+import { StockDuplicateQueryDto } from './dto/stock-duplicate-query.dto';
 
 const stockIdentitySelect = {
   storeListingVariantId: true,
@@ -37,6 +47,16 @@ const stockIdentitySelect = {
   puissance_droite: true,
   puissance_gauche: true,
   marque_reference: true,
+  marque: true,
+  modele: true,
+  reference: true,
+  couleur: true,
+  code_couleur: true,
+  calibre_mm: true,
+  pont_mm: true,
+  branche_mm: true,
+  code_barres: true,
+  recherche_normalisee: true,
   age_monture: true,
   public_cible: true,
   taille_monture: true,
@@ -87,6 +107,16 @@ const stockSelect = {
   puissance_droite: true,
   puissance_gauche: true,
   marque_reference: true,
+  marque: true,
+  modele: true,
+  reference: true,
+  couleur: true,
+  code_couleur: true,
+  calibre_mm: true,
+  pont_mm: true,
+  branche_mm: true,
+  code_barres: true,
+  recherche_normalisee: true,
   public_cible: true,
   taille_monture: true,
   quantite_disponible: true,
@@ -107,27 +137,29 @@ export class InventoryService {
     private readonly stockService: StockService,
   ) {}
 
-  async list(
-    userId: string,
-    storeId: string,
-    query: InventoryQueryDto,
-  ) {
+  async list(userId: string, storeId: string, query: InventoryQueryDto) {
     await this.authorize(userId, storeId, 'inventory.view');
     const store = await this.prisma.magasin.findFirst({
       where: { id: storeId, supprime_le: null },
       select: { devise: true },
     });
     if (!store) throw new NotFoundException('Boutique introuvable.');
+    const locationId = query.emplacementId ?? query.locationId;
+    const itemType = query.type ?? query.type_article;
+    const searchText = query.q ?? query.recherche ?? '';
+    const pageSize = query.taille ?? query.limit;
+    const skip = (query.page - 1) * pageSize;
     const where: Prisma.StockWhereInput = {
       location: { magasin_id: storeId },
-      ...(query.locationId ? { emplacement_id: query.locationId } : {}),
-      ...(query.type_article ? { type_article: query.type_article } : {}),
+      ...(locationId ? { emplacement_id: locationId } : {}),
+      ...(itemType ? { type_article: itemType } : {}),
     };
     const and: Prisma.StockWhereInput[] = [];
     if (query.marque?.trim()) {
       const brand = query.marque.trim();
       and.push({
         OR: [
+          { marque: { contains: brand, mode: 'insensitive' } },
           { marque_reference: { contains: brand, mode: 'insensitive' } },
           {
             catalogueProduct: {
@@ -137,49 +169,21 @@ export class InventoryService {
         ],
       });
     }
-    if (query.recherche?.trim()) {
-      const search = query.recherche.trim();
+    if (query.couleur?.trim()) {
       and.push({
         OR: [
-          { marque_reference: { contains: search, mode: 'insensitive' } },
+          { couleur: { contains: query.couleur.trim(), mode: 'insensitive' } },
           {
-            catalogueProduct: {
-              is: {
-                OR: [
-                  { brand: { contains: search, mode: 'insensitive' } },
-                  { reference: { contains: search, mode: 'insensitive' } },
-                  { model: { contains: search, mode: 'insensitive' } },
-                ],
-              },
-            },
-          },
-          {
-            catalogueVariant: {
-              is: { ean: { contains: search, mode: 'insensitive' } },
-            },
-          },
-          {
-            variante_annonce: {
-              is: {
-                OR: [
-                  { reference_magasin: { contains: search, mode: 'insensitive' } },
-                  { code_barres_magasin: { contains: search, mode: 'insensitive' } },
-                  {
-                    variante: {
-                      is: {
-                        OR: [
-                          { code_barres: { contains: search, mode: 'insensitive' } },
-                          { reference_globale: { contains: search, mode: 'insensitive' } },
-                        ],
-                      },
-                    },
-                  },
-                ],
-              },
+            code_couleur: {
+              contains: query.couleur.trim(),
+              mode: 'insensitive',
             },
           },
         ],
       });
+    }
+    if (query.publicCible) {
+      where.public_cible = query.publicCible;
     }
     if (query.etat) {
       const statusPredicate =
@@ -194,61 +198,261 @@ export class InventoryService {
           SELECT s."id"
           FROM "stocks" s
           JOIN "emplacements_stock" l ON l."id" = s."location_id"
-          WHERE l."magasin_id" = ${storeId} AND ${statusPredicate}
+          WHERE l."magasin_id" = ${storeId}::uuid AND ${statusPredicate}
         `,
       );
       and.push({ id: { in: matching.map(({ id }) => id) } });
     }
     if (and.length > 0) where.AND = and;
-    const [data, total] = await this.prisma.$transaction([
-      this.prisma.stock.findMany({
-        where,
-        select: {
-          ...stockSelect,
-          variante_annonce: {
-            select: {
-              id: true,
-              reference_magasin: true,
-              prix: true,
-              annonce: {
-                select: {
-                  id: true,
-                  titre_personnalise: true,
-                  produit: { select: { id: true, nom: true } },
-                },
-              },
-              variante: {
-                select: {
-                  id: true,
-                  variantName: true,
-                  code_barres: true,
-                  couleur: true,
-                  taille: true,
-                },
+    const tokens = tokenizeMontureSearch(searchText);
+    const sort = query.tri ?? (tokens.length > 0 ? 'pertinence' : 'date');
+    const direction = query.ordre ?? (sort === 'date' ? 'desc' : 'asc');
+    let matchingIds: string[] | null = null;
+    let searchTotal: number | null = null;
+    if (searchText.trim() && tokens.length === 0) {
+      matchingIds = [];
+      searchTotal = 0;
+    }
+    if (tokens.length > 0) {
+      const filters: Prisma.Sql[] = [
+        Prisma.sql`location."magasin_id" = ${storeId}::uuid`,
+      ];
+      if (locationId) {
+        filters.push(
+          Prisma.sql`s."location_id" = ${locationId}::uuid`,
+        );
+      }
+      if (itemType) {
+        const databaseType: Record<TypeArticleStock, string> = {
+          [TypeArticleStock.MONTURE]: 'FRAME',
+          [TypeArticleStock.VERRE_VUE]: 'PRESCRIPTION_GLASSES',
+          [TypeArticleStock.VERRE_SOLEIL]: 'SUN_GLASSES',
+          [TypeArticleStock.LENTILLE]: 'CONTACT_LENS',
+        };
+        filters.push(
+          Prisma.sql`s."item_type"::text = ${databaseType[itemType]}`,
+        );
+      }
+      if (query.marque?.trim()) {
+        const brand = `%${normalizeMontureSearch(query.marque)}%`;
+        filters.push(
+          Prisma.sql`COALESCE(s."normalized_search", '') LIKE ${brand}`,
+        );
+      }
+      if (query.couleur?.trim()) {
+        const color = `%${normalizeMontureSearch(query.couleur)}%`;
+        filters.push(
+          Prisma.sql`COALESCE(s."normalized_search", '') LIKE ${color}`,
+        );
+      }
+      if (query.publicCible) {
+        const audience: Record<PublicCible, string> = {
+          [PublicCible.FEMME]: 'WOMEN',
+          [PublicCible.HOMME]: 'MEN',
+          [PublicCible.MIXTE]: 'UNISEX',
+          [PublicCible.ENFANT]: 'CHILDREN',
+        };
+        filters.push(
+          Prisma.sql`s."target_audience"::text = ${audience[query.publicCible]}`,
+        );
+      }
+      if (query.etat === 'RUPTURE') {
+        filters.push(
+          Prisma.sql`(s."quantity_on_hand" - s."quantity_reserved") <= 0`,
+        );
+      } else if (query.etat === 'STOCK_BAS') {
+        filters.push(
+          Prisma.sql`(s."quantity_on_hand" - s."quantity_reserved") > 0
+            AND (s."quantity_on_hand" - s."quantity_reserved") <= s."reorder_level"`,
+        );
+      } else if (query.etat === 'OK') {
+        filters.push(
+          Prisma.sql`(s."quantity_on_hand" - s."quantity_reserved") > s."reorder_level"`,
+        );
+      }
+      for (const token of tokens) {
+        const exact = Prisma.sql`COALESCE(s."normalized_search", '') LIKE ${`%${token}%`}`;
+        filters.push(
+          token.length >= 3
+            ? Prisma.sql`(${exact} OR COALESCE(s."normalized_search", '') %> ${token})`
+            : exact,
+        );
+      }
+      const rank = Prisma.join(
+        tokens.map(
+          (token) =>
+            Prisma.sql`CASE
+              WHEN POSITION(${token} IN COALESCE(s."normalized_search", '')) > 0 THEN 1.0
+              ELSE word_similarity(${token}, COALESCE(s."normalized_search", ''))
+            END`,
+        ),
+        ' + ',
+      );
+      const directionSql =
+        direction === 'desc' ? Prisma.sql`DESC` : Prisma.sql`ASC`;
+      const orderBy =
+        sort === 'marque'
+          ? Prisma.sql`s."brand" ${directionSql} NULLS LAST, s."model" ${directionSql} NULLS LAST`
+          : sort === 'modele'
+            ? Prisma.sql`s."model" ${directionSql} NULLS LAST, s."brand" ${directionSql} NULLS LAST`
+            : sort === 'stock'
+              ? Prisma.sql`s."quantity_on_hand" ${directionSql}`
+              : sort === 'prix'
+                ? Prisma.sql`s."selling_price" ${directionSql} NULLS LAST`
+                : sort === 'date'
+                  ? Prisma.sql`s."modifie_le" ${directionSql}`
+                  : Prisma.sql`(${rank}) DESC, s."modifie_le" DESC`;
+      const page = await this.prisma.$queryRaw<
+        Array<{ id: string; total: bigint }>
+      >(Prisma.sql`
+        SELECT s."id", COUNT(*) OVER() AS "total"
+        FROM "stocks" s
+        JOIN "emplacements_stock" location ON location."id" = s."location_id"
+        WHERE ${Prisma.join(filters, ' AND ')}
+        ORDER BY ${orderBy}, s."id"
+        OFFSET ${skip}
+        LIMIT ${pageSize}
+      `);
+      matchingIds = page.map(({ id }) => id);
+      if (page.length > 0) {
+        searchTotal = Number(page[0].total);
+      } else {
+        const [count] = await this.prisma.$queryRaw<Array<{ total: bigint }>>(
+          Prisma.sql`
+            SELECT COUNT(*) AS total
+            FROM "stocks" s
+            JOIN "emplacements_stock" location ON location."id" = s."location_id"
+            WHERE ${Prisma.join(filters, ' AND ')}
+          `,
+        );
+        searchTotal = Number(count?.total ?? 0);
+      }
+    }
+
+    const orderBy: Prisma.StockOrderByWithRelationInput[] =
+      sort === 'marque'
+        ? [{ marque: direction }, { modele: direction }]
+        : sort === 'modele'
+          ? [{ modele: direction }, { marque: direction }]
+          : sort === 'stock'
+            ? [{ quantite_disponible: direction }]
+            : sort === 'prix'
+              ? [{ prix_vente: direction }]
+              : [{ modifie_le: direction }];
+    const dataPromise = this.prisma.stock.findMany({
+      where: matchingIds ? { ...where, id: { in: matchingIds } } : where,
+      select: {
+        ...stockSelect,
+        variante_annonce: {
+          select: {
+            id: true,
+            reference_magasin: true,
+            prix: true,
+            annonce: {
+              select: {
+                id: true,
+                titre_personnalise: true,
+                produit: { select: { id: true, nom: true } },
               },
             },
-          },
-          location: {
-            select: {
-              id: true,
-              nom: true,
-              type: true,
-              type_personnalise: { select: { id: true, nom: true } },
+            variante: {
+              select: {
+                id: true,
+                variantName: true,
+                code_barres: true,
+                couleur: true,
+                taille: true,
+              },
             },
           },
         },
-        orderBy: { modifie_le: 'desc' },
-        skip: query.skip,
-        take: query.limit,
-      }),
-      this.prisma.stock.count({ where }),
+        location: {
+          select: {
+            id: true,
+            nom: true,
+            type: true,
+            type_personnalise: { select: { id: true, nom: true } },
+          },
+        },
+        articles_commande: {
+          where: {
+            order: {
+              magasin_id: storeId,
+              statut: {
+                in: [
+                  StatutCommande.EN_ATTENTE_PAIEMENT,
+                  StatutCommande.PAYE,
+                  StatutCommande.CONFIRME,
+                  StatutCommande.EN_TRAITEMENT,
+                  StatutCommande.PRET_A_RETIRER,
+                  StatutCommande.EXPEDIE,
+                ],
+              },
+            },
+          },
+          select: {
+            quantite: true,
+            order: {
+              select: {
+                id: true,
+                numero_commande: true,
+                statut: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy,
+      ...(matchingIds ? {} : { skip, take: pageSize }),
+    });
+    const [loadedData, total, counters] = await Promise.all([
+      dataPromise,
+      searchTotal === null
+        ? this.prisma.stock.count({ where })
+        : Promise.resolve(searchTotal),
+      this.prisma.$queryRaw<
+        Array<{
+          total: bigint;
+          low: bigint;
+          out: bigint;
+          frames: bigint;
+          prescription_glasses: bigint;
+          sun_glasses: bigint;
+          contacts: bigint;
+        }>
+      >(Prisma.sql`
+        SELECT
+          COUNT(*) AS total,
+          COUNT(*) FILTER (
+            WHERE s."quantity_on_hand" - s."quantity_reserved" > 0
+              AND s."quantity_on_hand" - s."quantity_reserved" <= s."reorder_level"
+          ) AS low,
+          COUNT(*) FILTER (
+            WHERE s."quantity_on_hand" - s."quantity_reserved" <= 0
+          ) AS out,
+          COUNT(*) FILTER (WHERE s."item_type" = 'FRAME') AS frames,
+          COUNT(*) FILTER (WHERE s."item_type" = 'PRESCRIPTION_GLASSES') AS prescription_glasses,
+          COUNT(*) FILTER (WHERE s."item_type" = 'SUN_GLASSES') AS sun_glasses,
+          COUNT(*) FILTER (WHERE s."item_type" = 'CONTACT_LENS') AS contacts
+        FROM "stocks" s
+        JOIN "emplacements_stock" location ON location."id" = s."location_id"
+        WHERE location."magasin_id" = ${storeId}::uuid
+          ${locationId ? Prisma.sql`AND s."location_id" = ${locationId}::uuid` : Prisma.empty}
+      `),
     ]);
+    const data =
+      matchingIds === null
+        ? loadedData
+        : loadedData.sort(
+            (left, right) =>
+              matchingIds!.indexOf(left.id) - matchingIds!.indexOf(right.id),
+          );
+    const counter = counters[0];
     return {
       ...paginated(
         data.map((stock) => ({
           ...stock,
-          disponible_reel:
-            stock.quantite_disponible - stock.quantite_reservee,
+          disponible_reel: stock.quantite_disponible - stock.quantite_reservee,
           marge_unitaire:
             stock.prix_vente !== null && stock.prix_achat !== null
               ? stock.prix_vente.sub(stock.prix_achat).toString()
@@ -256,10 +460,251 @@ export class InventoryService {
         })),
         total,
         query.page,
-        query.limit,
+        pageSize,
       ),
+      compteurs: {
+        tous: Number(counter?.total ?? 0),
+        stock_bas: Number(counter?.low ?? 0),
+        ruptures: Number(counter?.out ?? 0),
+        par_type: {
+          montures: Number(counter?.frames ?? 0),
+          verres_vue: Number(counter?.prescription_glasses ?? 0),
+          verres_soleil: Number(counter?.sun_glasses ?? 0),
+          lentilles: Number(counter?.contacts ?? 0),
+        },
+      },
       currency: store.devise,
     };
+  }
+
+  async suggestions(
+    userId: string,
+    storeId: string,
+    query: StockSuggestionsQueryDto,
+  ) {
+    await this.authorize(userId, storeId, 'inventory.view');
+    const search = query.q?.trim();
+    const normalizedBrand = query.marque
+      ? normalizeMontureSearch(query.marque)
+      : '';
+    const normalizedReference = query.reference
+      ? normalizeMontureSearch(query.reference)
+      : '';
+
+    if (query.champ === 'modele' && normalizedBrand && normalizedReference) {
+      const catalogueProduct = await this.prisma.catalogueProduct.findFirst({
+        where: {
+          normalizedBrand: { equals: normalizedBrand, mode: 'insensitive' },
+          normalizedReference: {
+            equals: normalizedReference,
+            mode: 'insensitive',
+          },
+          productType: TypeProduit.MONTURE,
+          isActive: true,
+        },
+        select: {
+          model: true,
+          variants: {
+            where: { isActive: true, deletedAt: null },
+            select: { colorName: true, colorCode: true },
+            orderBy: { updatedAt: 'desc' },
+            take: 1,
+          },
+        },
+      });
+      if (catalogueProduct) {
+        return {
+          suggestions: [],
+          propositionCatalogue: {
+            modele: catalogueProduct.model,
+            couleur: catalogueProduct.variants[0]?.colorName ?? null,
+            code_couleur: catalogueProduct.variants[0]?.colorCode ?? null,
+          },
+        };
+      }
+    }
+
+    const field =
+      query.champ === 'marque'
+        ? 'marque'
+        : query.champ === 'modele'
+          ? 'modele'
+          : 'couleur';
+    const where: Prisma.StockWhereInput = {
+      type_article: TypeArticleStock.MONTURE,
+      location: { magasin_id: storeId, est_actif: true },
+      [field]: {
+        not: null,
+        ...(search ? { contains: search, mode: 'insensitive' as const } : {}),
+      },
+      ...(query.champ !== 'marque' && query.marque?.trim()
+        ? { marque: { equals: query.marque.trim(), mode: 'insensitive' } }
+        : {}),
+    };
+    const rows = await this.prisma.stock.findMany({
+      where,
+      select: { marque: true, modele: true, couleur: true },
+      distinct: [field],
+      orderBy: { [field]: 'asc' },
+      take: 10,
+    });
+    return {
+      suggestions: rows
+        .map((row) => row[field])
+        .filter((value): value is string => typeof value === 'string'),
+      propositionCatalogue: null,
+    };
+  }
+
+  async resume(userId: string, storeId: string) {
+    await this.authorize(userId, storeId, 'inventory.view');
+    const [store, [summary]] = await Promise.all([
+      this.prisma.magasin.findFirst({
+        where: {
+          id: storeId,
+          statut: StatutMagasin.ACTIVE,
+          supprime_le: null,
+        },
+        select: { devise: true },
+      }),
+      this.prisma.$queryRaw<
+        Array<{
+          references: bigint;
+          units: bigint;
+          reserved_units: bigint;
+          purchase_value: string | null;
+          selling_value: string | null;
+          low: bigint;
+          out: bigint;
+        }>
+      >(Prisma.sql`
+        SELECT
+          COUNT(*) AS "references",
+          COALESCE(SUM(s."quantity_on_hand"), 0) AS units,
+          COALESCE(SUM(s."quantity_reserved"), 0) AS reserved_units,
+          COALESCE(SUM(s."purchase_price" * s."quantity_on_hand"), 0)::text AS purchase_value,
+          COALESCE(SUM(s."selling_price" * s."quantity_on_hand"), 0)::text AS selling_value,
+          COUNT(*) FILTER (
+            WHERE s."quantity_on_hand" - s."quantity_reserved" > 0
+              AND s."quantity_on_hand" - s."quantity_reserved" <= s."reorder_level"
+          ) AS low,
+          COUNT(*) FILTER (
+            WHERE s."quantity_on_hand" - s."quantity_reserved" <= 0
+          ) AS out
+        FROM "stocks" s
+        JOIN "emplacements_stock" location ON location."id" = s."location_id"
+        WHERE location."magasin_id" = ${storeId}::uuid
+          AND location."is_active" = true
+      `),
+    ]);
+    if (!store) throw new NotFoundException('Boutique introuvable.');
+    return {
+      references: Number(summary?.references ?? 0),
+      unites: Number(summary?.units ?? 0),
+      reservees: Number(summary?.reserved_units ?? 0),
+      valeur_achat: summary?.purchase_value ?? '0',
+      valeur_vente: summary?.selling_value ?? '0',
+      stock_bas: Number(summary?.low ?? 0),
+      ruptures: Number(summary?.out ?? 0),
+      devise: store.devise,
+    };
+  }
+
+  async findByBarcode(userId: string, storeId: string, ean: string) {
+    await this.authorize(userId, storeId, 'inventory.view');
+    const stock = await this.prisma.stock.findFirst({
+      where: {
+        location: { magasin_id: storeId, est_actif: true },
+        OR: [
+          { code_barres: ean },
+          { catalogueVariant: { is: { ean } } },
+          {
+            variante_annonce: {
+              is: {
+                OR: [
+                  { code_barres_magasin: ean },
+                  { variante: { is: { code_barres: ean } } },
+                ],
+              },
+            },
+          },
+        ],
+      },
+      select: {
+        ...stockSelect,
+        location: {
+          select: { id: true, nom: true, type: true },
+        },
+      },
+    });
+    if (!stock)
+      throw new NotFoundException('Aucun produit trouvé pour ce code-barres.');
+    return stock;
+  }
+
+  async findDuplicate(
+    userId: string,
+    storeId: string,
+    query: StockDuplicateQueryDto,
+  ) {
+    await this.authorize(userId, storeId, 'inventory.create');
+    const normalizedBrand = normalizeMontureSearch(query.marque);
+    const normalizedReference = normalizeMontureSearch(query.reference);
+    const normalizedColor = normalizeMontureSearch(query.couleur ?? '');
+    if (!normalizedBrand || !normalizedReference) {
+      throw new BadRequestException(
+        'Renseignez une marque et une référence valides pour vérifier le doublon.',
+      );
+    }
+    const candidates = await this.prisma.stock.findMany({
+      where: {
+        type_article: TypeArticleStock.MONTURE,
+        location: { magasin_id: storeId, est_actif: true },
+        AND: [
+          {
+            recherche_normalisee: {
+              contains: normalizedBrand,
+              mode: 'insensitive',
+            },
+          },
+          {
+            recherche_normalisee: {
+              contains: normalizedReference,
+              mode: 'insensitive',
+            },
+          },
+          ...(normalizedColor
+            ? [
+                {
+                  recherche_normalisee: {
+                    contains: normalizedColor,
+                    mode: 'insensitive' as const,
+                  },
+                },
+              ]
+            : []),
+        ],
+      },
+      select: {
+        id: true,
+        marque: true,
+        modele: true,
+        reference: true,
+        couleur: true,
+        quantite_disponible: true,
+        quantite_reservee: true,
+        prix_achat: true,
+        emplacement_id: true,
+      },
+    });
+    const duplicate = candidates.find(
+      (candidate) =>
+        normalizeMontureSearch(candidate.marque ?? '') === normalizedBrand &&
+        normalizeMontureSearch(candidate.reference ?? '') ===
+          normalizedReference &&
+        normalizeMontureSearch(candidate.couleur ?? '') === normalizedColor,
+    );
+    return duplicate ?? null;
   }
 
   async listPublishedFrames(storeId: string, pagination: PaginationDto) {
@@ -302,28 +747,28 @@ export class InventoryService {
       ],
     };
     const stocks = await this.prisma.stock.findMany({
-        where,
-        select: {
-          id: true,
-          marque_reference: true,
-          prix_vente: true,
-          quantite_disponible: true,
-          quantite_reservee: true,
-          cree_le: true,
-          catalogueProduct: {
-            select: { brand: true, reference: true, model: true },
-          },
-          catalogueVariant: { select: { colorName: true } },
-          catalogueImage: {
-            select: {
-              imageUrl: true,
-              isVerified: true,
-              product: { select: { isActive: true } },
-            },
+      where,
+      select: {
+        id: true,
+        marque_reference: true,
+        prix_vente: true,
+        quantite_disponible: true,
+        quantite_reservee: true,
+        cree_le: true,
+        catalogueProduct: {
+          select: { brand: true, reference: true, model: true },
+        },
+        catalogueVariant: { select: { colorName: true } },
+        catalogueImage: {
+          select: {
+            imageUrl: true,
+            isVerified: true,
+            product: { select: { isActive: true } },
           },
         },
-        orderBy: { cree_le: 'desc' },
-      });
+      },
+      orderBy: { cree_le: 'desc' },
+    });
 
     const availableStocks = stocks.filter(
       (stock) =>
@@ -334,32 +779,32 @@ export class InventoryService {
     const data = availableStocks
       .slice(pagination.skip, pagination.skip + pagination.limit)
       .map((stock) => {
-      const product = stock.catalogueProduct;
-      const brand = product?.brand ?? '';
-      const reference = product?.reference ?? stock.marque_reference ?? '';
-      const fallbackName =
-        [brand, reference].filter(Boolean).join(' ') ||
-        stock.marque_reference ||
-        'Monture';
-      const name = product?.model || fallbackName;
-      const image =
-        stock.catalogueImage?.isVerified &&
-        stock.catalogueImage.product.isActive
-          ? stock.catalogueImage.imageUrl
-          : null;
-      return {
-        id: stock.id,
-        name,
-        brand,
-        reference,
-        color: stock.catalogueVariant?.colorName ?? null,
-        price: stock.prix_vente!.toString(),
-        currency: store.devise,
-        imageUrl: image,
-        available: true,
-        createdAt: stock.cree_le.toISOString(),
-      };
-    });
+        const product = stock.catalogueProduct;
+        const brand = product?.brand ?? '';
+        const reference = product?.reference ?? stock.marque_reference ?? '';
+        const fallbackName =
+          [brand, reference].filter(Boolean).join(' ') ||
+          stock.marque_reference ||
+          'Monture';
+        const name = product?.model || fallbackName;
+        const image =
+          stock.catalogueImage?.isVerified &&
+          stock.catalogueImage.product.isActive
+            ? stock.catalogueImage.imageUrl
+            : null;
+        return {
+          id: stock.id,
+          name,
+          brand,
+          reference,
+          color: stock.catalogueVariant?.colorName ?? null,
+          price: stock.prix_vente!.toString(),
+          currency: store.devise,
+          imageUrl: image,
+          available: true,
+          createdAt: stock.cree_le.toISOString(),
+        };
+      });
 
     return paginated(
       data,
@@ -398,8 +843,8 @@ export class InventoryService {
 
     const hasCatalogueSelection = Boolean(
       input.catalogueProductId ||
-        input.catalogueVariantId ||
-        input.catalogueImageId,
+      input.catalogueVariantId ||
+      input.catalogueImageId,
     );
     if (hasCatalogueSelection && input.frameImageUploadId) {
       throw new BadRequestException(
@@ -441,7 +886,7 @@ export class InventoryService {
                 isActive: true,
                 productType: TypeProduit.MONTURE,
               },
-              select: { id: true },
+              select: { id: true, brand: true, reference: true, model: true },
             })
           : Promise.resolve(null),
         input.catalogueVariantId
@@ -457,7 +902,21 @@ export class InventoryService {
                   },
                 },
               },
-              select: { id: true, catalogueProductId: true },
+              select: {
+                id: true,
+                catalogueProductId: true,
+                colorCode: true,
+                colorName: true,
+                ean: true,
+                product: {
+                  select: {
+                    id: true,
+                    brand: true,
+                    reference: true,
+                    model: true,
+                  },
+                },
+              },
             })
           : Promise.resolve(null),
       ]);
@@ -467,10 +926,14 @@ export class InventoryService {
       );
     }
     if (input.catalogueProductId && !catalogueProduct) {
-      throw new BadRequestException('Le produit du catalogue est indisponible.');
+      throw new BadRequestException(
+        'Le produit du catalogue est indisponible.',
+      );
     }
     if (input.catalogueVariantId && !catalogueVariant) {
-      throw new BadRequestException('La variante du catalogue est indisponible.');
+      throw new BadRequestException(
+        'La variante du catalogue est indisponible.',
+      );
     }
     if (
       catalogueVariant &&
@@ -490,10 +953,7 @@ export class InventoryService {
           catalogueProductId: resolvedCatalogueProductId!,
           isVerified: true,
           OR: input.catalogueVariantId
-            ? [
-                { variantId: null },
-                { variantId: input.catalogueVariantId },
-              ]
+            ? [{ variantId: null }, { variantId: input.catalogueVariantId }]
             : [{ variantId: null }],
           product: {
             is: {
@@ -525,6 +985,45 @@ export class InventoryService {
         );
       }
     }
+
+    const parsedReference =
+      input.type_article === TypeArticleStock.MONTURE
+        ? parseReferenceMonture(input.marque_reference ?? '')
+        : null;
+    const selectedCatalogueProduct =
+      catalogueProduct ?? catalogueVariant?.product ?? null;
+    const identity = {
+      marque: cleanOptional(input.marque ?? selectedCatalogueProduct?.brand),
+      modele: cleanOptional(input.modele ?? selectedCatalogueProduct?.model),
+      reference: cleanOptional(
+        input.reference ??
+          parsedReference?.reference ??
+          selectedCatalogueProduct?.reference,
+      ),
+      couleur: cleanOptional(input.couleur ?? catalogueVariant?.colorName),
+      code_couleur: cleanOptional(
+        input.code_couleur ??
+          parsedReference?.codeCouleur ??
+          catalogueVariant?.colorCode,
+      ),
+      calibre_mm: input.calibre_mm ?? parsedReference?.calibre ?? null,
+      pont_mm: input.pont_mm ?? parsedReference?.pont ?? null,
+      branche_mm: input.branche_mm ?? parsedReference?.branche ?? null,
+      code_barres: cleanOptional(input.code_barres ?? catalogueVariant?.ean),
+    };
+    const normalizedSearch = buildMontureSearchText([
+      identity.marque,
+      identity.modele,
+      identity.reference,
+      identity.couleur,
+      identity.code_couleur,
+      identity.code_barres,
+      identity.calibre_mm,
+      identity.pont_mm,
+      identity.branche_mm,
+      input.taille_monture,
+      input.marque_reference,
+    ]);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -565,6 +1064,8 @@ export class InventoryService {
             ...(input.marque_reference
               ? { marque_reference: input.marque_reference.trim() }
               : {}),
+            ...identity,
+            recherche_normalisee: normalizedSearch,
             ...(input.age_monture ? { age_monture: input.age_monture } : {}),
             ...(input.public_cible ? { public_cible: input.public_cible } : {}),
             ...(input.taille_monture
@@ -596,7 +1097,9 @@ export class InventoryService {
           select: stockSelect,
         });
         if (!createdStock) {
-          throw new NotFoundException('Le stock créé est introuvable dans cette boutique.');
+          throw new NotFoundException(
+            'Le stock créé est introuvable dans cette boutique.',
+          );
         }
         await this.audit.record(tx, {
           storeId,
@@ -699,16 +1202,74 @@ export class InventoryService {
         est_publie: true,
         quantite_disponible: true,
         quantite_reservee: true,
+        marque: true,
+        modele: true,
+        reference: true,
+        couleur: true,
+        code_couleur: true,
+        calibre_mm: true,
+        pont_mm: true,
+        branche_mm: true,
+        code_barres: true,
+        recherche_normalisee: true,
+        marque_reference: true,
+        taille_monture: true,
         catalogueProductId: true,
         catalogueVariantId: true,
         catalogueImageId: true,
         frameImageUploadId: true,
       },
     });
-    if (!current) throw new NotFoundException('Enregistrement de stock introuvable.');
+    if (!current)
+      throw new NotFoundException('Enregistrement de stock introuvable.');
     if (Object.keys(input).length === 0) {
-      throw new BadRequestException('Au moins un champ du stock doit être renseigné.');
+      throw new BadRequestException(
+        'Au moins un champ du stock doit être renseigné.',
+      );
     }
+    const identityFields: Array<keyof UpdateStockDto> = [
+      'marque',
+      'modele',
+      'reference',
+      'couleur',
+      'code_couleur',
+      'calibre_mm',
+      'pont_mm',
+      'branche_mm',
+      'code_barres',
+    ];
+    const identityChanged = identityFields.some(
+      (field) => input[field] !== undefined,
+    );
+    const identity = {
+      marque: normalizedOptional(input.marque, current.marque),
+      modele: normalizedOptional(input.modele, current.modele),
+      reference: normalizedOptional(input.reference, current.reference),
+      couleur: normalizedOptional(input.couleur, current.couleur),
+      code_couleur: normalizedOptional(
+        input.code_couleur,
+        current.code_couleur,
+      ),
+      calibre_mm:
+        input.calibre_mm === undefined ? current.calibre_mm : input.calibre_mm,
+      pont_mm: input.pont_mm === undefined ? current.pont_mm : input.pont_mm,
+      branche_mm:
+        input.branche_mm === undefined ? current.branche_mm : input.branche_mm,
+      code_barres: normalizedOptional(input.code_barres, current.code_barres),
+    };
+    const normalizedSearch = buildMontureSearchText([
+      identity.marque,
+      identity.modele,
+      identity.reference,
+      identity.couleur,
+      identity.code_couleur,
+      identity.code_barres,
+      identity.calibre_mm,
+      identity.pont_mm,
+      identity.branche_mm,
+      current.taille_monture,
+      current.marque_reference,
+    ]);
     if (
       input.prix_vente !== undefined &&
       !isValidSellingPrice(input.prix_vente)
@@ -739,7 +1300,10 @@ export class InventoryService {
       }
     }
 
-    if (input.catalogueProductId === null && input.catalogueVariantId === undefined) {
+    if (
+      input.catalogueProductId === null &&
+      input.catalogueVariantId === undefined
+    ) {
       throw new BadRequestException(
         'Supprimez la variante du catalogue avant de supprimer le produit associé.',
       );
@@ -768,7 +1332,9 @@ export class InventoryService {
         select: { id: true, catalogueProductId: true },
       });
       if (!variant) {
-        throw new BadRequestException('La variante du catalogue est indisponible.');
+        throw new BadRequestException(
+          'La variante du catalogue est indisponible.',
+        );
       }
       if (
         resolvedCatalogueProductId !== null &&
@@ -791,7 +1357,9 @@ export class InventoryService {
         select: { id: true },
       });
       if (!product) {
-        throw new BadRequestException('Le produit du catalogue est indisponible.');
+        throw new BadRequestException(
+          'Le produit du catalogue est indisponible.',
+        );
       }
     }
 
@@ -805,10 +1373,7 @@ export class InventoryService {
         : input.frameImageUploadId;
     if (input.catalogueImageId) resolvedFrameImageUploadId = null;
     if (input.frameImageUploadId) resolvedCatalogueImageId = null;
-    if (
-      resolvedCatalogueImageId &&
-      resolvedFrameImageUploadId
-    ) {
+    if (resolvedCatalogueImageId && resolvedFrameImageUploadId) {
       throw new BadRequestException(
         'Sélectionnez une image du catalogue ou une image de monture téléversée.',
       );
@@ -888,8 +1453,19 @@ export class InventoryService {
           catalogueVariantId: current.catalogueVariantId,
           catalogueImageId: current.catalogueImageId,
           frameImageUploadId: current.frameImageUploadId,
+          marque: current.marque,
+          modele: current.modele,
+          reference: current.reference,
+          couleur: current.couleur,
+          code_couleur: current.code_couleur,
+          calibre_mm: current.calibre_mm,
+          pont_mm: current.pont_mm,
+          branche_mm: current.branche_mm,
+          code_barres: current.code_barres,
         },
         data: {
+          ...identity,
+          recherche_normalisee: normalizedSearch,
           ...(input.seuil_reapprovisionnement !== undefined
             ? { seuil_reapprovisionnement: input.seuil_reapprovisionnement }
             : {}),
@@ -924,26 +1500,36 @@ export class InventoryService {
         actorId: userId,
         action: imageChanged
           ? 'inventory.stock_image_updated'
-          : input.prix_vente !== undefined
-            ? 'inventory.stock_price_updated'
-            : input.est_publie !== undefined
-              ? 'inventory.stock_publication_updated'
-              : 'inventory.reorder_threshold_changed',
+          : identityChanged
+            ? 'inventory.stock_identity_updated'
+            : input.prix_vente !== undefined
+              ? 'inventory.stock_price_updated'
+              : input.est_publie !== undefined
+                ? 'inventory.stock_publication_updated'
+                : 'inventory.reorder_threshold_changed',
         entityType: 'stock',
         entityId: stockId,
         description: imageChanged
           ? 'Image de la monture en stock mise à jour'
-          : input.prix_vente !== undefined
-            ? 'Prix de vente du stock modifié'
-            : input.est_publie !== undefined
-              ? 'Publication de la monture en stock modifiée'
-              : 'Seuil de réapprovisionnement du stock modifié',
+          : identityChanged
+            ? 'Identité de la monture en stock modifiée'
+            : input.prix_vente !== undefined
+              ? 'Prix de vente du stock modifié'
+              : input.est_publie !== undefined
+                ? 'Publication de la monture en stock modifiée'
+                : 'Seuil de réapprovisionnement du stock modifié',
         before: {
           reorderThreshold: current.seuil_reapprovisionnement,
           catalogueImageId: current.catalogueImageId,
           frameImageUploadId: current.frameImageUploadId,
           sellingPrice: current.prix_vente?.toString() ?? null,
           published: current.est_publie,
+          brand: current.marque,
+          model: current.modele,
+          reference: current.reference,
+          color: current.couleur,
+          colorCode: current.code_couleur,
+          barcode: current.code_barres,
         },
         after: {
           reorderThreshold:
@@ -956,6 +1542,7 @@ export class InventoryService {
           published: input.est_publie ?? current.est_publie,
           catalogueImageId: resolvedCatalogueImageId,
           frameImageUploadId: resolvedFrameImageUploadId,
+          ...identity,
         },
       });
       return updated;
@@ -1034,7 +1621,9 @@ export class InventoryService {
         );
       }
       if (input.quantite < 1) {
-        throw new BadRequestException('La quantité transférée doit être positive.');
+        throw new BadRequestException(
+          'La quantité transférée doit être positive.',
+        );
       }
       const [source, destination] = await Promise.all([
         this.prisma.stock.findFirst({
@@ -1053,7 +1642,9 @@ export class InventoryService {
         throw new NotFoundException('Stock source ou destination introuvable.');
       }
       if (!sameStockItem(source, destination)) {
-        throw new BadRequestException('Le stock de destination doit représenter le même article.');
+        throw new BadRequestException(
+          'Le stock de destination doit représenter le même article.',
+        );
       }
       return this.stockService.transferer(
         userId,
@@ -1064,10 +1655,14 @@ export class InventoryService {
       );
     }
     if (input.type !== TypeMouvementStock.AJUSTEMENT && input.quantite < 1) {
-      throw new BadRequestException('La quantité du mouvement doit être positive.');
+      throw new BadRequestException(
+        'La quantité du mouvement doit être positive.',
+      );
     }
     if (input.type === TypeMouvementStock.AJUSTEMENT && !input.note?.trim()) {
-      throw new BadRequestException('Un motif est obligatoire pour ajuster le stock.');
+      throw new BadRequestException(
+        'Un motif est obligatoire pour ajuster le stock.',
+      );
     }
     if (
       ![
@@ -1080,7 +1675,9 @@ export class InventoryService {
         TypeMouvementStock.LIBERE,
       ].includes(input.type)
     ) {
-      throw new BadRequestException('Type de mouvement de stock non pris en charge.');
+      throw new BadRequestException(
+        'Type de mouvement de stock non pris en charge.',
+      );
     }
 
     switch (input.type) {
@@ -1148,7 +1745,9 @@ export class InventoryService {
           input.note,
         );
       default:
-        throw new BadRequestException('Type de mouvement de stock non pris en charge.');
+        throw new BadRequestException(
+          'Type de mouvement de stock non pris en charge.',
+        );
     }
   }
 
@@ -1182,9 +1781,22 @@ function isUniqueConflict(error: unknown): boolean {
   );
 }
 
+function cleanOptional(value: string | null | undefined): string | null {
+  return value?.trim() || null;
+}
+
+function normalizedOptional(
+  value: string | null | undefined,
+  current: string | null,
+): string | null {
+  return value === undefined ? current : cleanOptional(value);
+}
+
 function sameStockItem(
   source: Prisma.StockGetPayload<{ select: typeof stockIdentitySelect }>,
-  destination: Prisma.StockGetPayload<{ select: typeof stockIdentitySelect }> & {
+  destination: Prisma.StockGetPayload<{
+    select: typeof stockIdentitySelect;
+  }> & {
     emplacement_id: string;
   },
 ): boolean {
@@ -1199,9 +1811,20 @@ function sameStockItem(
     source.type_article === destination.type_article &&
     source.conception_verre === destination.conception_verre &&
     source.traitement_verre === destination.traitement_verre &&
-    source.puissance_droite?.equals(destination.puissance_droite ?? 0) !== false &&
-    source.puissance_gauche?.equals(destination.puissance_gauche ?? 0) !== false &&
+    source.puissance_droite?.equals(destination.puissance_droite ?? 0) !==
+      false &&
+    source.puissance_gauche?.equals(destination.puissance_gauche ?? 0) !==
+      false &&
     source.marque_reference === destination.marque_reference &&
+    source.marque === destination.marque &&
+    source.modele === destination.modele &&
+    source.reference === destination.reference &&
+    source.couleur === destination.couleur &&
+    source.code_couleur === destination.code_couleur &&
+    source.calibre_mm === destination.calibre_mm &&
+    source.pont_mm === destination.pont_mm &&
+    source.branche_mm === destination.branche_mm &&
+    source.code_barres === destination.code_barres &&
     source.age_monture === destination.age_monture &&
     source.public_cible === destination.public_cible &&
     source.taille_monture === destination.taille_monture

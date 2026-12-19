@@ -334,17 +334,22 @@ export class OrdersService {
           userId,
           orderNumber,
         );
-        if (allocations.length === 1) {
-          const linked = await tx.articleCommande.updateMany({
-            where: {
-              commande_id: order.id,
-              variante_annonce_id: item.variante_annonce.id,
-            },
-            data: { stock_id: allocations[0].stockId },
-          });
-          if (linked.count !== 1) {
-            throw new ConflictException('Impossible de relier la ligne de commande au stock réservé.');
-          }
+        if (allocations.length !== 1) {
+          throw new ConflictException(
+            'La ligne de commande doit être reliée à un seul stock.',
+          );
+        }
+        const linked = await tx.articleCommande.updateMany({
+          where: {
+            commande_id: order.id,
+            variante_annonce_id: item.variante_annonce.id,
+          },
+          data: { stock_id: allocations[0].stockId },
+        });
+        if (linked.count !== 1) {
+          throw new ConflictException(
+            'Impossible de relier la ligne de commande au stock réservé.',
+          );
         }
       }
       await this.audit.record(tx, {

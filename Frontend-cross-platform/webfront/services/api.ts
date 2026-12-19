@@ -41,8 +41,11 @@ export function clearAccessToken(): void {
 }
 
 export function apiUrl(path: string): string {
-  const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
-  return `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
+  const normalizedPath = path.replace(/^\/+/, "");
+  const apiPath = normalizedPath === "api/v1" || normalizedPath.startsWith("api/v1/")
+    ? normalizedPath
+    : `api/v1/${normalizedPath}`;
+  return `/${apiPath}`;
 }
 
 function localizeDefaultHttpMessage(message: string | undefined): string | undefined {
@@ -89,7 +92,13 @@ export async function apiRequest<T>(
         headers,
         cache: "no-store",
       });
-    } catch {
+    } catch (reason: unknown) {
+      if (
+        init.signal?.aborted ||
+        (reason instanceof Error && reason.name === "AbortError")
+      ) {
+        throw reason;
+      }
       if (attempt === transientRetryLimit) {
         throw new ApiError(
           0,
@@ -98,11 +107,7 @@ export async function apiRequest<T>(
       }
     }
 
-    if (
-      response &&
-      (![502, 503, 504].includes(response.status) &&
-        (response.status !== 500 || attempt === transientRetryLimit))
-    ) {
+    if (response && ![502, 503, 504].includes(response.status)) {
       break;
     }
 

@@ -1,8 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  MoreHorizontal,
+  Pencil,
+  XCircle,
+  Glasses,
+  Sun,
+  Eye,
+  CircleDot,
+} from "lucide-react";
 import type {
   CatalogueImageSearch,
   CatalogueImageSuggestion,
@@ -14,6 +29,29 @@ import type {
   PrivateFrameImageSuggestion,
 } from "../../../services/catalogue.service";
 import { formatCurrency, formatDate, getMovementTypeBadge } from "./formatters";
+import type { InventoryFilters } from "../../../services/inventory.service";
+import {
+  formaterDimensions,
+  normalizeMontureSearch,
+  parseReferenceMonture,
+  tokenizeMontureSearch,
+} from "../../../services/monture-identity";
+import {
+  formatInventoryPower,
+  optimisticReceiveQuantity,
+  readInventoryViewState,
+  writeInventoryViewState,
+  type InventoryViewState,
+} from "./inventory-view-state";
+import {
+  canCreateWithSelectedImage,
+  canSubmitStockForm,
+  calculateStockMargin,
+  getStockTypeFields,
+  isValidLensPower,
+  safeImageSearchError,
+  stepLensPower,
+} from "./stock-creation-utils";
 import {
   IconInventory,
   IconPlus,
@@ -23,8 +61,88 @@ import {
   IconAlertCircle,
 } from "../ui/Icons";
 
+async function prepareFrameImage(
+  image: File,
+  zoom: number,
+  horizontalFocus: number,
+  verticalFocus: number,
+): Promise<File> {
+  if (typeof createImageBitmap !== "function") {
+    throw new Error("La préparation d’image n’est pas disponible dans ce navigateur.");
+  }
+  const bitmap = await createImageBitmap(image);
+  try {
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Impossible de préparer cette image.");
+    const drawWidth = width * Math.max(1, zoom);
+    const drawHeight = height * Math.max(1, zoom);
+    const offsetX = -(drawWidth - width) * Math.max(0, Math.min(100, horizontalFocus)) / 100;
+    const offsetY = -(drawHeight - height) * Math.max(0, Math.min(100, verticalFocus)) / 100;
+    context.drawImage(bitmap, offsetX, offsetY, drawWidth, drawHeight);
+    let blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (result) =>
+          result
+            ? resolve(result)
+            : reject(new Error("Impossible de préparer cette image.")),
+        "image/webp",
+        0.84,
+      );
+    });
+    if (blob.type !== "image/webp") {
+      blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (result) =>
+            result
+              ? resolve(result)
+              : reject(new Error("Impossible de préparer cette image.")),
+          "image/jpeg",
+          0.84,
+        );
+      });
+    }
+    const type = blob.type === "image/webp" ? "image/webp" : "image/jpeg";
+    const extension = type === "image/webp" ? "webp" : "jpg";
+    return new File([blob], `monture.${extension}`, { type });
+  } finally {
+    bitmap.close();
+  }
+}
+
 interface OpticianInventoryProps {
+  userId?: string;
   inventoryData: unknown;
+  onSearchInventory?: (
+    page: number,
+    filters: InventoryFilters,
+    signal?: AbortSignal,
+  ) => Promise<unknown>;
+  onFindByBarcode?: (ean: string) => Promise<Record<string, unknown>>;
+  onFindDuplicateStock?: (input: {
+    marque: string;
+    reference: string;
+    couleur?: string;
+  }) => Promise<Record<string, unknown> | null>;
+  onLoadInventorySummary?: () => Promise<unknown>;
+  onLoadFrameSuggestions?: (input: {
+    champ: "marque" | "modele" | "couleur";
+    q?: string;
+    marque?: string;
+    reference?: string;
+  }) => Promise<{
+    suggestions: string[];
+    propositionCatalogue: {
+      modele: string | null;
+      couleur: string | null;
+      code_couleur: string | null;
+    } | null;
+  }>;
   locationsData: unknown;
   locationTypesData: unknown;
   onApplyMovement: (stockId: string, input: Record<string, unknown>) => Promise<void>;
@@ -42,7 +160,7 @@ interface OpticianInventoryProps {
     stockId: string,
     input: Record<string, unknown>,
   ) => Promise<void>;
-  onCreateStock: (input: Record<string, unknown>) => Promise<void>;
+  onCreateStock: (input: Record<string, unknown>) => Promise<unknown>;
   onUploadFrameImage: (
     image: File,
     input: FrameImageUploadInput,
@@ -64,12 +182,36 @@ interface OpticianInventoryProps {
   onCreateLocationType: (input: Record<string, unknown>) => Promise<unknown>;
   onUpdateLocationType: (typeId: string, input: Record<string, unknown>) => Promise<unknown>;
   onLoadMovements: (stockId: string) => Promise<unknown>;
+  initialStatus?: "STOCK_BAS" | "RUPTURE";
+  refreshVersion?: number;
+  onRetryPageData?: () => void;
   canCreateStock?: boolean;
   readOnly?: boolean;
 }
 
+const FRAME_BRAND_PREFIX_SUGGESTIONS: Readonly<Record<string, string>> = {
+  GG: "Gucci",
+  RB: "Ray-Ban",
+};
+
+const INVENTORY_COLUMN_KEYS = [
+  "location",
+  "price",
+  "stock",
+  "threshold",
+  "status",
+] as const;
+
+type InventoryColumnKey = (typeof INVENTORY_COLUMN_KEYS)[number];
+
 export function OpticianInventory({
+  userId,
   inventoryData,
+  onSearchInventory,
+  onFindByBarcode,
+  onFindDuplicateStock,
+  onLoadInventorySummary,
+  onLoadFrameSuggestions,
   locationsData,
   locationTypesData,
   onApplyMovement,
@@ -93,11 +235,127 @@ export function OpticianInventory({
   onCreateLocationType,
   onUpdateLocationType,
   onLoadMovements,
+  initialStatus,
+  refreshVersion = 0,
+  onRetryPageData,
   canCreateStock = true,
   readOnly = false,
 }: OpticianInventoryProps) {
   const [searchTerm, setSearchTerm] = useState("");
-  const [activeTab, setActiveTab] = useState<"all" | "low" | "out">("all");
+  const [inventoryPage, setInventoryPage] = useState(1);
+  const [inventoryBrandFilter, setInventoryBrandFilter] = useState("");
+  const [inventoryColorFilter, setInventoryColorFilter] = useState("");
+  const [inventoryAudienceFilter, setInventoryAudienceFilter] = useState("");
+  const [inventoryLocationFilter, setInventoryLocationFilter] = useState("");
+  const [inventoryTypeFilter, setInventoryTypeFilter] = useState("");
+  const [inventorySort, setInventorySort] = useState<NonNullable<InventoryFilters["tri"]>>("date");
+  const [inventorySortOrder, setInventorySortOrder] = useState<"asc" | "desc">("desc");
+  const [remoteInventoryData, setRemoteInventoryData] = useState<unknown>(null);
+  const [inventorySearchError, setInventorySearchError] = useState("");
+  const [inventoryLoading, setInventoryLoading] = useState(false);
+  const [inventorySummary, setInventorySummary] = useState<Record<string, unknown> | null>(null);
+  const [inventorySummaryError, setInventorySummaryError] = useState("");
+  const [frameBrand, setFrameBrand] = useState("");
+  const [frameModel, setFrameModel] = useState("");
+  const [frameReference, setFrameReference] = useState("");
+  const [frameColor, setFrameColor] = useState("");
+  const [frameColorCode, setFrameColorCode] = useState("");
+  const [frameBarcode, setFrameBarcode] = useState("");
+  const [frameCalibre, setFrameCalibre] = useState("");
+  const [frameBridge, setFrameBridge] = useState("");
+  const [frameTemple, setFrameTemple] = useState("");
+  const [brandSuggestions, setBrandSuggestions] = useState<string[]>([]);
+  const [modelSuggestions, setModelSuggestions] = useState<string[]>([]);
+  const [colorSuggestions, setColorSuggestions] = useState<string[]>([]);
+  const [catalogueProposal, setCatalogueProposal] = useState<{
+    modele: string | null;
+    couleur: string | null;
+    code_couleur: string | null;
+  } | null>(null);
+  const [prefixBrandSuggestion, setPrefixBrandSuggestion] = useState("");
+  const [frameSuggestionError, setFrameSuggestionError] = useState("");
+  const inventorySearchCallback = useRef(onSearchInventory);
+  const barcodeSearchCallback = useRef(onFindByBarcode);
+  const duplicateSearchCallback = useRef(onFindDuplicateStock);
+  const inventorySummaryCallback = useRef(onLoadInventorySummary);
+  const frameSuggestionsCallback = useRef(onLoadFrameSuggestions);
+  const inventorySearchRequestId = useRef(0);
+  const inventoryAbortController = useRef<AbortController | null>(null);
+  const barcodeSearchTerm = useRef<string | null>(null);
+  const inventorySearchInput = useRef<HTMLInputElement>(null);
+  const receiptUndoTimer = useRef<number | null>(null);
+  const recentUpdateTimer = useRef<number | null>(null);
+  const urlStateHydrated = useRef(false);
+  const previousUrlView = useRef<InventoryViewState | null>(null);
+  const skipNextUrlHistory = useRef(false);
+  const frameSuggestionsRequestId = useRef(0);
+  inventorySearchCallback.current = onSearchInventory;
+  barcodeSearchCallback.current = onFindByBarcode;
+  duplicateSearchCallback.current = onFindDuplicateStock;
+  inventorySummaryCallback.current = onLoadInventorySummary;
+  frameSuggestionsCallback.current = onLoadFrameSuggestions;
+  const [activeTab, setActiveTab] = useState<"all" | "low" | "out">(
+    initialStatus === "STOCK_BAS" ? "low" : initialStatus === "RUPTURE" ? "out" : "all",
+  );
+  const [savedViewAvailable, setSavedViewAvailable] = useState(false);
+  const [groupByModel, setGroupByModel] = useState(false);
+  const [compactDensity, setCompactDensity] = useState(false);
+  const [visibleColumns, setVisibleColumns] = useState<
+    Record<InventoryColumnKey, boolean>
+  >({
+    location: true,
+    price: true,
+    stock: true,
+    threshold: true,
+    status: true,
+  });
+  const [selectedStockIds, setSelectedStockIds] = useState<string[]>([]);
+  const [expandedStockIds, setExpandedStockIds] = useState<string[]>([]);
+  const [expandedMovements, setExpandedMovements] = useState<
+    Record<string, Array<Record<string, unknown>>>
+  >({});
+  const [expandedMovementErrors, setExpandedMovementErrors] = useState<
+    Record<string, string>
+  >({});
+  const [expandedMovementLoading, setExpandedMovementLoading] = useState<string[]>([]);
+  const [optimisticQuantities, setOptimisticQuantities] = useState<Record<string, number>>({});
+  const [receiptUndo, setReceiptUndo] = useState<{
+    stockId: string;
+    title: string;
+    previousQuantity: number;
+    receivedQuantity: number;
+  } | null>(null);
+  const [receiptUndoError, setReceiptUndoError] = useState("");
+  const [receiptToast, setReceiptToast] = useState("");
+  const [inlinePrice, setInlinePrice] = useState<{
+    stockId: string;
+    value: string;
+    error: string;
+  } | null>(null);
+  const [identityEditStock, setIdentityEditStock] =
+    useState<Record<string, unknown> | null>(null);
+  const [identityDraft, setIdentityDraft] = useState({
+    brand: "",
+    model: "",
+    color: "",
+  });
+  const [identityEditError, setIdentityEditError] = useState("");
+  const [identityEditSaving, setIdentityEditSaving] = useState(false);
+  const [zoomImage, setZoomImage] = useState<string | null>(null);
+  const [recentlyUpdatedStockId, setRecentlyUpdatedStockId] = useState("");
+  const [refreshToken, setRefreshToken] = useState(0);
+
+  useEffect(
+    () => () => {
+      if (receiptUndoTimer.current !== null) {
+        window.clearTimeout(receiptUndoTimer.current);
+      }
+      if (recentUpdateTimer.current !== null) {
+        window.clearTimeout(recentUpdateTimer.current);
+      }
+    },
+    [],
+  );
 
   // Movement Modal State
   const [movementModal, setMovementModal] = useState<{
@@ -107,6 +365,7 @@ export function OpticianInventory({
     currentAvailable: number;
     currentReserved: number;
     locationId: string;
+    quick?: boolean;
   } | null>(null);
   const [movType, setMovType] = useState<string>("RECEPTION");
   const [movQty, setMovQty] = useState<number>(1);
@@ -138,6 +397,17 @@ export function OpticianInventory({
   // New Stock Modal State
   const [newStockOpen, setNewStockOpen] = useState(false);
   const [catalogueStep, setCatalogueStep] = useState(false);
+  const [imageTab, setImageTab] = useState<"photo" | "catalogue" | "web">("photo");
+  const [confirmExternalImageRights, setConfirmExternalImageRights] = useState(false);
+  const [createAnotherAfterImage, setCreateAnotherAfterImage] = useState(false);
+  const [duplicateStock, setDuplicateStock] = useState<Record<string, unknown> | null>(null);
+  const [duplicateSearching, setDuplicateSearching] = useState(false);
+  const [duplicateError, setDuplicateError] = useState("");
+  const [createdStockToast, setCreatedStockToast] = useState<Record<string, unknown> | null>(null);
+  const [createdStockToastMessage, setCreatedStockToastMessage] = useState("Article créé");
+  const [cropZoom, setCropZoom] = useState(1);
+  const [cropX, setCropX] = useState(50);
+  const [cropY, setCropY] = useState(50);
   const [catalogueSearch, setCatalogueSearch] = useState<CatalogueImageSearch>({
     reference: "",
   });
@@ -158,6 +428,11 @@ export function OpticianInventory({
   >(null);
   const frameImageFilePreviewUrl = useRef<string | null>(null);
   const frameImageInput = useRef<HTMLInputElement>(null);
+  const frameImageFilePicker = useRef<HTMLInputElement>(null);
+  const frameBarcodeInput = useRef<HTMLInputElement>(null);
+  const firstStockFormInput = useRef<HTMLInputElement>(null);
+  const duplicateSearchRequestId = useRef(0);
+  const closeNewStockModalRef = useRef<() => Promise<void>>(async () => {});
   const editingImageInput = useRef<HTMLInputElement>(null);
   const [uploadedFrameImage, setUploadedFrameImage] =
     useState<FrameImageUploadResult | null>(null);
@@ -298,12 +573,472 @@ export function OpticianInventory({
   const paidSearchRequestId = useRef(0);
 
   // Extract raw inventory items
-  const rawItems = Array.isArray(inventoryData)
-    ? inventoryData
-    : (inventoryData as Record<string, unknown>)?.data &&
-      Array.isArray((inventoryData as Record<string, unknown>).data)
-      ? ((inventoryData as Record<string, unknown>).data as Array<Record<string, unknown>>)
+  const activeInventoryData = remoteInventoryData ?? inventoryData;
+  const responseItems = Array.isArray(activeInventoryData)
+    ? activeInventoryData
+    : (activeInventoryData as Record<string, unknown>)?.data &&
+      Array.isArray((activeInventoryData as Record<string, unknown>).data)
+      ? ((activeInventoryData as Record<string, unknown>).data as Array<Record<string, unknown>>)
       : [];
+  const rawItems = responseItems.map((item) => {
+    const id = String(item.id ?? "");
+    const optimisticQuantity = optimisticQuantities[id];
+    return optimisticQuantity === undefined
+      ? item
+      : {
+          ...item,
+          quantite_disponible: optimisticQuantity,
+          disponible_reel:
+            optimisticQuantity - Number(item.quantite_reservee ?? 0),
+        };
+  });
+
+  useEffect(() => {
+    const view = readInventoryViewState(
+      window.location.search,
+      initialStatus === "STOCK_BAS" ? "low" : initialStatus === "RUPTURE" ? "out" : "all",
+    );
+    setSearchTerm(view.q);
+    setInventoryBrandFilter(view.brand);
+    setInventoryColorFilter(view.color);
+    setInventoryAudienceFilter(view.audience);
+    setInventoryLocationFilter(view.location);
+    setInventoryTypeFilter(view.type);
+    setInventorySort(view.sort);
+    setInventorySortOrder(view.order);
+    setActiveTab(view.tab);
+    previousUrlView.current = view;
+    urlStateHydrated.current = true;
+
+    const restoreFromHistory = () => {
+      const restored = readInventoryViewState(window.location.search);
+      skipNextUrlHistory.current = true;
+      setSearchTerm(restored.q);
+      setInventoryBrandFilter(restored.brand);
+      setInventoryColorFilter(restored.color);
+      setInventoryAudienceFilter(restored.audience);
+      setInventoryLocationFilter(restored.location);
+      setInventoryTypeFilter(restored.type);
+      setInventorySort(restored.sort);
+      setInventorySortOrder(restored.order);
+      setActiveTab(restored.tab);
+      setInventoryPage(1);
+    };
+    window.addEventListener("popstate", restoreFromHistory);
+    return () => window.removeEventListener("popstate", restoreFromHistory);
+  }, [initialStatus]);
+
+  useEffect(() => {
+    if (!urlStateHydrated.current) return;
+    const state = {
+      q: searchTerm,
+      brand: inventoryBrandFilter,
+      color: inventoryColorFilter,
+      audience: inventoryAudienceFilter,
+      location: inventoryLocationFilter,
+      type: inventoryTypeFilter,
+      sort: inventorySort,
+      order: inventorySortOrder,
+      tab: activeTab,
+    };
+    const query = writeInventoryViewState(window.location.search, state);
+    const nextUrl = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+    const previous = previousUrlView.current;
+    const onlyTextSearchChanged =
+      previous !== null &&
+      previous.audience === state.audience &&
+      previous.location === state.location &&
+      previous.type === state.type &&
+      previous.sort === state.sort &&
+      previous.order === state.order &&
+      previous.tab === state.tab;
+    if (skipNextUrlHistory.current || previous === null || onlyTextSearchChanged) {
+      window.history.replaceState(window.history.state, "", nextUrl);
+    } else {
+      window.history.pushState(window.history.state, "", nextUrl);
+    }
+    previousUrlView.current = state;
+    skipNextUrlHistory.current = false;
+  }, [
+    searchTerm,
+    inventoryBrandFilter,
+    inventoryColorFilter,
+    inventoryAudienceFilter,
+    inventoryLocationFilter,
+    inventoryTypeFilter,
+    inventorySort,
+    inventorySortOrder,
+    activeTab,
+  ]);
+
+  useEffect(() => {
+    const storageKey = `lunetty-inventory-view:${userId ?? "local"}`;
+    setSavedViewAvailable(Boolean(window.localStorage.getItem(storageKey)));
+  }, [userId]);
+
+  useEffect(() => {
+    const storageKey = `lunetty-inventory-density:${userId ?? "local"}`;
+    setCompactDensity(window.localStorage.getItem(storageKey) === "compact");
+  }, [userId]);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem(
+      `lunetty-inventory-columns:${userId ?? "local"}`,
+    );
+    const enabled = stored === null
+      ? INVENTORY_COLUMN_KEYS
+      : stored.split(",").filter((key): key is InventoryColumnKey =>
+          INVENTORY_COLUMN_KEYS.includes(key as InventoryColumnKey),
+        );
+    setVisibleColumns({
+      location: enabled.includes("location"),
+      price: enabled.includes("price"),
+      stock: enabled.includes("stock"),
+      threshold: enabled.includes("threshold"),
+      status: enabled.includes("status"),
+    });
+  }, [userId]);
+
+  useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target?.isContentEditable ||
+        ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "");
+      if (event.key === "/" && !isTyping && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        inventorySearchInput.current?.focus();
+      } else if (event.key.toLowerCase() === "n" && !isTyping && canCreateStock) {
+        event.preventDefault();
+        document.querySelector<HTMLButtonElement>("[data-inventory-new-stock]")?.click();
+      } else if (event.key === "Escape") {
+        if (zoomImage) setZoomImage(null);
+        else if (movementModal) setMovementModal(null);
+        else if (manageTypesOpen) setManageTypesOpen(false);
+        else if (newLocationOpen) setNewLocationOpen(false);
+        else if (newStockOpen) void closeNewStockModalRef.current();
+      }
+    };
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [canCreateStock, manageTypesOpen, movementModal, newLocationOpen, newStockOpen, zoomImage]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") {
+        setRefreshToken((current) => current + 1);
+      }
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    setOptimisticQuantities({});
+  }, [inventoryData]);
+
+  useEffect(() => {
+    const requestId = ++inventorySearchRequestId.current;
+    inventoryAbortController.current?.abort();
+    const controller = new AbortController();
+    inventoryAbortController.current = controller;
+    let active = true;
+    if (barcodeSearchTerm.current === searchTerm.trim()) {
+      setInventoryLoading(false);
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+    setInventoryLoading(true);
+    const timer = window.setTimeout(() => {
+      const callback = inventorySearchCallback.current;
+      if (!callback) {
+        setInventoryLoading(false);
+        return;
+      }
+      void callback(inventoryPage, {
+        q: searchTerm.trim() || undefined,
+        marque: inventoryBrandFilter.trim() || undefined,
+        couleur: inventoryColorFilter.trim() || undefined,
+        publicCible: inventoryAudienceFilter
+          ? (inventoryAudienceFilter as NonNullable<InventoryFilters["publicCible"]>)
+          : undefined,
+        emplacementId: inventoryLocationFilter || undefined,
+        type: inventoryTypeFilter || undefined,
+        tri: inventorySort,
+        ordre: inventorySortOrder,
+        etat:
+          activeTab === "low"
+            ? "STOCK_BAS"
+            : activeTab === "out"
+              ? "RUPTURE"
+              : undefined,
+        taille: 100,
+      }, controller.signal)
+        .then((result) => {
+          if (!active || requestId !== inventorySearchRequestId.current) return;
+          setRemoteInventoryData(result);
+          setInventorySearchError("");
+        })
+        .catch((reason: unknown) => {
+          if (
+            !active ||
+            controller.signal.aborted ||
+            requestId !== inventorySearchRequestId.current
+          ) return;
+          setInventorySearchError(
+            reason instanceof Error
+              ? reason.message
+              : "Impossible de rechercher dans le stock.",
+          );
+        })
+        .finally(() => {
+          if (active && requestId === inventorySearchRequestId.current) {
+            setInventoryLoading(false);
+          }
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    searchTerm,
+    inventoryBrandFilter,
+    inventoryColorFilter,
+    inventoryAudienceFilter,
+    inventoryLocationFilter,
+    inventoryTypeFilter,
+    inventorySort,
+    inventorySortOrder,
+    activeTab,
+    inventoryData,
+    inventoryPage,
+    refreshToken,
+    refreshVersion,
+  ]);
+
+  useEffect(() => {
+    const callback = inventorySummaryCallback.current;
+    if (!callback) return;
+    let active = true;
+    void callback()
+      .then((result) => {
+        if (active && result && typeof result === "object") {
+          setInventorySummary(result as Record<string, unknown>);
+          setInventorySummaryError("");
+        }
+      })
+      .catch((reason: unknown) => {
+        if (active) {
+          setInventorySummary(null);
+          setInventorySummaryError(
+            reason instanceof Error
+              ? reason.message
+              : "Impossible de charger le résumé du stock.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [inventoryData, refreshToken, refreshVersion]);
+
+  useEffect(() => {
+    if (!newStockOpen || articleType !== "MONTURE") return;
+    const callback = frameSuggestionsCallback.current;
+    if (!callback) return;
+    const requestId = ++frameSuggestionsRequestId.current;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void Promise.all([
+        callback({ champ: "marque", q: frameBrand || undefined }),
+        callback({
+          champ: "modele",
+          q: frameModel || undefined,
+          marque: frameBrand || undefined,
+          reference: frameReference || undefined,
+        }),
+        callback({
+          champ: "couleur",
+          q: frameColor || undefined,
+          marque: frameBrand || undefined,
+        }),
+      ])
+        .then(([brands, models, colors]) => {
+          if (!active || requestId !== frameSuggestionsRequestId.current) return;
+          setBrandSuggestions(brands.suggestions);
+          setModelSuggestions(models.suggestions);
+          setColorSuggestions(colors.suggestions);
+          setCatalogueProposal(models.propositionCatalogue);
+          setFrameSuggestionError("");
+        })
+        .catch((reason: unknown) => {
+          if (!active || requestId !== frameSuggestionsRequestId.current) return;
+          setFrameSuggestionError(
+            reason instanceof Error
+              ? reason.message
+              : "Impossible de charger les suggestions de monture.",
+          );
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [
+    newStockOpen,
+    articleType,
+    frameBrand,
+    frameModel,
+    frameReference,
+    frameColor,
+  ]);
+
+  function handleFrameReferenceChange(value: string) {
+    setFrameBrandReference(value);
+    const parsed = parseReferenceMonture(value);
+    setFrameReference(parsed.reference ?? "");
+    setFrameColorCode(parsed.codeCouleur ?? "");
+    setFrameCalibre(parsed.calibre?.toString() ?? "");
+    setFrameBridge(parsed.pont?.toString() ?? "");
+    setFrameTemple(parsed.branche?.toString() ?? "");
+    setFrameSize(
+      formaterDimensions(parsed.calibre, parsed.pont, parsed.branche),
+    );
+    const prefix = (parsed.reference?.match(/^[a-z]{2}/iu)?.[0] ?? "").toUpperCase();
+    setPrefixBrandSuggestion(FRAME_BRAND_PREFIX_SUGGESTIONS[prefix] ?? "");
+  }
+
+  function handleFrameReferenceIdentityChange(value: string) {
+    const parsed = parseReferenceMonture(value);
+    setFrameReference(parsed.reference ?? (parsed.calibre ? "" : value));
+    if (parsed.codeCouleur) setFrameColorCode(parsed.codeCouleur);
+    if (parsed.calibre && parsed.pont && parsed.branche) {
+      setFrameCalibre(String(parsed.calibre));
+      setFrameBridge(String(parsed.pont));
+      setFrameTemple(String(parsed.branche));
+      setFrameSize(formaterDimensions(parsed.calibre, parsed.pont, parsed.branche));
+    }
+  }
+
+  useEffect(() => {
+    if (!newStockOpen) return;
+    const timer = window.setTimeout(
+      () => firstStockFormInput.current?.focus(),
+      0,
+    );
+    return () => window.clearTimeout(timer);
+  }, [catalogueStep, newStockOpen]);
+
+  useEffect(() => {
+    if (!newStockOpen) return;
+    const trapFocus = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || newLocationOpen || manageTypesOpen) return;
+      const dialog = document.querySelector<HTMLElement>(".inventory-stock-modal");
+      const focusable = Array.from(
+        dialog?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((element) => element.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", trapFocus);
+    return () => window.removeEventListener("keydown", trapFocus);
+  }, [manageTypesOpen, newLocationOpen, newStockOpen]);
+
+  useEffect(() => {
+    const reference = frameReference.trim();
+    const brand = frameBrand.trim();
+    const findDuplicate = duplicateSearchCallback.current;
+    if (
+      !newStockOpen ||
+      catalogueStep ||
+      articleType !== "MONTURE" ||
+      !brand ||
+      !reference ||
+      !findDuplicate
+    ) {
+      duplicateSearchRequestId.current += 1;
+      setDuplicateStock(null);
+      setDuplicateSearching(false);
+      setDuplicateError("");
+      return;
+    }
+
+    const requestId = ++duplicateSearchRequestId.current;
+    setDuplicateStock(null);
+    const timer = window.setTimeout(() => {
+      setDuplicateSearching(true);
+      setDuplicateError("");
+      void findDuplicate({
+        marque: brand,
+        reference,
+        ...(frameColor.trim() ? { couleur: frameColor.trim() } : {}),
+      })
+        .then((result) => {
+          if (requestId === duplicateSearchRequestId.current) {
+            setDuplicateStock(result);
+          }
+        })
+        .catch(() => {
+          if (requestId === duplicateSearchRequestId.current) {
+            setDuplicateStock(null);
+            setDuplicateError("La vérification du doublon est momentanément indisponible.");
+          }
+        })
+        .finally(() => {
+          if (requestId === duplicateSearchRequestId.current) {
+            setDuplicateSearching(false);
+          }
+        });
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      duplicateSearchRequestId.current += 1;
+    };
+  }, [
+    articleType,
+    catalogueStep,
+    frameBrand,
+    frameColor,
+    frameReference,
+    newStockOpen,
+  ]);
+
+  function resetFrameIdentity() {
+    setFrameBrand("");
+    setFrameModel("");
+    setFrameReference("");
+    setFrameColor("");
+    setFrameColorCode("");
+    setFrameBarcode("");
+    setFrameCalibre("");
+    setFrameBridge("");
+    setFrameTemple("");
+    setFrameSize("");
+    setPrefixBrandSuggestion("");
+    setBrandSuggestions([]);
+    setModelSuggestions([]);
+    setColorSuggestions([]);
+    setCatalogueProposal(null);
+    setFrameSuggestionError("");
+  }
 
   // Extract locations
   const loadedLocations = recordsFromResponse(locationsData).filter(isActiveRecord);
@@ -322,27 +1057,39 @@ export function OpticianInventory({
   ];
   const activeLocationTypes = locationTypes.filter(isActiveRecord);
   const selectedLocation = locations.find((location) => location.id === selectedLocationId);
-  const locationTypeValue = (location: Record<string, unknown>) => {
-    const customType = location.type_personnalise as Record<string, unknown> | null;
-    return customType?.id
-      ? `custom:${String(customType.id)}`
-      : `standard:${String(location.type || "STORE")}`;
-  };
   const locationTypeInput = (value: string) =>
     value.startsWith("custom:")
       ? { type_personnalise_id: value.slice("custom:".length) }
       : { type: value.slice("standard:".length), type_personnalise_id: null };
   const isLensItem =
     articleType === "VERRE_VUE" || articleType === "VERRE_SOLEIL";
-  const isStockFormValid =
+  const articleFields = getStockTypeFields(
+    articleType as "MONTURE" | "VERRE_VUE" | "VERRE_SOLEIL" | "LENTILLE",
+  );
+  const marginPreview = calculateStockMargin(sellingPrice, purchasePrice);
+  const lensPowersValid =
+    isValidLensPower(rightPower) && isValidLensPower(leftPower);
+  const identityFormValid =
     isLensItem
-      ? rightPower.trim() !== "" && leftPower.trim() !== ""
+      ? lensPowersValid
       : articleType === "LENTILLE"
         ? frameBrandReference.trim() !== ""
-      : frameBrandReference.trim() !== "" &&
-        frameAge !== "" &&
-        frameSex !== "" &&
-        frameSize.trim() !== "";
+        : frameBrandReference.trim() !== "" &&
+          frameAge !== "" &&
+          frameSex !== "" &&
+          (frameSize.trim() !== "" ||
+            Boolean(frameCalibre && frameBridge && frameTemple));
+  const isFrameBarcodeValid =
+    articleType !== "MONTURE" ||
+    !frameBarcode ||
+    /^\d{8,14}$/.test(frameBarcode);
+  const isInitialStockValid =
+    Number.isInteger(initialQty) &&
+    initialQty >= 0 &&
+    Number.isInteger(initialThreshold) &&
+    initialThreshold >= 0;
+  const isStockFormValid =
+    identityFormValid && isFrameBarcodeValid && isInitialStockValid;
   const isSellingPriceValid = isValidSellingPrice(sellingPrice);
   const isPurchasePriceValid =
     purchasePrice === "" ||
@@ -354,6 +1101,12 @@ export function OpticianInventory({
   );
   const internalImage = internalSuggestion?.images[0] ?? null;
   const selectedExternalImage = paidSelection ?? externalSelection;
+  const liveFramePreviewUrl =
+    frameImageFilePreview ??
+    selectedExternalImage?.imageUrl ??
+    (selectedFrameImage && "imageUrl" in selectedFrameImage
+      ? selectedFrameImage.imageUrl
+      : null);
   const editingCatalogueImage = editingStockImage?.catalogueImage as
     | Record<string, unknown>
     | null
@@ -441,21 +1194,60 @@ export function OpticianInventory({
           (Number(it.quantite_disponible ?? 0) - Number(it.quantite_reservee ?? 0)),
       ) <= 0,
   );
+  const activeResponse =
+    activeInventoryData && typeof activeInventoryData === "object"
+      ? activeInventoryData as Record<string, unknown>
+      : {};
+  const responseCounts =
+    activeResponse.compteurs && typeof activeResponse.compteurs === "object"
+      ? activeResponse.compteurs as Record<string, unknown>
+      : {};
+  const typeCounts =
+    responseCounts.par_type && typeof responseCounts.par_type === "object"
+      ? responseCounts.par_type as Record<string, unknown>
+      : {};
+  const responseMeta =
+    activeResponse.meta && typeof activeResponse.meta === "object"
+      ? activeResponse.meta as Record<string, unknown>
+      : {};
+  const inventoryTotalPages = Math.max(1, Number(responseMeta.totalPages ?? 1));
+  const summaryUnits = Number(inventorySummary?.unites ?? totalOnHand);
+  const summaryReserved = Number(inventorySummary?.reservees ?? totalReserved);
+  const summaryLow = Number(responseCounts.stock_bas ?? lowStockItems.length);
+  const summaryOut = Number(responseCounts.ruptures ?? outOfStockItems.length);
+  const summaryReferences = Number(
+    inventorySummary?.references ?? responseCounts.tous ?? rawItems.length,
+  );
+  const searchTokens = tokenizeMontureSearch(searchTerm);
 
   // Filter items
   const filteredItems = rawItems.filter((it) => {
+    const catalogueProduct =
+      it.catalogueProduct && typeof it.catalogueProduct === "object"
+        ? it.catalogueProduct as Record<string, unknown>
+        : undefined;
     const searchText = [
       inventoryItemTitle(it),
       it.marque,
-      it.marque_reference,
+      it.modele,
       it.reference,
+      it.couleur,
+      it.code_couleur,
+      it.code_barres,
+      it.calibre_mm,
+      it.pont_mm,
+      it.branche_mm,
+      it.marque_reference,
       it.ean,
       it.code_ean,
     ]
       .map((value) => String(value ?? ""))
       .join(" ")
       .toLowerCase();
-    const matchesSearch = !searchTerm || searchText.includes(searchTerm.toLowerCase());
+    const normalizedText = normalizeMontureSearch(searchText);
+    const matchesSearch = searchTokens.every((token) =>
+      normalizedText.includes(token),
+    );
 
     const qty = Number(
       it.disponible_reel ??
@@ -464,10 +1256,48 @@ export function OpticianInventory({
     const threshold = Number(it.seuil_reapprovisionnement ?? 0);
 
     if (!matchesSearch) return false;
+    if (
+      inventoryBrandFilter.trim() &&
+      !normalizeMontureSearch(String(it.marque ?? catalogueProduct?.brand ?? ""))
+        .includes(normalizeMontureSearch(inventoryBrandFilter))
+    ) return false;
+    if (
+      inventoryColorFilter.trim() &&
+      !normalizeMontureSearch(
+        `${String(it.couleur ?? "")} ${String(it.code_couleur ?? "")}`,
+      ).includes(normalizeMontureSearch(inventoryColorFilter))
+    ) return false;
+    if (
+      inventoryAudienceFilter &&
+      String(it.public_cible ?? "") !== inventoryAudienceFilter
+    ) return false;
+    if (
+      inventoryLocationFilter &&
+      String(it.emplacement_id ?? "") !== inventoryLocationFilter
+    ) return false;
+    if (
+      inventoryTypeFilter &&
+      String(it.type_article ?? "") !== inventoryTypeFilter
+    ) return false;
     if (activeTab === "low") return qty > 0 && qty <= threshold;
     if (activeTab === "out") return qty <= 0;
     return true;
   });
+  const groupedItems = groupByModel
+    ? [...filteredItems].sort((left, right) => {
+        const leftProduct = left.catalogueProduct as Record<string, unknown> | undefined;
+        const rightProduct = right.catalogueProduct as Record<string, unknown> | undefined;
+        const leftBrand = String(left.marque ?? leftProduct?.brand ?? "");
+        const rightBrand = String(right.marque ?? rightProduct?.brand ?? "");
+        const leftModel = String(left.modele ?? leftProduct?.model ?? "");
+        const rightModel = String(right.modele ?? rightProduct?.model ?? "");
+        return `${leftBrand} ${leftModel}`.localeCompare(`${rightBrand} ${rightModel}`, "fr");
+      })
+    : filteredItems;
+  const inventoryColumnSpan =
+      1 +
+      INVENTORY_COLUMN_KEYS.filter((column) => visibleColumns[column]).length +
+      (readOnly ? 0 : 2);
 
   async function openHistory(
     stockId: string,
@@ -526,6 +1356,7 @@ export function OpticianInventory({
     setExternalSearching(true);
     setExternalError("");
     setExternalSelection(null);
+    setConfirmExternalImageRights(false);
     setExternalPersistenceWarning(false);
     setExternalSuggestions([]);
     setExternalProviders([]);
@@ -536,16 +1367,12 @@ export function OpticianInventory({
       setExternalProviders(response.providers);
       setExternalWarnings(response.warnings);
       setExternalSuggestions(response.data);
-    } catch (reason) {
+    } catch {
       if (requestId !== externalSearchRequestId.current) return;
       setExternalSuggestions([]);
       setExternalProviders([]);
       setExternalWarnings([]);
-      setExternalError(
-        reason instanceof Error
-          ? reason.message
-          : "Impossible de rechercher des images externes.",
-      );
+      setExternalError(safeImageSearchError());
     } finally {
       if (requestId === externalSearchRequestId.current) {
         setExternalSearching(false);
@@ -558,18 +1385,15 @@ export function OpticianInventory({
     setPaidSearchStarted(true);
     setPaidSearching(true);
     setPaidError("");
+    setConfirmExternalImageRights(false);
     try {
       const response = await onSearchPaidCatalogue(search);
       if (requestId !== paidSearchRequestId.current) return;
       setPaidSuggestions(response.data);
-    } catch (reason) {
+    } catch {
       if (requestId !== paidSearchRequestId.current) return;
       setPaidSuggestions([]);
-      setPaidError(
-        reason instanceof Error
-          ? reason.message
-          : "Impossible de rechercher des images supplémentaires.",
-      );
+      setPaidError(safeImageSearchError());
     } finally {
       if (requestId === paidSearchRequestId.current) {
         setPaidSearching(false);
@@ -622,7 +1446,7 @@ export function OpticianInventory({
     setPaidSearchStarted(false);
     setPaidSelection(null);
     setExternalPersistenceWarning(false);
-    let hasInternalImage = false;
+    setConfirmExternalImageRights(false);
     try {
       const response = await onSearchCatalogue(search);
       if (requestId !== catalogueSearchRequestId.current) return;
@@ -632,27 +1456,16 @@ export function OpticianInventory({
       if (privateImages[0]) {
         void loadPrivateImagePreview(privateImages[0].id, requestId);
       }
-      hasInternalImage = response.data.some(
-        (suggestion) => suggestion.images.length > 0,
-      );
-    } catch (reason) {
+    } catch {
       if (requestId !== catalogueSearchRequestId.current) return;
       setCatalogueSuggestions([]);
       setPrivateImageSuggestions([]);
       clearPrivateImagePreview();
-      setCatalogueError(
-        reason instanceof Error
-          ? reason.message
-          : "Impossible de rechercher dans le catalogue.",
-      );
+      setCatalogueError("Impossible de rechercher dans le catalogue vérifié. Réessayez.");
     } finally {
       if (requestId === catalogueSearchRequestId.current) {
         setCatalogueSearching(false);
       }
-    }
-    if (requestId !== catalogueSearchRequestId.current) return;
-    if (!hasInternalImage) {
-      await searchExternalCatalogue(search);
     }
   }
 
@@ -684,6 +1497,7 @@ export function OpticianInventory({
     setPaidSearchStarted(false);
     setPaidSelection(null);
     setExternalPersistenceWarning(false);
+    setConfirmExternalImageRights(false);
   }
 
   function clearPrivateImagePreview() {
@@ -714,14 +1528,10 @@ export function OpticianInventory({
       privateImagePreviewUrl.current = previewUrl;
       setPrivateImagePreview(previewUrl);
       setPrivateImagePreviewError("");
-    } catch (reason) {
+    } catch {
       if (requestId !== catalogueSearchRequestId.current) return;
       setPrivateImagePreview(null);
-      setPrivateImagePreviewError(
-        reason instanceof Error
-          ? reason.message
-          : "Impossible d’afficher l’image privée de la boutique.",
-      );
+      setPrivateImagePreviewError("Impossible d’afficher cette image privée.");
     }
   }
 
@@ -741,6 +1551,9 @@ export function OpticianInventory({
     frameImageFilePreviewUrl.current = previewUrl;
     setFrameImageFile(file);
     setFrameImageFilePreview(previewUrl);
+    setCropZoom(1);
+    setCropX(50);
+    setCropY(50);
     setFrameImageUploadError("");
   }
 
@@ -765,7 +1578,13 @@ export function OpticianInventory({
     setFrameImageUploading(true);
     setFrameImageUploadError("");
     try {
-      const result = await onUploadFrameImage(frameImageFile, {
+      const preparedImage = await prepareFrameImage(
+        frameImageFile,
+        cropZoom,
+        cropX,
+        cropY,
+      );
+      const result = await onUploadFrameImage(preparedImage, {
         brand: catalogueSearch.brand.trim(),
         reference: catalogueSearch.reference.trim(),
         model: catalogueSearch.model?.trim() || undefined,
@@ -806,9 +1625,10 @@ export function OpticianInventory({
       setFrameImageUploadError("");
     } catch (reason) {
       setFrameImageUploadError(
-        reason instanceof Error
+        reason instanceof Error &&
+          reason.message === "Renseignez la marque et la référence avant d’importer l’image."
           ? reason.message
-          : "Impossible d’importer cette image. Réessayez.",
+          : "Impossible de préparer ou d’importer cette image. Vérifiez le fichier et réessayez.",
       );
     } finally {
       setFrameImageUploading(false);
@@ -824,8 +1644,176 @@ export function OpticianInventory({
     }
   }
 
+  async function createWithSelectedImage(createAnother = false) {
+    if (selectedExternalImage) {
+      if (!confirmExternalImageRights) {
+        setFrameImageUploadError("Confirmez votre droit d’utiliser cette image.");
+        return;
+      }
+      const brand = catalogueSearch.brand?.trim();
+      const reference = catalogueSearch.reference?.trim();
+      if (!brand || !reference) {
+        setFrameImageUploadError("Renseignez la marque et la référence avant d’utiliser cette image.");
+        return;
+      }
+      setFrameImageUploading(true);
+      setFrameImageUploadError("");
+      try {
+        const imageUrl = selectedExternalImage.originalImageUrl || selectedExternalImage.imageUrl;
+        if (!imageUrl.startsWith("https://")) {
+          throw new Error("Image source indisponible.");
+        }
+        const response = await fetch(imageUrl, {
+          mode: "cors",
+          credentials: "omit",
+        });
+        if (!response.ok) throw new Error("Image source indisponible.");
+        const blob = await response.blob();
+        if (
+          !["image/jpeg", "image/png", "image/webp"].includes(blob.type) ||
+          blob.size > 10 * 1024 * 1024
+        ) {
+          throw new Error("Format d’image non pris en charge.");
+        }
+        const sourceFile = new File([blob], "image-selectionnee", {
+          type: blob.type,
+        });
+        const imageFile = await prepareFrameImage(sourceFile, 1, 50, 50);
+        const uploaded = await onUploadFrameImage(imageFile, {
+          brand,
+          reference,
+          model: catalogueSearch.model?.trim() || undefined,
+          color: catalogueSearch.color?.trim() || undefined,
+          ean: catalogueSearch.ean?.trim() || undefined,
+          visibility: "PRIVATE",
+        });
+        setUploadedFrameImage(uploaded);
+        setSelectedFrameImage(uploaded);
+        await createStock(null, uploaded.id, createAnother);
+      } catch {
+        setFrameImageUploadError(safeImageSearchError());
+      } finally {
+        setFrameImageUploading(false);
+      }
+      return;
+    }
+
+    if (selectedFrameImage) {
+      await createStock(null, selectedFrameImage.id, createAnother);
+      return;
+    }
+    if (catalogueSelection) {
+      await createStock(catalogueSelection, null, createAnother);
+    }
+  }
+
+  async function addStockToDuplicate() {
+    if (!duplicateStock || !onReceiveStock) return;
+    if (!Number.isInteger(initialQty) || initialQty < 1) {
+      setDuplicateError("La quantité à ajouter doit être au moins égale à 1.");
+      return;
+    }
+    if (!isPurchasePriceValid) {
+      setDuplicateError("Le prix d’achat doit être un montant valide.");
+      return;
+    }
+    setSubmitting(true);
+    setDuplicateError("");
+    try {
+      await onReceiveStock(String(duplicateStock.id), {
+        quantite: initialQty,
+        ...(purchasePrice
+          ? { cout_unitaire: normalizeSellingPrice(purchasePrice) }
+          : {}),
+        note: "Ajout depuis la création d’un article déjà existant.",
+      });
+      setCreatedStockToast(duplicateStock);
+      setCreatedStockToastMessage("Stock ajouté");
+      setNewStockOpen(false);
+      setCatalogueStep(false);
+      setDuplicateStock(null);
+    } catch {
+      setDuplicateError("Impossible d’ajouter le stock à l’article existant. Réessayez.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function startImageSelection(createAnother = false) {
+    catalogueSearchRequestId.current += 1;
+    externalSearchRequestId.current += 1;
+    paidSearchRequestId.current += 1;
+    const initialSearch: CatalogueImageSearch = {
+      brand: frameBrand.trim(),
+      reference: frameReference.trim() || frameBrandReference.trim(),
+      model: frameModel.trim(),
+      color: frameColor.trim(),
+      ean: frameBarcode.trim(),
+    };
+    setCatalogueSearch(initialSearch);
+    setCatalogueSuggestions([]);
+    setPrivateImageSuggestions([]);
+    setCatalogueSelection(null);
+    setSelectedFrameImage(null);
+    setExternalSelection(null);
+    setPaidSelection(null);
+    setExternalSuggestions([]);
+    setExternalProviders([]);
+    setExternalWarnings([]);
+    setExternalError("");
+    setExternalStep(false);
+    setPaidSuggestions([]);
+    setPaidError("");
+    setPaidSearchStarted(false);
+    setExternalSearching(false);
+    setPaidSearching(false);
+    setCatalogueError("");
+    setStockSubmitError("");
+    setImageTab("photo");
+    setConfirmExternalImageRights(false);
+    setCreateAnotherAfterImage(createAnother);
+    setCatalogueStep(true);
+  }
+
+  function hasStockDraft() {
+    return Boolean(
+      sellingPrice ||
+        purchasePrice ||
+        frameBrandReference ||
+        frameBrand ||
+        frameModel ||
+        frameReference ||
+        frameColor ||
+        frameBarcode ||
+        frameCalibre ||
+        frameBridge ||
+        frameTemple ||
+        frameSize ||
+        rightPower ||
+        leftPower ||
+        frameImageFile ||
+        uploadedFrameImage ||
+        selectedFrameImage ||
+        catalogueSelection ||
+        articleType !== "VERRE_VUE" ||
+        lensDesign !== "SIMPLE" ||
+        lensTreatment !== "BLEU" ||
+        frameAge !== "ADULTE" ||
+        frameSex !== "MIXTE" ||
+        initialQty !== 10 ||
+        initialThreshold !== 3 ||
+        selectedLocationId !== String(locations[0]?.id ?? ""),
+    );
+  }
+
   async function closeNewStockModal() {
     if (frameImageUploading) return;
+    if (
+      hasStockDraft() &&
+      !window.confirm("Les informations saisies seront perdues. Fermer sans enregistrer ?")
+    ) {
+      return;
+    }
     try {
       await discardUploadedFrameImage();
       clearFrameImageFilePreview();
@@ -833,18 +1821,17 @@ export function OpticianInventory({
       setSelectedFrameImage(null);
       setNewStockOpen(false);
       setCatalogueStep(false);
-    } catch (reason) {
-      setFrameImageUploadError(
-        reason instanceof Error
-          ? reason.message
-          : "Impossible d’annuler l’import. Réessayez.",
-      );
+      setCreateAnotherAfterImage(false);
+    } catch {
+      setFrameImageUploadError("Impossible d’annuler l’import de cette image. Réessayez.");
     }
   }
+  closeNewStockModalRef.current = closeNewStockModal;
 
   async function createStock(
     selection: typeof catalogueSelection,
     frameImageUploadId: string | null = null,
+    createAnother = false,
   ) {
     if (stockSubmitLock.current) return;
     stockSubmitLock.current = true;
@@ -854,6 +1841,9 @@ export function OpticianInventory({
       if (!isPurchasePriceValid) {
         throw new Error('Le coût d’achat doit être un montant TND valide à trois décimales maximum.');
       }
+      if (isLensItem && !lensPowersValid) {
+        throw new Error("Les puissances doivent être comprises entre −20,00 et +20,00 par pas de 0,25.");
+      }
       if (
         uploadedFrameImage &&
         uploadedFrameImage.id !== frameImageUploadId
@@ -861,7 +1851,7 @@ export function OpticianInventory({
         await discardUploadedFrameImage();
       }
       creationRequestId.current ??= crypto.randomUUID();
-      await onCreateStock({
+      const created = await onCreateStock({
         emplacement_id: selectedLocationId,
         type_article: articleType,
         ...(isLensItem
@@ -874,9 +1864,24 @@ export function OpticianInventory({
           : articleType === "MONTURE"
             ? {
               marque_reference: frameBrandReference.trim(),
+            marque: frameBrand.trim() || undefined,
+            modele: frameModel.trim() || undefined,
+            reference: frameReference.trim() || undefined,
+            couleur: frameColor.trim() || undefined,
+            code_couleur: frameColorCode.trim() || undefined,
+            code_barres: frameBarcode.trim() || undefined,
+            calibre_mm: frameCalibre ? Number(frameCalibre) : undefined,
+            pont_mm: frameBridge ? Number(frameBridge) : undefined,
+            branche_mm: frameTemple ? Number(frameTemple) : undefined,
               age_monture: frameAge,
               public_cible: frameSex,
-              taille_monture: frameSize.trim(),
+              taille_monture:
+                frameSize.trim() ||
+                formaterDimensions(
+                  Number(frameCalibre) || null,
+                  Number(frameBridge) || null,
+                  Number(frameTemple) || null,
+                ),
             }
             : { marque_reference: frameBrandReference.trim() }),
         ...(selection
@@ -897,7 +1902,12 @@ export function OpticianInventory({
           ? { prix_achat: normalizeSellingPrice(purchasePrice) }
           : {}),
       });
-      setNewStockOpen(false);
+      const createdRecord =
+        created && typeof created === "object"
+          ? (created as Record<string, unknown>)
+          : {};
+      setCreatedStockToast(createdRecord);
+      setCreatedStockToastMessage("Article créé");
       setCatalogueStep(false);
       setCatalogueSelection(null);
       setSelectedFrameImage(null);
@@ -910,13 +1920,52 @@ export function OpticianInventory({
       setExternalSuggestions([]);
       setExternalProviders([]);
       setExternalWarnings([]);
+      setExternalError("");
+      setExternalStep(false);
       setPaidSelection(null);
       setPaidSuggestions([]);
+      setPaidError("");
       setPaidSearchStarted(false);
       setExternalPersistenceWarning(false);
+      setConfirmExternalImageRights(false);
+      setConfirmPublicSharing(false);
+      setFrameImageVisibility("PRIVATE");
+      setFrameImageUploadError("");
+      setCatalogueError("");
       setSellingPrice("");
       setPurchasePrice("");
+      setStockSubmitError("");
       creationRequestId.current = null;
+      if (createAnother) {
+        setArticleType("VERRE_VUE");
+        setLensDesign("SIMPLE");
+        setLensTreatment("BLEU");
+        setRightPower("");
+        setLeftPower("");
+        setFrameBrandReference("");
+        resetFrameIdentity();
+        setFrameAge("ADULTE");
+        setFrameSex("MIXTE");
+        setFrameSize("");
+        setInitialQty(10);
+        setInitialThreshold(3);
+        setSelectedLocationId(String(locations[0]?.id ?? ""));
+        setCatalogueSearch({ reference: "" });
+        setCatalogueSuggestions([]);
+        setCatalogueError("");
+        setExternalError("");
+        setPaidError("");
+        setFrameImageVisibility("PRIVATE");
+        setConfirmPublicSharing(false);
+        setFrameImageUploadError("");
+        setDuplicateStock(null);
+        setDuplicateError("");
+        setImageTab("photo");
+        setCreateAnotherAfterImage(false);
+        setNewStockOpen(true);
+      } else {
+        setNewStockOpen(false);
+      }
     } catch (reason) {
       setStockSubmitError(
         reason instanceof Error
@@ -1166,62 +2215,460 @@ export function OpticianInventory({
     }
   }
 
+  function openStockMovement(
+    item: Record<string, unknown>,
+    type: string,
+    quick = false,
+  ) {
+    const location = item.location as Record<string, unknown> | undefined;
+    const physicalQty = Number(
+      optimisticQuantities[String(item.id)] ?? item.quantite_disponible ?? 0,
+    );
+    const reserved = Number(item.quantite_reservee ?? 0);
+    setMovType(type);
+    setMovQty(1);
+    setMovRef("");
+    setMovNote("");
+    setMovementCost("");
+    setMovementError("");
+    setTransferLocationId("");
+    setMovementModal({
+      stockId: String(item.id),
+      productTitle: inventoryItemTitle(item),
+      currentQty: physicalQty,
+      currentAvailable: Number(item.disponible_reel ?? physicalQty - reserved),
+      currentReserved: reserved,
+      locationId: String(item.emplacement_id ?? location?.id ?? ""),
+      quick,
+    });
+  }
+
+  async function searchScannedBarcode() {
+    const ean = searchTerm.replace(/\s/g, "");
+    if (!/^\d{8,14}$/.test(ean) || !barcodeSearchCallback.current) return;
+    barcodeSearchTerm.current = ean;
+    setSearchTerm(ean);
+    setInventorySearchError("");
+    setInventoryLoading(true);
+    inventoryAbortController.current?.abort();
+    const requestId = ++inventorySearchRequestId.current;
+    try {
+      const item = await barcodeSearchCallback.current(ean);
+      if (requestId !== inventorySearchRequestId.current) return;
+      setRemoteInventoryData({ data: [item], meta: { totalPages: 1 } });
+      setInventoryPage(1);
+    } catch (reason) {
+      if (requestId !== inventorySearchRequestId.current) return;
+      setRemoteInventoryData({ data: [], meta: { totalPages: 1 } });
+      setInventorySearchError(
+        reason instanceof Error
+          ? reason.message
+          : "Aucun article ne correspond à ce code-barres.",
+      );
+    } finally {
+      if (requestId === inventorySearchRequestId.current) {
+        setInventoryLoading(false);
+      }
+    }
+  }
+
+  function flashStockRow(stockId: string) {
+    setRecentlyUpdatedStockId(stockId);
+    if (recentUpdateTimer.current !== null) {
+      window.clearTimeout(recentUpdateTimer.current);
+    }
+    recentUpdateTimer.current = window.setTimeout(
+      () => setRecentlyUpdatedStockId(""),
+      1400,
+    );
+  }
+
+  function currentViewState() {
+    return {
+      q: searchTerm,
+      brand: inventoryBrandFilter,
+      color: inventoryColorFilter,
+      audience: inventoryAudienceFilter,
+      location: inventoryLocationFilter,
+      type: inventoryTypeFilter,
+      sort: inventorySort,
+      order: inventorySortOrder,
+      tab: activeTab,
+    } as const;
+  }
+
+  function saveInventoryView() {
+    const key = `lunetty-inventory-view:${userId ?? "local"}`;
+    window.localStorage.setItem(
+      key,
+      writeInventoryViewState("", currentViewState()),
+    );
+    setSavedViewAvailable(true);
+  }
+
+  function applySavedInventoryView() {
+    const saved = window.localStorage.getItem(
+      `lunetty-inventory-view:${userId ?? "local"}`,
+    );
+    if (!saved) return;
+    const view = readInventoryViewState(saved);
+    setSearchTerm(view.q);
+    setInventoryBrandFilter(view.brand);
+    setInventoryColorFilter(view.color);
+    setInventoryAudienceFilter(view.audience);
+    setInventoryLocationFilter(view.location);
+    setInventoryTypeFilter(view.type);
+    setInventorySort(view.sort);
+    setInventorySortOrder(view.order);
+    setActiveTab(view.tab);
+    setInventoryPage(1);
+  }
+
+  function resetInventoryFilters() {
+    barcodeSearchTerm.current = null;
+    setSearchTerm("");
+    setInventoryBrandFilter("");
+    setInventoryColorFilter("");
+    setInventoryAudienceFilter("");
+    setInventoryLocationFilter("");
+    setInventoryTypeFilter("");
+    setInventorySort("date");
+    setInventorySortOrder("desc");
+    setActiveTab("all");
+    setInventoryPage(1);
+  }
+
+  async function toggleStockDetails(item: Record<string, unknown>) {
+    const stockId = String(item.id);
+    if (expandedStockIds.includes(stockId)) {
+      setExpandedStockIds((current) => current.filter((id) => id !== stockId));
+      return;
+    }
+    setExpandedStockIds((current) => [...current, stockId]);
+    if (expandedMovements[stockId] || expandedMovementLoading.includes(stockId)) return;
+    setExpandedMovementLoading((current) => [...current, stockId]);
+    setExpandedMovementErrors((current) => ({ ...current, [stockId]: "" }));
+    try {
+      const response = await onLoadMovements(stockId);
+      setExpandedMovements((current) => ({
+        ...current,
+        [stockId]: recordsFromResponse(response).slice(0, 5),
+      }));
+    } catch (reason) {
+      setExpandedMovementErrors((current) => ({
+        ...current,
+        [stockId]:
+          reason instanceof Error
+            ? reason.message
+            : "Impossible de charger les mouvements récents.",
+      }));
+    } finally {
+      setExpandedMovementLoading((current) =>
+        current.filter((id) => id !== stockId),
+      );
+    }
+  }
+
+  async function saveInlinePrice(stockId: string) {
+    if (!inlinePrice || inlinePrice.stockId !== stockId) return;
+    if (!isValidSellingPrice(inlinePrice.value)) {
+      setInlinePrice((current) =>
+        current ? { ...current, error: "Saisissez un prix valide." } : current,
+      );
+      return;
+    }
+    try {
+      await onUpdateStock(stockId, {
+        prix_vente: normalizeSellingPrice(inlinePrice.value),
+      });
+      flashStockRow(stockId);
+      setInlinePrice(null);
+    } catch (reason) {
+      setInlinePrice((current) =>
+        current
+          ? {
+              ...current,
+              error:
+                reason instanceof Error
+                  ? reason.message
+                  : "Impossible d’enregistrer le prix.",
+            }
+          : current,
+      );
+    }
+  }
+
+  function startIdentityEdit(item: Record<string, unknown>) {
+    const catalogueProduct =
+      item.catalogueProduct && typeof item.catalogueProduct === "object"
+        ? item.catalogueProduct as Record<string, unknown>
+        : {};
+    setIdentityDraft({
+      brand: String(item.marque ?? catalogueProduct.brand ?? ""),
+      model: String(item.modele ?? catalogueProduct.model ?? ""),
+      color: String(item.couleur ?? ""),
+    });
+    setIdentityEditError("");
+    setIdentityEditStock(item);
+  }
+
+  async function saveIdentityEdit() {
+    if (!identityEditStock) return;
+    setIdentityEditSaving(true);
+    setIdentityEditError("");
+    try {
+      await onUpdateStock(String(identityEditStock.id), {
+        marque: identityDraft.brand.trim() || null,
+        modele: identityDraft.model.trim() || null,
+        couleur: identityDraft.color.trim() || null,
+      });
+      flashStockRow(String(identityEditStock.id));
+      setIdentityEditStock(null);
+    } catch (reason) {
+      setIdentityEditError(
+        reason instanceof Error
+          ? reason.message
+          : "Impossible de compléter l’identité de cet article.",
+      );
+    } finally {
+      setIdentityEditSaving(false);
+    }
+  }
+
+  function exportSelectedRows() {
+    const selected = rawItems.filter((item) =>
+      selectedStockIds.includes(String(item.id)),
+    );
+    const escape = (value: unknown) =>
+      `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const rows = [
+      ["Marque", "Modèle", "Référence", "Emplacement", "Disponible", "Réservé"],
+      ...selected.map((item) => {
+        const location = item.location as Record<string, unknown> | undefined;
+        return [
+          item.marque,
+          item.modele,
+          item.reference ?? item.marque_reference,
+          location?.nom,
+          Number(item.quantite_disponible ?? 0) -
+            Number(item.quantite_reservee ?? 0),
+          item.quantite_reservee,
+        ];
+      }),
+    ];
+    const blob = new Blob(
+      [rows.map((row) => row.map(escape).join(";")).join("\r\n")],
+      { type: "text/csv;charset=utf-8" },
+    );
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "selection-stock-lunetty.csv";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function printStockLabel(item: Record<string, unknown>) {
+    const printWindow = window.open("", "_blank", "width=480,height=320");
+    if (!printWindow) {
+      setReceiptToast("Autorisez les fenêtres pop-up pour imprimer l’étiquette.");
+      return;
+    }
+    const escapeHtml = (value: unknown) =>
+      String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    const catalogueProduct =
+      item.catalogueProduct && typeof item.catalogueProduct === "object"
+        ? item.catalogueProduct as Record<string, unknown>
+        : {};
+    const brand = String(item.marque ?? catalogueProduct.brand ?? "");
+    const model = String(item.modele ?? catalogueProduct.model ?? "");
+    const reference = String(item.reference ?? item.code_barres ?? item.marque_reference ?? "");
+    const dimensions = formaterDimensions(
+      typeof item.calibre_mm === "number" ? item.calibre_mm : null,
+      typeof item.pont_mm === "number" ? item.pont_mm : null,
+      typeof item.branche_mm === "number" ? item.branche_mm : null,
+    );
+    const price =
+      item.prix_vente === null || item.prix_vente === undefined
+        ? "Prix non défini"
+        : formatCurrency(String(item.prix_vente), "TND");
+    printWindow.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Étiquette stock</title><style>
+      @page{size:70mm 38mm;margin:3mm}*{box-sizing:border-box}body{margin:0;font:12px Arial,sans-serif;color:#29241e}
+      article{width:64mm;min-height:32mm;border:1px solid #b9a783;border-radius:4px;padding:3mm;display:grid;align-content:space-between}
+      small{font-size:9px;color:#62594e;text-transform:uppercase;letter-spacing:.08em}h1{font-size:14px;margin:2mm 0}
+      p{margin:1mm 0;font-size:10px}strong{font-size:13px}
+      </style></head><body><article>
+        <div><small>${escapeHtml(brand)}</small><h1>${escapeHtml(model || "Modèle non renseigné")}</h1></div>
+        <p>${escapeHtml(reference)}${dimensions ? ` · ${escapeHtml(dimensions)}` : ""}</p>
+        <strong>${escapeHtml(price)}</strong>
+      </article><script>window.onload=()=>{window.focus();window.print();window.close()}</script></body></html>`);
+    printWindow.document.close();
+  }
+
+  async function undoQuickReceipt() {
+    if (!receiptUndo || !onAdjustStock) return;
+    const undo = receiptUndo;
+    setReceiptUndoError("");
+    setReceiptToast("Annulation de la réception…");
+    setOptimisticQuantities((current) => ({
+      ...current,
+      [undo.stockId]: undo.previousQuantity,
+    }));
+    try {
+      await onAdjustStock(
+        undo.stockId,
+        undo.previousQuantity,
+        "Annulation de la réception rapide",
+      );
+      flashStockRow(undo.stockId);
+      setReceiptUndo(null);
+      setReceiptToast("Réception annulée.");
+      if (receiptUndoTimer.current !== null) {
+        window.clearTimeout(receiptUndoTimer.current);
+      }
+      receiptUndoTimer.current = window.setTimeout(() => setReceiptToast(""), 3000);
+    } catch (reason) {
+      setOptimisticQuantities((current) => ({
+        ...current,
+        [undo.stockId]: undo.previousQuantity + undo.receivedQuantity,
+      }));
+      setReceiptUndoError(
+        reason instanceof Error
+          ? reason.message
+          : "Impossible d’annuler cette réception.",
+      );
+      setReceiptToast("L’annulation a échoué.");
+    }
+  }
+
+  const hasActiveInventoryFilters = Boolean(
+    searchTerm ||
+      inventoryBrandFilter ||
+      inventoryColorFilter ||
+      inventoryAudienceFilter ||
+      inventoryTypeFilter ||
+      inventoryLocationFilter ||
+      activeTab !== "all",
+  );
+  const activeInventoryFilterLabel =
+    searchTerm ||
+    inventoryBrandFilter ||
+    inventoryColorFilter ||
+    inventoryAudienceFilter ||
+    inventoryTypeFilter ||
+    inventoryLocationFilter ||
+    (activeTab === "low" ? "Stock bas" : activeTab === "out" ? "Ruptures" : "");
+  const inventoryLoadError = inventorySearchError || inventorySummaryError;
+  const retryInventoryLoad = () => {
+    setInventorySearchError("");
+    setInventorySummaryError("");
+    setRefreshToken((current) => current + 1);
+    onRetryPageData?.();
+  };
+
   return (
     <div className="opt-inventory-page">
       {/* KPI Stats Bar */}
-      <div className="opt-kpi-grid">
-        <div className="opt-kpi-card emerald-accent">
-          <div className="opt-kpi-top">
-            <span className="opt-kpi-label">Total en stock physique</span>
-            <div className="opt-kpi-icon-bubble emerald">
-              <IconInventory height={18} width={18} />
-            </div>
-          </div>
-          <div className="opt-kpi-value">{totalOnHand} <span className="opt-kpi-unit">unités</span></div>
-          <div className="opt-kpi-footer">
-            <span className="opt-kpi-pill success">{rawItems.length} références gérées</span>
-          </div>
+      {inventoryLoadError && (
+        <div className="inventory-load-error" role="alert">
+          <span>{inventoryLoadError}</span>
+          <button className="button secondary" onClick={retryInventoryLoad} type="button">
+            Réessayer
+          </button>
         </div>
-
-        <div className="opt-kpi-card blue-accent">
-          <div className="opt-kpi-top">
-            <span className="opt-kpi-label">Quantités réservées</span>
-            <div className="opt-kpi-icon-bubble blue">
-              <IconClock height={18} width={18} />
-            </div>
-          </div>
-          <div className="opt-kpi-value">{totalReserved} <span className="opt-kpi-unit">unités</span></div>
-          <div className="opt-kpi-footer">
-            <span className="opt-kpi-pill neutral">En attente de retrait client</span>
-          </div>
+      )}
+      <div className="inventory-kpi-grid" aria-label="Résumé de l’inventaire">
+        <button
+          className="inventory-kpi-card"
+          type="button"
+          onClick={resetInventoryFilters}
+          aria-label="Afficher toutes les références"
+        >
+          <span>Références</span>
+          <strong>{summaryReferences || "Aucun article"}</strong>
+          <small>{summaryUnits} unités · {summaryReserved} réservées</small>
+        </button>
+        <button
+          className="inventory-kpi-card"
+          type="button"
+          onClick={resetInventoryFilters}
+          aria-label="Afficher les unités en stock"
+        >
+          <span>Unités en stock</span>
+          <strong>{summaryUnits || "—"}</strong>
+          <small>Stock physique toutes lignes confondues</small>
+        </button>
+        <div className="inventory-kpi-card inventory-kpi-value-card">
+          <span>Valeur du stock</span>
+          <strong>
+            Achat&nbsp;: {inventorySummary?.valeur_achat
+              ? formatCurrency(String(inventorySummary.valeur_achat), "TND")
+              : "—"}
+          </strong>
+          <small>
+            Vente&nbsp;: {inventorySummary?.valeur_vente
+              ? formatCurrency(String(inventorySummary.valeur_vente), "TND")
+              : "Non calculée"}
+          </small>
         </div>
-
-        <div className="opt-kpi-card amber-accent">
-          <div className="opt-kpi-top">
-            <span className="opt-kpi-label">Alertes stock bas</span>
-            <div className="opt-kpi-icon-bubble amber">
-              <IconAlertCircle height={18} width={18} />
-            </div>
-          </div>
-          <div className="opt-kpi-value">{lowStockItems.length}</div>
-          <div className="opt-kpi-footer">
-            <span className="opt-kpi-pill warning">Inférieur ou égal au seuil</span>
-          </div>
-        </div>
-
-        <div className="opt-kpi-card rose-accent">
-          <div className="opt-kpi-top">
-            <span className="opt-kpi-label">Ruptures de stock</span>
-            <div className="opt-kpi-icon-bubble rose">
-              <IconX height={18} width={18} />
-            </div>
-          </div>
-          <div className="opt-kpi-value">{outOfStockItems.length}</div>
-          <div className="opt-kpi-footer">
-            <span className="opt-kpi-pill danger">0 unité disponible</span>
-          </div>
-        </div>
+        <button
+          className={`inventory-kpi-card ${activeTab === "low" ? "selected" : ""}`}
+          type="button"
+          onClick={() => {
+            setActiveTab("low");
+            setInventoryPage(1);
+          }}
+          aria-pressed={activeTab === "low"}
+        >
+          <span>Stock bas</span>
+          <strong>{summaryLow || "Aucun"}</strong>
+          <small>Au seuil ou sous le seuil</small>
+        </button>
+        <button
+          className={`inventory-kpi-card ${activeTab === "out" ? "selected" : ""}`}
+          type="button"
+          onClick={() => {
+            setActiveTab("out");
+            setInventoryPage(1);
+          }}
+          aria-pressed={activeTab === "out"}
+        >
+          <span>Ruptures</span>
+          <strong>{summaryOut || "Aucune"}</strong>
+          <small>Aucun article disponible</small>
+        </button>
       </div>
+      {(receiptToast || receiptUndoError) && (
+        <div className="inventory-receipt-toast" role="status">
+          <span>{receiptUndoError || receiptToast}</span>
+          {receiptUndo && !receiptUndoError && onAdjustStock && (
+            <button type="button" onClick={() => void undoQuickReceipt()}>
+              Annuler
+            </button>
+          )}
+          {receiptUndoError && receiptUndo && onAdjustStock && (
+            <button type="button" onClick={() => void undoQuickReceipt()}>
+              Réessayer
+            </button>
+          )}
+          <button
+            className="inventory-toast-close"
+            type="button"
+            aria-label="Fermer la notification"
+            onClick={() => {
+              setReceiptToast("");
+              setReceiptUndoError("");
+            }}
+          >
+            <IconX height={16} width={16} />
+          </button>
+        </div>
+      )}
 
       {/* Main Stock Table Card */}
       <div className="opt-card">
@@ -1290,10 +2737,28 @@ export function OpticianInventory({
             {canCreateStock && (
             <button
               className="button primary"
+              data-inventory-new-stock
+              aria-keyshortcuts="N"
               onClick={() => {
                 if (locations.length > 0 && !selectedLocationId) {
                   setSelectedLocationId(String(locations[0].id));
                 }
+                setArticleType("VERRE_VUE");
+                setLensDesign("SIMPLE");
+                setLensTreatment("BLEU");
+                setRightPower("");
+                setLeftPower("");
+                setFrameAge("ADULTE");
+                setFrameSex("MIXTE");
+                setFrameSize("");
+                setInitialQty(10);
+                setInitialThreshold(3);
+                setImageTab("photo");
+                setCreateAnotherAfterImage(false);
+                setDuplicateStock(null);
+                setDuplicateSearching(false);
+                setDuplicateError("");
+                setCreatedStockToast(null);
                 catalogueSearchRequestId.current += 1;
                 externalSearchRequestId.current += 1;
                 paidSearchRequestId.current += 1;
@@ -1310,6 +2775,7 @@ export function OpticianInventory({
                 clearFrameImageFilePreview();
                 setFrameImageVisibility("PRIVATE");
                 setConfirmPublicSharing(false);
+                setConfirmExternalImageRights(false);
                 setFrameImageUploadError("");
                 setExternalSuggestions([]);
                 setExternalProviders([]);
@@ -1327,6 +2793,10 @@ export function OpticianInventory({
                 setSellingPrice("");
                 setPurchasePrice("");
                 setFrameBrandReference("");
+                resetFrameIdentity();
+                setCropZoom(1);
+                setCropX(50);
+                setCropY(50);
                 setNewStockOpen(true);
               }}
               type="button"
@@ -1336,243 +2806,673 @@ export function OpticianInventory({
             )}
           </div>
         </div>
-
         <div className="opt-card-body">
           {csvError && <p className="error-message" role="alert">{csvError}</p>}
           {/* Search & Tabs */}
-          <div className="opt-filter-bar">
-            <div className="opt-search-input-wrap">
-              <IconSearch className="opt-search-icon" height={16} width={16} />
+          <div className={`inventory-search-panel${compactDensity ? " compact" : ""}`}>
+            <div className="inventory-search-row">
+              <div className="opt-search-input-wrap">
+                <IconSearch className="opt-search-icon" height={16} width={16} />
               <input
+                ref={inventorySearchInput}
                 className="opt-search-input"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Filtrer par monture, marque, SKU..."
+                onChange={(e) => {
+                  barcodeSearchTerm.current = null;
+                  setSearchTerm(e.target.value);
+                  setInventoryPage(1);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void searchScannedBarcode();
+                }}
+                aria-label="Rechercher dans le stock"
+                aria-keyshortcuts="/"
+                placeholder="Rechercher : marque, modèle, référence, couleur, code-barres…"
               />
+                {searchTerm && (
+                  <button
+                    className="inventory-search-clear"
+                    type="button"
+                    aria-label="Effacer la recherche"
+                    onClick={() => {
+                      barcodeSearchTerm.current = null;
+                      setSearchTerm("");
+                      setInventoryPage(1);
+                      inventorySearchInput.current?.focus();
+                    }}
+                  >
+                    <IconX height={16} width={16} />
+                  </button>
+                )}
+              </div>
+              <button
+                className="button secondary inventory-scan-trigger"
+                type="button"
+                onClick={() => inventorySearchInput.current?.focus()}
+                aria-label="Scanner un code-barres avec un lecteur connecté"
+                title="Un lecteur USB peut saisir le code ici puis appuyer sur Entrée"
+              >
+                <Camera size={16} aria-hidden="true" /> Scanner
+              </button>
+              <span className="inventory-shortcut-hint" aria-hidden="true">/</span>
+              {inventoryLoading && (
+                <span className="inventory-loading-indicator" role="status">
+                  Recherche…
+                </span>
+              )}
+            </div>
+            <div className="inventory-extra-filters">
+              <input
+                aria-label="Filtrer par marque"
+                value={inventoryBrandFilter}
+                onChange={(event) => {
+                  setInventoryBrandFilter(event.target.value);
+                  setInventoryPage(1);
+                }}
+                placeholder="Marque"
+              />
+              <input
+                aria-label="Filtrer par couleur"
+                value={inventoryColorFilter}
+                onChange={(event) => {
+                  setInventoryColorFilter(event.target.value);
+                  setInventoryPage(1);
+                }}
+                placeholder="Couleur"
+              />
+              <select
+                aria-label="Filtrer par emplacement"
+                value={inventoryLocationFilter}
+                onChange={(event) => {
+                  setInventoryLocationFilter(event.target.value);
+                  setInventoryPage(1);
+                }}
+              >
+                <option value="">Tous les emplacements</option>
+                {locations.map((location) => (
+                  <option key={String(location.id)} value={String(location.id)}>
+                    {String(location.nom)}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filtrer par public"
+                value={inventoryAudienceFilter}
+                onChange={(event) => {
+                  setInventoryAudienceFilter(event.target.value);
+                  setInventoryPage(1);
+                }}
+              >
+                <option value="">Tous les publics</option>
+                <option value="HOMME">Homme</option>
+                <option value="FEMME">Femme</option>
+                <option value="ENFANT">Enfant</option>
+                <option value="MIXTE">Mixte</option>
+              </select>
+              <select
+                aria-label="Trier le stock"
+                value={inventorySort}
+                onChange={(event) => {
+                  setInventorySort(event.target.value as NonNullable<InventoryFilters["tri"]>);
+                  setInventoryPage(1);
+                }}
+              >
+                <option value="pertinence">Pertinence</option>
+                <option value="marque">Marque</option>
+                <option value="modele">Modèle</option>
+                <option value="stock">Quantité en stock</option>
+                <option value="prix">Prix</option>
+                <option value="date">Date</option>
+              </select>
+              <button
+                className="button secondary small"
+                type="button"
+                aria-label={`Ordre de tri ${inventorySortOrder === "asc" ? "croissant" : "décroissant"}`}
+                onClick={() => setInventorySortOrder((order) => order === "asc" ? "desc" : "asc")}
+              >
+                {inventorySortOrder === "asc" ? "↑ Croissant" : "↓ Décroissant"}
+              </button>
             </div>
             <div className="opt-status-tabs">
               <button
                 className={`opt-tab-pill ${activeTab === "all" ? "active" : ""}`}
-                onClick={() => setActiveTab("all")}
+                onClick={() => {
+                  setActiveTab("all");
+                  setInventoryPage(1);
+                }}
                 type="button"
                 aria-pressed={activeTab === "all"}
               >
-                Tous ({rawItems.length})
+                Tous ({summaryReferences})
               </button>
               <button
                 className={`opt-tab-pill ${activeTab === "low" ? "active" : ""}`}
-                onClick={() => setActiveTab("low")}
+                onClick={() => {
+                  setActiveTab("low");
+                  setInventoryPage(1);
+                }}
                 type="button"
                 aria-pressed={activeTab === "low"}
               >
-                Stock bas ({lowStockItems.length})
+                Stock bas ({summaryLow})
               </button>
               <button
                 className={`opt-tab-pill ${activeTab === "out" ? "active" : ""}`}
-                onClick={() => setActiveTab("out")}
+                onClick={() => {
+                  setActiveTab("out");
+                  setInventoryPage(1);
+                }}
                 type="button"
                 aria-pressed={activeTab === "out"}
               >
-                Ruptures ({outOfStockItems.length})
+                Ruptures ({summaryOut})
+              </button>
+              {[
+                ["MONTURE", "Montures", Number(typeCounts.montures ?? 0)],
+                ["VERRE_VUE", "Verres de vue", Number(typeCounts.verres_vue ?? 0)],
+                ["VERRE_SOLEIL", "Verres solaires", Number(typeCounts.verres_soleil ?? 0)],
+                ["LENTILLE", "Lentilles", Number(typeCounts.lentilles ?? 0)],
+              ].map(([type, label, count]) => (
+                <button
+                  key={String(type)}
+                  className={`opt-tab-pill ${inventoryTypeFilter === type ? "active" : ""}`}
+                  type="button"
+                  aria-pressed={inventoryTypeFilter === type}
+                  onClick={() => {
+                    setInventoryTypeFilter(inventoryTypeFilter === type ? "" : String(type));
+                    setInventoryPage(1);
+                  }}
+                >
+                  {String(label)} ({Number(count)})
+                </button>
+              ))}
+            </div>
+            <div className="inventory-view-actions">
+              <button
+                className="button secondary small"
+                type="button"
+                onClick={saveInventoryView}
+              >
+                Enregistrer ma vue
+              </button>
+              {savedViewAvailable && (
+                <button
+                  className="button secondary small"
+                  type="button"
+                  onClick={applySavedInventoryView}
+                >
+                  Ma vue
+                </button>
+              )}
+              <button
+                className="button secondary small"
+                type="button"
+                onClick={() => {
+                  const compact = !compactDensity;
+                  setCompactDensity(compact);
+                  window.localStorage.setItem(
+                    `lunetty-inventory-density:${userId ?? "local"}`,
+                    compact ? "compact" : "comfortable",
+                  );
+                }}
+              >
+                {compactDensity ? "Confortable" : "Compact"}
+              </button>
+              <button
+                className={`button secondary small${groupByModel ? " active" : ""}`}
+                type="button"
+                aria-pressed={groupByModel}
+                onClick={() => setGroupByModel((grouped) => !grouped)}
+              >
+                Grouper par modèle
+              </button>
+              <details className="inventory-column-menu">
+                <summary>Colonnes</summary>
+                <div>
+                  {INVENTORY_COLUMN_KEYS.map((column) => {
+                    const labels: Record<InventoryColumnKey, string> = {
+                      location: "Emplacement",
+                      price: "Prix de vente",
+                      stock: "Stock",
+                      threshold: "Seuil",
+                      status: "État",
+                    };
+                    return (
+                      <label key={column}>
+                        <input
+                          type="checkbox"
+                          checked={visibleColumns[column]}
+                          onChange={(event) => {
+                            const next = {
+                              ...visibleColumns,
+                              [column]: event.target.checked,
+                            };
+                            setVisibleColumns(next);
+                            window.localStorage.setItem(
+                              `lunetty-inventory-columns:${userId ?? "local"}`,
+                              INVENTORY_COLUMN_KEYS.filter((key) => next[key]).join(","),
+                            );
+                          }}
+                        />
+                        {labels[column]}
+                      </label>
+                    );
+                  })}
+                </div>
+              </details>
+              <button
+                className="button secondary small"
+                type="button"
+                onClick={resetInventoryFilters}
+              >
+                Réinitialiser les filtres
               </button>
             </div>
           </div>
 
-          {filteredItems.length > 0 ? (
-            <div className="opt-table-wrap">
+          {selectedStockIds.length > 0 && !readOnly && (
+            <div className="inventory-selection-bar" role="region" aria-label="Actions sur la sélection">
+              <strong>{selectedStockIds.length} sélectionné(s)</strong>
+              <button className="button secondary small" type="button" onClick={exportSelectedRows}>
+                Exporter la sélection
+              </button>
+              {selectedStockIds.length === 1 && (() => {
+                const selected = rawItems.find((item) => String(item.id) === selectedStockIds[0]);
+                return selected ? (
+                  <button
+                    className="button secondary small"
+                    type="button"
+                    onClick={() => openStockMovement(selected, "TRANSFERT")}
+                  >
+                    Transférer
+                  </button>
+                ) : null;
+              })()}
+              <button
+                className="button secondary small"
+                type="button"
+                onClick={() => setSelectedStockIds([])}
+              >
+                Effacer la sélection
+              </button>
+            </div>
+          )}
+          {inventoryLoading && filteredItems.length === 0 ? (
+            <div className="inventory-skeleton-list" role="status" aria-label="Chargement des articles">
+              <span /><span /><span />
+            </div>
+          ) : filteredItems.length > 0 ? (
+            <div className={`opt-table-wrap${compactDensity ? " inventory-compact" : ""}`}>
               <table className="opt-table opt-inventory-table">
                 <thead>
                   <tr>
-                    <th>Article / Monture</th>
-                    <th>Emplacement</th>
-                    <th>Prix de vente</th>
-                    <th>Disponible / Réservé</th>
-                    <th>Seuil réappro.</th>
-                    <th>État</th>
-                    {!readOnly && <th style={{ textAlign: "right" }}>Actions directes</th>}
+                    {!readOnly && (
+                      <th scope="col" className="inventory-select-cell">
+                        <input
+                          type="checkbox"
+                          aria-label="Sélectionner toutes les références de cette page"
+                          checked={
+                            filteredItems.length > 0 &&
+                            filteredItems.every((item) =>
+                              selectedStockIds.includes(String(item.id)),
+                            )
+                          }
+                          onChange={(event) => {
+                            const pageIds = filteredItems.map((item) => String(item.id));
+                            setSelectedStockIds((current) =>
+                              event.target.checked
+                                ? [...new Set([...current, ...pageIds])]
+                                : current.filter((id) => !pageIds.includes(id)),
+                            );
+                          }}
+                        />
+                      </th>
+                    )}
+                    <th scope="col" aria-sort={inventorySort === "marque" ? (inventorySortOrder === "asc" ? "ascending" : "descending") : "none"}>
+                      <button
+                        className="inventory-sort-heading"
+                        type="button"
+                        onClick={() => {
+                          setInventorySort("marque");
+                          setInventorySortOrder((order) => inventorySort === "marque" && order === "asc" ? "desc" : "asc");
+                        }}
+                      >
+                        Article <span aria-hidden="true">{inventorySort === "marque" ? (inventorySortOrder === "asc" ? "↑" : "↓") : ""}</span>
+                      </button>
+                    </th>
+                    {visibleColumns.location && <th scope="col">Emplacement</th>}
+                    {visibleColumns.price && <th scope="col" aria-sort={inventorySort === "prix" ? (inventorySortOrder === "asc" ? "ascending" : "descending") : "none"}>
+                      <button className="inventory-sort-heading" type="button" onClick={() => {
+                        setInventorySort((sort) => sort === "prix" ? sort : "prix");
+                        setInventorySortOrder((order) => inventorySort === "prix" && order === "asc" ? "desc" : "asc");
+                      }}>
+                        Prix de vente <span aria-hidden="true">{inventorySort === "prix" ? (inventorySortOrder === "asc" ? "↑" : "↓") : ""}</span>
+                      </button>
+                    </th>}
+                    {visibleColumns.stock && <th scope="col" aria-sort={inventorySort === "stock" ? (inventorySortOrder === "asc" ? "ascending" : "descending") : "none"}>
+                      <button className="inventory-sort-heading" type="button" onClick={() => {
+                        setInventorySort((sort) => sort === "stock" ? sort : "stock");
+                        setInventorySortOrder((order) => inventorySort === "stock" && order === "asc" ? "desc" : "asc");
+                      }}>
+                        Stock <span aria-hidden="true">{inventorySort === "stock" ? (inventorySortOrder === "asc" ? "↑" : "↓") : ""}</span>
+                      </button>
+                    </th>}
+                    {visibleColumns.threshold && <th scope="col">Seuil</th>}
+                    {visibleColumns.status && <th scope="col">État</th>}
+                    {!readOnly && <th scope="col" className="inventory-actions-heading">Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredItems.map((item) => {
-                    const listingVar = (
-                      item.variante_annonce ?? item.store_listing_variant
-                    ) as Record<string, unknown> | undefined;
-                    const loc = item.location as Record<string, unknown> | undefined;
-
+                  {groupedItems.map((item, index) => {
+                    const id = String(item.id);
+                    const location = item.location as Record<string, unknown> | undefined;
+                    const catalogueProduct = item.catalogueProduct as Record<string, unknown> | undefined;
+                    const catalogueImage = item.catalogueImage as Record<string, unknown> | undefined;
+                    const uploadedImage = item.frameImageUpload as Record<string, unknown> | undefined;
+                    const reservedOrders: Array<Record<string, unknown>> = Array.isArray(item.articles_commande)
+                      ? item.articles_commande.filter(
+                          (line: unknown): line is Record<string, unknown> =>
+                            line !== null && typeof line === "object",
+                        )
+                      : [];
+                    const brand = String(item.marque ?? catalogueProduct?.brand ?? "");
+                    const model = String(item.modele ?? catalogueProduct?.model ?? "");
                     const title = inventoryItemTitle(item);
-                    const sku = String(
-                      item.marque_reference || listingVar?.reference_magasin || "—",
+                    const reference = String(item.reference ?? item.code_barres ?? item.marque_reference ?? "—");
+                    const imageUrl = String(catalogueImage?.imageUrl ?? uploadedImage?.imageUrl ?? "");
+                    const size = formaterDimensions(
+                      typeof item.calibre_mm === "number" ? item.calibre_mm : null,
+                      typeof item.pont_mm === "number" ? item.pont_mm : null,
+                      typeof item.branche_mm === "number" ? item.branche_mm : null,
                     );
                     const physicalQty = Number(item.quantite_disponible ?? 0);
                     const reserved = Number(item.quantite_reservee ?? 0);
-                    const qty = Number(
-                      item.disponible_reel ?? physicalQty - reserved,
-                    );
+                    const available = Number(item.disponible_reel ?? physicalQty - reserved);
                     const threshold = Number(item.seuil_reapprovisionnement ?? 0);
-                    const hasCatalogueImage = Boolean(item.catalogueImageId);
-                    const hasUploadedImage = Boolean(item.frameImageUploadId);
-
-                    const isOut = qty <= 0;
-                    const isLow = !isOut && qty <= threshold;
+                    const isOut = available <= 0;
+                    const isLow = !isOut && threshold > 0 && available <= threshold;
+                    const isFrame = item.type_article === "MONTURE";
+                    const isLens = item.type_article === "VERRE_VUE" || item.type_article === "VERRE_SOLEIL";
+                    const groupLabel = `${brand || "Marque non renseignée"} · ${model || "Modèle non renseigné"}`;
+                    const previous = groupedItems[index - 1];
+                    const previousBrand = String(previous?.marque ?? (previous?.catalogueProduct as Record<string, unknown> | undefined)?.brand ?? "");
+                    const previousModel = String(previous?.modele ?? (previous?.catalogueProduct as Record<string, unknown> | undefined)?.model ?? "");
+                    const groupChanged = groupByModel && (!previous || brand !== previousBrand || model !== previousModel);
+                    const audienceLabels: Record<string, string> = {
+                      HOMME: "Homme",
+                      FEMME: "Femme",
+                      ENFANT: "Enfant",
+                      MIXTE: "Mixte",
+                    };
+                    const articleDetail = isFrame
+                      ? [item.couleur, size, item.age_monture, audienceLabels[String(item.public_cible ?? "")]]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : "";
+                    const groupTotal = groupChanged
+                      ? groupedItems
+                          .filter((candidate) =>
+                            String(candidate.marque ?? (candidate.catalogueProduct as Record<string, unknown> | undefined)?.brand ?? "") === brand &&
+                            String(candidate.modele ?? (candidate.catalogueProduct as Record<string, unknown> | undefined)?.model ?? "") === model,
+                          )
+                          .reduce((sum, candidate) => sum + Number(candidate.quantite_disponible ?? 0), 0)
+                      : 0;
 
                     return (
-                      <tr key={item.id as string}>
-                        <td data-label="Article / Monture">
-                          <div className="opt-table-cell-title">
-                            <strong>{title}</strong>
-                            <span className="opt-table-cell-sub">{sku}</span>
-                            {item.type_article === "MONTURE" && (
-                              <span className="opt-table-cell-sub">
-                                {hasCatalogueImage
-                                  ? "Image vérifiée du catalogue"
-                                  : hasUploadedImage
-                                    ? "Image de boutique associée"
-                                    : "Aucune image"}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td data-label="Emplacement">
-                          <span className="opt-location-chip">{String(loc?.nom || "Boutique")}</span>
-                        </td>
-                        <td data-label="Prix de vente">
-                          <div className="opt-row-action-group">
-                            <strong>
-                              {typeof item.prix_vente === "string" ||
-                              typeof item.prix_vente === "number"
-                                ? formatCurrency(item.prix_vente, "TND")
-                                : "Non défini"}
-                            </strong>
-                            {!readOnly && (
-                              <button
-                                className="button secondary small"
-                                onClick={() =>
-                                  setPriceModal({
-                                    stockId: String(item.id),
-                                    title,
-                                    price:
-                                      item.prix_vente === null ||
-                                      item.prix_vente === undefined
-                                        ? ""
-                                        : String(item.prix_vente),
-                                  })
+                      <Fragment key={id}>
+                        {groupChanged && (
+                          <tr className="inventory-group-heading">
+                            <th colSpan={inventoryColumnSpan} scope="rowgroup">
+                              {groupLabel}<span>{groupTotal} unités</span>
+                            </th>
+                          </tr>
+                        )}
+                        <tr className={recentlyUpdatedStockId === id ? "inventory-stock-updated" : ""}>
+                          {!readOnly && (
+                            <td className="inventory-select-cell" data-label="Sélection">
+                              <input
+                                type="checkbox"
+                                aria-label={`Sélectionner ${title}`}
+                                checked={selectedStockIds.includes(id)}
+                                onChange={(event) =>
+                                  setSelectedStockIds((current) =>
+                                    event.target.checked
+                                      ? [...current, id]
+                                      : current.filter((selectedId) => selectedId !== id),
+                                  )
                                 }
+                              />
+                            </td>
+                          )}
+                          <td data-label="Article" className="inventory-article-cell">
+                            <button
+                              className="inventory-expand-button"
+                              type="button"
+                              aria-label={`${expandedStockIds.includes(id) ? "Réduire" : "Développer"} les détails de ${title}`}
+                              aria-expanded={expandedStockIds.includes(id)}
+                              onClick={() => void toggleStockDetails(item)}
+                            >
+                              {expandedStockIds.includes(id) ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                            </button>
+                            {imageUrl ? (
+                              <button
+                                className="inventory-thumbnail"
                                 type="button"
+                                aria-label={`Agrandir la photo de ${title}`}
+                                onClick={() => setZoomImage(imageUrl)}
                               >
-                                {item.prix_vente === null ||
-                                item.prix_vente === undefined
-                                  ? "Définir"
-                                  : "Modifier"}
+                                <Image src={imageUrl} alt="" width={56} height={56} unoptimized />
+                              </button>
+                            ) : (
+                              <div className="inventory-thumbnail inventory-thumbnail-empty" aria-label="Sans photo">
+                                <IconInventory height={22} width={22} />
+                                <span>Sans photo</span>
+                              </div>
+                            )}
+                            <div className="inventory-article-copy">
+                              {isFrame ? (
+                                <>
+                                  <span className="inventory-brand">{highlightInventoryText(brand || "Marque non renseignée", searchTerm)}</span>
+                                  {brand && model ? (
+                                    <strong className="inventory-model">{highlightInventoryText(model, searchTerm)}</strong>
+                                  ) : (
+                                    <strong className="inventory-model">Modèle non renseigné</strong>
+                                  )}
+                                  <div className="inventory-identity-line">
+                                    <code>{highlightInventoryText(reference, searchTerm)}</code>
+                                    {String(item.couleur ?? "") && <span className="inventory-color-chip">{String(item.couleur)}</span>}
+                                    {String(item.code_couleur ?? "") && <span className="inventory-color-code">{String(item.code_couleur)}</span>}
+                                    {size && <span>{size}</span>}
+                                  </div>
+                                  {articleDetail && (
+                                    <div className="inventory-article-tags">
+                                      {String(item.age_monture ?? "") && <span>{String(item.age_monture) === "ENFANT" ? "Enfant" : "Adulte"}</span>}
+                                      {audienceLabels[String(item.public_cible ?? "")] && <span>{audienceLabels[String(item.public_cible)]}</span>}
+                                      {String(item.taille_monture ?? "") && <span>Taille {String(item.taille_monture)}</span>}
+                                    </div>
+                                  )}
+                                  {(!brand || !model) && !readOnly && (
+                                    <button
+                                      className="inventory-complete-link"
+                                      type="button"
+                                      onClick={() => startIdentityEdit(item)}
+                                    >
+                                      Compléter
+                                    </button>
+                                  )}
+                                </>
+                              ) : isLens ? (
+                                <>
+                                  <span className="inventory-brand">{highlightInventoryText(item.type_article === "VERRE_VUE" ? "VERRES DE VUE" : "VERRES SOLAIRES", searchTerm)}</span>
+                                  <strong className="inventory-model">
+                                    {item.type_article === "VERRE_VUE" ? "Verres de vue" : "Verres solaires"} · {item.conception_verre === "PROGRESSIF" ? "Progressif" : "Simple"}
+                                  </strong>
+                                  <span className="inventory-article-sub">
+                                    {item.traitement_verre === "BLEU" ? "Filtre lumière bleue" : item.traitement_verre === "PHOTO" ? "Photochromique" : item.traitement_verre === "PHOTO_HYBRIDE" ? "Photochromique hybride" : ""}
+                                  </span>
+                                  <div className="inventory-article-tags">
+                                    <span>OD {formatInventoryPower(item.puissance_droite)}</span>
+                                    <span>OG {formatInventoryPower(item.puissance_gauche)}</span>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="inventory-brand">{title}</span>
+                                  <strong className="inventory-model">{reference}</strong>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                          {visibleColumns.location && <td data-label="Emplacement">
+                            <span className="opt-location-chip">
+                              {String(location?.nom || "Boutique")}
+                              {String(location?.code ?? "") && <small>{String(location?.code ?? "")}</small>}
+                            </span>
+                          </td>}
+                          {visibleColumns.price && <td data-label="Prix de vente">
+                            {inlinePrice?.stockId === id ? (
+                              <div className="inventory-inline-price">
+                                <input
+                                  autoFocus
+                                  type="text"
+                                  inputMode="decimal"
+                                  aria-label={`Prix de vente de ${title}`}
+                                  value={inlinePrice.value}
+                                  aria-invalid={Boolean(inlinePrice.error)}
+                                  onChange={(event) => setInlinePrice({ stockId: id, value: event.target.value, error: "" })}
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Enter") void saveInlinePrice(id);
+                                    if (event.key === "Escape") setInlinePrice(null);
+                                  }}
+                                />
+                                <button type="button" onClick={() => void saveInlinePrice(id)}>OK</button>
+                                {inlinePrice.error && <small role="alert">{inlinePrice.error}</small>}
+                              </div>
+                            ) : (
+                              <button
+                                className="inventory-price-button"
+                                type="button"
+                                disabled={readOnly}
+                                aria-label={`Modifier le prix de vente de ${title}`}
+                                onClick={() => setInlinePrice({ stockId: id, value: String(item.prix_vente ?? ""), error: "" })}
+                              >
+                                <strong>{item.prix_vente === null || item.prix_vente === undefined ? "Prix à définir" : formatCurrency(item.prix_vente as string | number, "TND")}</strong>
+                                {!readOnly && <Pencil size={14} aria-hidden="true" />}
                               </button>
                             )}
-                          </div>
-                        </td>
-                        <td data-label="Disponible">
-                          <span className={`opt-qty-badge ${isOut ? "out" : isLow ? "low" : "ok"}`}>
-                            {qty} / {reserved}
-                          </span>
-                          <small className="opt-reserved-val">
-                            {physicalQty} en main
-                          </small>
-                        </td>
-                        <td data-label="Seuil réappro.">
-                          {readOnly ? threshold : (
-                            <button
-                              className="opt-threshold-btn"
-                              onClick={() => setEditThresholdModal({
-                                stockId: String(item.id),
-                                productTitle: title,
-                                threshold,
-                              })}
-                              type="button"
-                              title="Modifier le seuil d'alerte"
-                            >
-                              {threshold} ✎
-                            </button>
-                          )}
-                        </td>
-                        <td data-label="État">
-                          {isOut ? (
-                            <span className="opt-status-pill badge-rose">Rupture</span>
-                          ) : isLow ? (
-                            <span className="opt-status-pill badge-amber">Stock bas</span>
-                          ) : (
-                            <span className="opt-status-pill badge-emerald">OK</span>
-                          )}
-                        </td>
-                        {!readOnly && (
-                          <td data-label="Actions" style={{ textAlign: "right" }}>
-                            <div className="opt-row-action-group">
-                              {item.type_article === "MONTURE" && (
-                                <button
-                                  className="button secondary small"
-                                  type="button"
-                                  onClick={() =>
-                                    openStockImageEditor(item, title)
-                                  }
-                                >
-                                  Image
-                                </button>
-                              )}
+                            {item.prix_achat !== null && item.prix_achat !== undefined && (
+                              <small className="inventory-margin">
+                                Marge {formatCurrency(String(item.marge_unitaire ?? (Number(item.prix_vente ?? 0) - Number(item.prix_achat))), "TND")}
+                              </small>
+                            )}
+                          </td>}
+                          {visibleColumns.stock && <td data-label="Stock">
+                            <div className="inventory-stock-cell" title={`Disponible réel : ${available}; ${physicalQty} en stock physique; ${reserved} réservés`}>
+                              <strong className="inventory-available">{available}</strong>
+                              <span>Disponible</span>
+                              <small>En stock {physicalQty} · Réservé {reserved}</small>
+                              <div className={`inventory-stock-meter ${isOut ? "out" : isLow ? "low" : "ok"}`} role="img" aria-label={`${available} unités disponibles par rapport au seuil ${threshold}`}>
+                                <span style={{ width: `${threshold > 0 ? Math.max(0, Math.min(100, available / threshold * 100)) : available > 0 ? 100 : 0}%` }} />
+                              </div>
+                            </div>
+                          </td>}
+                          {visibleColumns.threshold && <td data-label="Seuil">
+                            {readOnly ? threshold : (
                               <button
-                                className="button secondary small"
-                                onClick={() => {
-                                  setMovType("RECEPTION");
-                                  setMovQty(1);
-                                  setMovRef("");
-                                  setMovNote("");
-                                  setMovementCost("");
-                                  setMovementError("");
-                                  setTransferLocationId("");
-                                  setMovementModal({
-                                    stockId: String(item.id),
-                                    productTitle: title,
-                                    currentQty: physicalQty,
-                                    currentAvailable: qty,
-                                    currentReserved: reserved,
-                                    locationId: String(item.emplacement_id ?? loc?.id ?? ""),
-                                  });
-                                }}
+                                className="opt-threshold-btn"
+                                aria-label={`Modifier le seuil de ${title}`}
+                                onClick={() => setEditThresholdModal({ stockId: id, productTitle: title, threshold })}
                                 type="button"
+                              >
+                                {threshold} <Pencil size={13} aria-hidden="true" />
+                              </button>
+                            )}
+                          </td>}
+                          {visibleColumns.status && <td data-label="État">
+                            <span className={`inventory-state ${isOut ? "out" : isLow ? "low" : "ok"}`}>
+                              {isOut ? <XCircle size={16} aria-hidden="true" /> : isLow ? <AlertTriangle size={16} aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />}
+                              {isOut ? "Rupture" : isLow ? "Stock bas" : "OK"}
+                            </span>
+                          </td>}
+                          {!readOnly && (
+                            <td data-label="Actions" className="inventory-row-actions">
+                              <button
+                                className="button primary small inventory-receive-button"
+                                type="button"
+                                onClick={() => openStockMovement(item, "RECEPTION", true)}
+                                disabled={!onReceiveStock}
                               >
                                 Réceptionner
                               </button>
-                              <button
-                                className="button secondary small"
-                                type="button"
-                                onClick={() => {
-                                  setMovType("TRANSFERT");
-                                  setMovQty(1);
-                                  setMovRef("");
-                                  setMovNote("");
-                                  setMovementCost("");
-                                  setMovementError("");
-                                  setTransferLocationId("");
-                                  setMovementModal({
-                                    stockId: String(item.id),
-                                    productTitle: title,
-                                    currentQty: physicalQty,
-                                    currentAvailable: qty,
-                                    currentReserved: reserved,
-                                    locationId: String(item.emplacement_id ?? loc?.id ?? ""),
-                                  });
-                                }}
-                              >
-                                Transférer
-                              </button>
-                              <button
-                                className="button secondary small"
-                                onClick={() =>
-                                  openHistory(String(item.id), title, item)
-                                }
-                                type="button"
-                              >
-                                Fiche produit
-                              </button>
-                            </div>
-                          </td>
+                              <details className="inventory-row-menu">
+                                <summary aria-label={`Autres actions pour ${title}`}><MoreHorizontal size={19} /></summary>
+                                <div className="inventory-row-menu-content">
+                                  <button type="button" onClick={() => openStockMovement(item, "TRANSFERT")}>Transférer</button>
+                                  <button type="button" onClick={() => void toggleStockDetails(item)}>Fiche produit</button>
+                                  {isFrame && <button type="button" onClick={() => openStockImageEditor(item, title)}>Photo</button>}
+                                  <button type="button" onClick={() => openStockMovement(item, "AJUSTEMENT")}>Ajuster</button>
+                                  <button type="button" onClick={() => openHistory(id, title, item)}>Historique</button>
+                                  <button type="button" onClick={() => printStockLabel(item)}>Imprimer l’étiquette</button>
+                                </div>
+                              </details>
+                            </td>
+                          )}
+                        </tr>
+                        {expandedStockIds.includes(id) && (
+                          <tr className="inventory-expanded-row">
+                            <td colSpan={inventoryColumnSpan}>
+                              <div className="inventory-expanded-content">
+                                <div>
+                                  <strong>Détails et mouvements récents</strong>
+                                  {expandedMovementLoading.includes(id) ? (
+                                    <p role="status">Chargement des mouvements…</p>
+                                  ) : expandedMovementErrors[id] ? (
+                                    <p className="error-message" role="alert">{expandedMovementErrors[id]}</p>
+                                  ) : (expandedMovements[id] ?? []).length > 0 ? (
+                                    <ul>
+                                      {(expandedMovements[id] ?? []).map((movement, movementIndex) => (
+                                        <li key={String(movement.id ?? movementIndex)}>
+                                          <span>{getMovementTypeBadge(String(movement.type ?? "")).label}</span>
+                                          <span>{String(movement.quantite_precedente ?? "—")} → {String(movement.quantite_suivante ?? "—")}</span>
+                                          <time>{formatDate(movement.cree_le)}</time>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  ) : (
+                                    <p>Aucun mouvement récent.</p>
+                                  )}
+                                </div>
+                                <div>
+                                  <strong>Réservations</strong>
+                                  {reservedOrders.length > 0 ? (
+                                    <ul>
+                                      {reservedOrders.map((line: Record<string, unknown>, reservationIndex: number) => {
+                                        const order = line.order as Record<string, unknown> | undefined;
+                                        const statusLabels: Record<string, string> = {
+                                          EN_ATTENTE_PAIEMENT: "En attente de paiement",
+                                          PAYE: "Payée",
+                                          CONFIRME: "Confirmée",
+                                          EN_TRAITEMENT: "En traitement",
+                                          PRET_A_RETIRER: "Prête à retirer",
+                                          EXPEDIE: "Expédiée",
+                                        };
+                                        return (
+                                          <li key={String(order?.id ?? reservationIndex)}>
+                                            <span>Commande {String(order?.numero_commande ?? "—")}</span>
+                                            <span>{String(line.quantite ?? 0)} unité(s) · {statusLabels[String(order?.statut ?? "")] ?? "Active"}</span>
+                                          </li>
+                                        );
+                                      })}
+                                    </ul>
+                                  ) : (
+                                    <p>{reserved} unité(s) réservée(s), sans commande active associée.</p>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
                         )}
-                      </tr>
+                      </Fragment>
                     );
                   })}
                 </tbody>
@@ -1581,8 +3481,45 @@ export function OpticianInventory({
           ) : (
             <div className="opt-empty-state">
               <IconInventory height={36} width={36} />
-              <h4>Aucun article en inventaire</h4>
-              <p>Ajoutez votre premier produit pour commencer à suivre les stocks et les prix.</p>
+              <h4>{hasActiveInventoryFilters ? `Aucun résultat pour « ${activeInventoryFilterLabel} »` : "Aucun article en inventaire"}</h4>
+              <p>
+                {hasActiveInventoryFilters
+                  ? "Retirez un filtre ou essayez une autre marque, référence, couleur ou dimension."
+                  : "Ajoutez votre premier produit pour commencer à suivre les stocks et les prix."}
+              </p>
+              {hasActiveInventoryFilters && (
+                <button className="button secondary" type="button" onClick={resetInventoryFilters}>
+                  Réinitialiser les filtres
+                </button>
+              )}
+              {!hasActiveInventoryFilters && canCreateStock && (
+                <button className="button primary" type="button" onClick={() => document.querySelector<HTMLButtonElement>("[data-inventory-new-stock]")?.click()}>
+                  Ajouter votre première monture
+                </button>
+              )}
+            </div>
+          )}
+          {inventoryTotalPages > 1 && (
+            <div className="inventory-pagination" aria-label="Pagination du stock">
+              <button
+                className="button secondary small"
+                type="button"
+                disabled={inventoryPage <= 1}
+                onClick={() => setInventoryPage((page) => page - 1)}
+              >
+                Précédent
+              </button>
+              <span>
+                Page {inventoryPage} sur {inventoryTotalPages}
+              </span>
+              <button
+                className="button secondary small"
+                type="button"
+                disabled={inventoryPage >= inventoryTotalPages}
+                onClick={() => setInventoryPage((page) => page + 1)}
+              >
+                Suivant
+              </button>
             </div>
           )}
         </div>
@@ -1591,7 +3528,7 @@ export function OpticianInventory({
       {/* Modal: Record Stock Movement */}
       {movementModal && (
         <div className="opt-modal-overlay" onClick={() => setMovementModal(null)} role="dialog" aria-modal="true">
-          <div className="opt-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className={`opt-modal-card${movementModal.quick ? " inventory-quick-receive" : ""}`} onClick={(e) => e.stopPropagation()}>
             <div className="opt-modal-header">
               <div className="opt-modal-title-wrap">
                 <div className="opt-icon-bubble">
@@ -1626,22 +3563,24 @@ export function OpticianInventory({
                 </strong>
               </div>
 
-              <div className="field">
-                <span>Type d&apos;opération</span>
-                <select
-                  value={movType}
-                  onChange={(e) => {
-                    setMovType(e.target.value);
-                    setMovementError("");
-                  }}
-                >
-                  <option value="RECEPTION">Livraison / Réception fournisseur (+)</option>
-                  <option value="RETOUR">Retour / Reprise client (+)</option>
-                  <option value="AJUSTEMENT">Ajustement inventaire physique</option>
-                  <option value="ENDOMMAGE">Casse / Monture abîmée (-)</option>
-                  <option value="TRANSFERT">Transférer vers un autre emplacement</option>
-                </select>
-              </div>
+              {!movementModal.quick && (
+                <div className="field">
+                  <span>Type d&apos;opération</span>
+                  <select
+                    value={movType}
+                    onChange={(e) => {
+                      setMovType(e.target.value);
+                      setMovementError("");
+                    }}
+                  >
+                    <option value="RECEPTION">Livraison / Réception fournisseur (+)</option>
+                    <option value="RETOUR">Retour / Reprise client (+)</option>
+                    <option value="AJUSTEMENT">Ajustement inventaire physique</option>
+                    <option value="ENDOMMAGE">Casse / Monture abîmée (-)</option>
+                    <option value="TRANSFERT">Transférer vers un autre emplacement</option>
+                  </select>
+                </div>
+              )}
 
               {movType === "TRANSFERT" && (
                 <div className="field">
@@ -1666,6 +3605,22 @@ export function OpticianInventory({
                 </div>
               )}
 
+              {movementModal.quick && movType === "RECEPTION" && (
+                <div className="inventory-quick-steps" aria-label="Quantités rapides">
+                  {[1, 5, 10].map((quantity) => (
+                    <button
+                      key={quantity}
+                      className="button secondary"
+                      type="button"
+                      aria-pressed={movQty === quantity}
+                      onClick={() => setMovQty(quantity)}
+                    >
+                      +{quantity}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="field">
                 <span>
                   {movType === "AJUSTEMENT"
@@ -1676,6 +3631,12 @@ export function OpticianInventory({
                   type="number"
                   min={movType === "AJUSTEMENT" ? 0 : 1}
                   value={movQty}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !submitting) {
+                      event.preventDefault();
+                      event.currentTarget.closest(".opt-modal-card")?.querySelector<HTMLButtonElement>(".opt-modal-footer .button.primary")?.click();
+                    }
+                  }}
                   onChange={(e) =>
                     setMovQty(
                       Math.max(
@@ -1753,6 +3714,18 @@ export function OpticianInventory({
                     ))
                 }
                 onClick={async () => {
+                  const quickReceipt =
+                    movementModal.quick && movType === "RECEPTION";
+                  const previousQuantity = movementModal.currentQty;
+                  if (quickReceipt) {
+                    setOptimisticQuantities((current) => ({
+                      ...current,
+                      [movementModal.stockId]: optimisticReceiveQuantity(
+                        previousQuantity,
+                        movQty,
+                      ),
+                    }));
+                  }
                   setSubmitting(true);
                   try {
                     if (movType === "TRANSFERT" && onTransferStock) {
@@ -1794,8 +3767,34 @@ export function OpticianInventory({
                         note: movNote.trim() || undefined,
                       });
                     }
+                    flashStockRow(movementModal.stockId);
+                    if (quickReceipt) {
+                      if (receiptUndoTimer.current !== null) {
+                        window.clearTimeout(receiptUndoTimer.current);
+                      }
+                      setReceiptUndo({
+                        stockId: movementModal.stockId,
+                        title: movementModal.productTitle,
+                        previousQuantity,
+                        receivedQuantity: movQty,
+                      });
+                      setReceiptUndoError("");
+                      setReceiptToast(`Réception de ${movQty} unité(s) enregistrée.`);
+                      receiptUndoTimer.current = window.setTimeout(() => {
+                        setReceiptUndo(null);
+                        setReceiptToast("");
+                        setReceiptUndoError("");
+                      }, 5000);
+                    }
                     setMovementModal(null);
                   } catch (reason) {
+                    if (quickReceipt) {
+                      setOptimisticQuantities((current) => {
+                        const next = { ...current };
+                        delete next[movementModal.stockId];
+                        return next;
+                      });
+                    }
                     setMovementError(
                       reason instanceof Error
                         ? reason.message
@@ -1936,10 +3935,27 @@ export function OpticianInventory({
           }}
           role="dialog"
           aria-modal="true"
+          aria-labelledby="inventory-create-title"
         >
           <div
             className={`opt-modal-card inventory-stock-modal${catalogueStep ? " large inventory-catalogue-modal" : ""}`}
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(event) => {
+              const target = event.target as HTMLElement;
+              if (
+                !catalogueStep &&
+                event.key === "Enter" &&
+                target !== frameBarcodeInput.current &&
+                !["BUTTON", "TEXTAREA", "SELECT"].includes(target.tagName) &&
+                !(target instanceof HTMLInputElement && target.type === "range")
+              ) {
+                event.preventDefault();
+                const submit = event.currentTarget.querySelector<HTMLButtonElement>(
+                  ".opt-modal-footer .button.primary",
+                );
+                if (submit && !submit.disabled) submit.click();
+              }
+            }}
           >
             <div className="opt-modal-header">
               <div className="opt-modal-title-wrap">
@@ -1947,10 +3963,10 @@ export function OpticianInventory({
                   <IconPlus height={18} width={18} />
                 </div>
                 <div>
-                  <h3>{catalogueStep ? "Choisir une image catalogue" : "Ajouter un article au stock"}</h3>
+                  <h3 id="inventory-create-title">{catalogueStep ? "Choisir une image" : "Ajouter un article au stock"}</h3>
                   <p className="opt-modal-sub">
                     {catalogueStep
-                      ? "Sélectionnez une image vérifiée pour cette monture, ou continuez sans image."
+                      ? "Ajoutez une photo, choisissez une image vérifiée ou lancez une recherche web facultative."
                       : "Choisissez le produit, son emplacement et sa quantité."}
                   </p>
                 </div>
@@ -1959,6 +3975,7 @@ export function OpticianInventory({
                 className="opt-modal-close"
                 onClick={() => void closeNewStockModal()}
                 type="button"
+                aria-label="Fermer"
                 disabled={frameImageUploading || submitting}
               >
                 <IconX height={18} width={18} />
@@ -1967,11 +3984,12 @@ export function OpticianInventory({
 
             <div className="opt-modal-body" data-lenis-prevent>
               {catalogueStep ? (
-                <div className="catalogue-selection-step">
+                <div className={`catalogue-selection-step active-image-tab-${imageTab}`}>
                   <div className="catalogue-search-fields">
                     <label className="field">
                       <span>Marque</span>
                       <input
+                        ref={firstStockFormInput}
                         value={catalogueSearch.brand ?? ""}
                         onChange={(event) =>
                           updateCatalogueSearch("brand", event.target.value)
@@ -2031,9 +4049,86 @@ export function OpticianInventory({
                       disabled={catalogueSearching}
                       onClick={() => void searchCatalogue(catalogueSearch)}
                     >
-                      {catalogueSearching ? "Recherche…" : "Modifier la recherche"}
+                      {catalogueSearching ? "Recherche…" : "Rechercher dans le catalogue"}
                     </button>
                   </div>
+
+                  <div className="inventory-image-tabs" role="tablist" aria-label="Choisir une image">
+                    <button
+                      className={imageTab === "photo" ? "active" : ""}
+                      type="button"
+                      role="tab"
+                      aria-selected={imageTab === "photo"}
+                      onClick={() => setImageTab("photo")}
+                    >
+                      Ma photo
+                    </button>
+                    <button
+                      className={imageTab === "catalogue" ? "active" : ""}
+                      type="button"
+                      role="tab"
+                      aria-selected={imageTab === "catalogue"}
+                      onClick={() => {
+                        setImageTab("catalogue");
+                        void searchCatalogue(catalogueSearch);
+                      }}
+                    >
+                      Catalogue vérifié
+                    </button>
+                    <button
+                      className={imageTab === "web" ? "active" : ""}
+                      type="button"
+                      role="tab"
+                      aria-selected={imageTab === "web"}
+                      onClick={() => setImageTab("web")}
+                    >
+                      Recherche web
+                    </button>
+                  </div>
+
+                  {imageTab === "web" && (
+                    <>
+                      {!externalStep && !paidSearchStarted && (
+                        <section className="web-image-search-launch">
+                          <strong>Recherche lancée uniquement à votre demande</strong>
+                          <span>
+                            Les résultats sont des suggestions non vérifiées. Vérifiez la source et les droits avant utilisation.
+                          </span>
+                          <button
+                            className="button secondary"
+                            type="button"
+                            disabled={externalSearching}
+                            onClick={() => void searchExternalCatalogue(catalogueSearch)}
+                          >
+                            {externalSearching ? "Recherche…" : "Rechercher sur le web"}
+                          </button>
+                        </section>
+                      )}
+                      <label className="catalogue-public-consent external-image-rights-consent">
+                        <input
+                          type="checkbox"
+                          checked={confirmExternalImageRights}
+                          onChange={(event) => {
+                            setConfirmExternalImageRights(event.target.checked);
+                            setFrameImageUploadError("");
+                          }}
+                        />
+                        <span>Je confirme avoir le droit d’utiliser cette image.</span>
+                      </label>
+                      {selectedExternalImage && !confirmExternalImageRights && (
+                        <small className="error-message" role="alert">
+                          Confirmez votre droit d’utilisation avant de créer l’article avec cette image.
+                        </small>
+                      )}
+                      {selectedExternalImage &&
+                        (!catalogueSearch.brand?.trim() ||
+                          !catalogueSearch.reference?.trim()) && (
+                          <small className="error-message" role="alert">
+                            Renseignez la marque et la référence pour associer l’image.
+                          </small>
+                        )}
+                    </>
+                  )}
 
                   {catalogueError && (
                     <p className="error-message" role="alert">
@@ -2047,12 +4142,12 @@ export function OpticianInventory({
                   )}
                   {externalSelection && (
                     <p className="catalogue-external-selection-confirmation" role="status">
-                      Image externe sélectionnée. Elle ne sera pas enregistrée avec le stock.
+                      Image web sélectionnée. Après confirmation des droits, elle sera copiée dans l’espace privé de cette boutique.
                     </p>
                   )}
                   {paidSelection && (
                     <p className="catalogue-external-selection-confirmation" role="status">
-                      Résultat SerpApi sélectionné. Il n’est ni vérifié ni enregistré avec le stock.
+                      Image web sélectionnée. Après confirmation des droits, elle sera copiée dans l’espace privé de cette boutique.
                     </p>
                   )}
                   {catalogueSearching ? (
@@ -2073,9 +4168,10 @@ export function OpticianInventory({
                                 className="button secondary"
                                 type="button"
                                 disabled={externalSearching}
-                                onClick={() =>
-                                  void searchExternalCatalogue(catalogueSearch)
-                                }
+                                onClick={() => {
+                                  setImageTab("web");
+                                  void searchExternalCatalogue(catalogueSearch);
+                                }}
                               >
                                 Rechercher d’autres images gratuites
                               </button>
@@ -2083,9 +4179,10 @@ export function OpticianInventory({
                                 className="button secondary"
                                 type="button"
                                 disabled={paidSearching}
-                                onClick={() =>
-                                  void searchPaidCatalogue(catalogueSearch)
-                                }
+                                onClick={() => {
+                                  setImageTab("web");
+                                  void searchPaidCatalogue(catalogueSearch);
+                                }}
                               >
                                 Rechercher d’autres images
                               </button>
@@ -2171,7 +4268,7 @@ export function OpticianInventory({
                           <div className="catalogue-empty-state">
                             <strong>Aucune image vérifiée trouvée</strong>
                             <span>
-                              La recherche externe est lancée automatiquement.
+                              La recherche web est facultative et se lance depuis son onglet.
                             </span>
                           </div>
                         )
@@ -2457,6 +4554,7 @@ export function OpticianInventory({
                                           setCatalogueSelection(null);
                                           setSelectedFrameImage(null);
                                           setExternalPersistenceWarning(false);
+                                          setConfirmExternalImageRights(false);
                                         }}
                                       >
                                         {isSelected
@@ -2601,6 +4699,7 @@ export function OpticianInventory({
                                           setCatalogueSelection(null);
                                           setSelectedFrameImage(null);
                                           setExternalPersistenceWarning(false);
+                                          setConfirmExternalImageRights(false);
                                         }}
                                       >
                                         {isSelected
@@ -2621,12 +4720,21 @@ export function OpticianInventory({
                         </section>
                       )}
 
-                      <section className="catalogue-upload-option">
+                      <section
+                        className="catalogue-upload-option"
+                        onDragOver={(event) => {
+                          event.preventDefault();
+                          event.dataTransfer.dropEffect = "copy";
+                        }}
+                        onDrop={(event) => {
+                          event.preventDefault();
+                          chooseFrameImageFile(event.dataTransfer.files[0]);
+                        }}
+                      >
                         <div className="catalogue-upload-heading">
-                          <strong>Téléverser ma propre image</strong>
+                          <strong>Ma photo</strong>
                           <span>
-                            L’image sera stockée dans les fichiers de votre
-                            boutique et liée au stock créé.
+                            Déposez une photo ici, prenez-en une ou choisissez un fichier. Elle restera privée à cette boutique par défaut.
                           </span>
                         </div>
                         <label className="catalogue-upload-visibility">
@@ -2645,9 +4753,9 @@ export function OpticianInventory({
                               setFrameImageUploadError("");
                             }}
                           >
-                            <option value="PRIVATE">Privée · cette boutique uniquement</option>
+                            <option value="PRIVATE">Privée, cette boutique uniquement</option>
                             <option value="PUBLIC">
-                              Publique · soumettre à validation du catalogue partagé
+                              Publique · vérification nécessaire avant publication
                             </option>
                           </select>
                         </label>
@@ -2674,7 +4782,23 @@ export function OpticianInventory({
                           className="catalogue-upload-file-input"
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
+                          capture="environment"
+                          tabIndex={-1}
+                          aria-hidden="true"
                           aria-label="Choisir une image de monture"
+                          onChange={(event) => {
+                            chooseFrameImageFile(event.target.files?.[0]);
+                            event.currentTarget.value = "";
+                          }}
+                        />
+                        <input
+                          ref={frameImageFilePicker}
+                          className="catalogue-upload-file-input"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          aria-label="Choisir un fichier image"
                           onChange={(event) => {
                             chooseFrameImageFile(event.target.files?.[0]);
                             event.currentTarget.value = "";
@@ -2687,7 +4811,16 @@ export function OpticianInventory({
                             disabled={!canCreateStock || frameImageUploading}
                             onClick={() => frameImageInput.current?.click()}
                           >
-                            {uploadedFrameImage ? "Remplacer l’image" : "Choisir une image"}
+                            <Camera size={16} aria-hidden="true" />
+                            Prendre une photo
+                          </button>
+                          <button
+                            className="button secondary"
+                            type="button"
+                            disabled={!canCreateStock || frameImageUploading}
+                            onClick={() => frameImageFilePicker.current?.click()}
+                          >
+                            {uploadedFrameImage ? "Remplacer" : "Choisir un fichier"}
                           </button>
                           <button
                             className="button primary"
@@ -2699,22 +4832,25 @@ export function OpticianInventory({
                             }
                             onClick={() => void uploadSelectedFrameImage()}
                           >
-                            {frameImageUploading
-                              ? "Téléversement…"
-                              : uploadedFrameImage
-                                ? "Téléverser le remplacement et sélectionner"
-                                : "Téléverser et sélectionner l’image"}
+                            {frameImageUploading ? "Préparation…" : "Utiliser cette photo"}
                           </button>
                         </div>
                         {frameImageFilePreview && (
+                          <>
                           <div className="catalogue-upload-preview">
+                            <div className="catalogue-photo-crop-preview">
                             <Image
                               src={frameImageFilePreview}
                               alt="Aperçu de l’image de monture sélectionnée"
                               width={160}
                               height={120}
                               unoptimized
+                              style={{
+                                transform: `scale(${cropZoom})`,
+                                objectPosition: `${cropX}% ${cropY}%`,
+                              }}
                             />
+                            </div>
                             <div>
                               <strong>{frameImageFile?.name}</strong>
                               {uploadedFrameImage && (
@@ -2729,6 +4865,40 @@ export function OpticianInventory({
                               )}
                             </div>
                           </div>
+                          <div className="catalogue-crop-controls">
+                            <label>
+                              Zoom
+                              <input
+                                type="range"
+                                min="1"
+                                max="2"
+                                step="0.05"
+                                value={cropZoom}
+                                onChange={(event) => setCropZoom(Number(event.target.value))}
+                              />
+                            </label>
+                            <label>
+                              Recadrage horizontal
+                              <input
+                                type="range"
+                                min="0"
+                                max="100"
+                                value={cropX}
+                                onChange={(event) => setCropX(Number(event.target.value))}
+                              />
+                            </label>
+                            <label>
+                              Recadrage vertical
+                              <input
+                                type="range"
+                                min="0"
+                                max="100"
+                                value={cropY}
+                                onChange={(event) => setCropY(Number(event.target.value))}
+                              />
+                            </label>
+                          </div>
+                          </>
                         )}
                         {frameImageUploadError && (
                           <p className="catalogue-external-error" role="alert">
@@ -2736,40 +4906,50 @@ export function OpticianInventory({
                           </p>
                         )}
                         <p className="catalogue-provider-notice">
-                          Les contributions publiques ne sont pas recherchables
-                          par les autres boutiques et ne sont pas vérifiées par
-                          un administrateur avant approbation. Le téléversement
-                          n’accorde aucune licence commerciale élargie.
+                          Une photo publique ne sera visible qu’après vérification. Le téléversement ne confère pas de droits supplémentaires.
                         </p>
                       </section>
                     </>
                   )}
                 </div>
               ) : (
-                <>
-              <div className="field">
+                <div className="inventory-form-layout">
+                  <div className="inventory-form-fields">
+                    <>
+              <div className="field inventory-type-field">
                 <span>Type d’article</span>
-                <select
-                  value={articleType}
-                  onChange={(event) => setArticleType(event.target.value)}
-                >
-                  <option value="VERRE_VUE">Verres de vue</option>
-                  <option value="VERRE_SOLEIL">Verres solaires</option>
-                  <option value="LENTILLE">Lentilles de contact</option>
-                  <option value="MONTURE">Monture</option>
-                </select>
+                <div className="inventory-type-choices" role="group" aria-label="Type d’article">
+                  <button type="button" className={articleType === "MONTURE" ? "selected" : ""} aria-pressed={articleType === "MONTURE"} onClick={() => setArticleType("MONTURE")}>
+                    <Glasses size={20} aria-hidden="true" /><span>Monture</span>
+                  </button>
+                  <button type="button" className={articleType === "VERRE_VUE" ? "selected" : ""} aria-pressed={articleType === "VERRE_VUE"} onClick={() => setArticleType("VERRE_VUE")}>
+                    <Eye size={20} aria-hidden="true" /><span>Verres de vue</span>
+                  </button>
+                  <button type="button" className={articleType === "VERRE_SOLEIL" ? "selected" : ""} aria-pressed={articleType === "VERRE_SOLEIL"} onClick={() => setArticleType("VERRE_SOLEIL")}>
+                    <Sun size={20} aria-hidden="true" /><span>Verres solaires</span>
+                  </button>
+                  <button type="button" className={articleType === "LENTILLE" ? "selected" : ""} aria-pressed={articleType === "LENTILLE"} onClick={() => setArticleType("LENTILLE")}>
+                    <CircleDot size={20} aria-hidden="true" /><span>Lentilles</span>
+                  </button>
+                </div>
               </div>
 
               {articleType === "LENTILLE" && (
                 <div className="field">
                   <span>Marque ou référence de lentille</span>
                   <input
+                    ref={firstStockFormInput}
+                    id="stock-contact-reference"
+                    aria-label="Marque ou référence de lentille"
                     value={frameBrandReference}
                     onChange={(event) => setFrameBrandReference(event.target.value)}
                     maxLength={160}
                     required
+                    aria-required="true"
+                    aria-describedby={!frameBrandReference.trim() ? "stock-frame-reference-error" : undefined}
                     placeholder="Marque ou référence"
                   />
+                  {!frameBrandReference.trim() && <small id="stock-frame-reference-error" className="error-message" role="status">La marque ou référence est obligatoire.</small>}
                 </div>
               )}
 
@@ -2777,57 +4957,83 @@ export function OpticianInventory({
                 <>
                   <div className="field">
                     <span>Type de verres</span>
-                    <select
-                      value={lensDesign}
-                      onChange={(event) => setLensDesign(event.target.value)}
-                    >
-                      <option value="SIMPLE">Simple</option>
-                      <option value="PROGRESSIF">Progressif</option>
-                    </select>
+                    <div className="inventory-segmented-control" role="group" aria-label="Type de verres">
+                      <button type="button" aria-pressed={lensDesign === "SIMPLE"} className={lensDesign === "SIMPLE" ? "selected" : ""} onClick={() => setLensDesign("SIMPLE")}>Simple</button>
+                      <button type="button" aria-pressed={lensDesign === "PROGRESSIF"} className={lensDesign === "PROGRESSIF" ? "selected" : ""} onClick={() => setLensDesign("PROGRESSIF")}>Progressif</button>
+                    </div>
                   </div>
                   <div className="field">
                     <span>Traitement des verres</span>
-                    <select
-                      value={lensTreatment}
-                      onChange={(event) => setLensTreatment(event.target.value)}
-                    >
-                      <option value="BLEU">Filtre lumière bleue</option>
-                      <option value="PHOTO">Photochromique</option>
-                      <option value="PHOTO_HYBRIDE">Photochromique hybride</option>
-                    </select>
+                    <div className="inventory-segmented-control" role="group" aria-label="Traitement des verres">
+                      {[
+                        ["BLEU", "Lumière bleue"],
+                        ["PHOTO", "Photochromique"],
+                        ["PHOTO_HYBRIDE", "Photochromique hybride"],
+                      ].map(([value, label]) => (
+                        <button key={value} type="button" aria-pressed={lensTreatment === value} className={lensTreatment === value ? "selected" : ""} onClick={() => setLensTreatment(value)}>{label}</button>
+                      ))}
+                    </div>
                   </div>
                   <div className="field">
                     <span>Puissance œil droit (dioptries)</span>
                     <input
-                      type="number"
-                      step="0.25"
-                      value={rightPower}
-                      onChange={(event) => setRightPower(event.target.value)}
-                      placeholder="Ex. : -2,00"
+                      ref={firstStockFormInput}
+                      id="stock-power-right"
+                      aria-label="Puissance de l’œil droit"
+                      type="text"
+                      inputMode="decimal"
+                      aria-required="true"
+                      aria-invalid={!rightPower.trim() || !isValidLensPower(rightPower)}
+                      aria-describedby={!isValidLensPower(rightPower) ? "stock-power-right-error" : undefined}
+                      value={rightPower ? formatInventoryPower(rightPower) : ""}
+                      onChange={(event) => setRightPower(event.target.value.replace(/[−]/g, "-").replace(",", ".").replace(/[^0-9+.-]/g, ""))}
+                      placeholder="+0,50"
                     />
+                    {!rightPower.trim() && <small id="stock-power-right-error" className="error-message" role="status">La puissance de l’œil droit est obligatoire.</small>}
+                    <div className="inventory-power-steppers">
+                      <button type="button" aria-label="Diminuer la puissance de l’œil droit" onClick={() => setRightPower(stepLensPower(rightPower, -0.25))}>− 0,25</button>
+                      <button type="button" aria-label="Augmenter la puissance de l’œil droit" onClick={() => setRightPower(stepLensPower(rightPower, 0.25))}>+ 0,25</button>
+                    </div>
+                    {!!rightPower && !isValidLensPower(rightPower) && <small id="stock-power-right-error" className="error-message" role="alert">Valeur invalide : pas de 0,25 entre −20,00 et +20,00.</small>}
                   </div>
                   <div className="field">
                     <span>Puissance œil gauche (dioptries)</span>
                     <input
-                      type="number"
-                      step="0.25"
-                      value={leftPower}
-                      onChange={(event) => setLeftPower(event.target.value)}
-                      placeholder="Ex. : -1,50"
+                      id="stock-power-left"
+                      aria-label="Puissance de l’œil gauche"
+                      type="text"
+                      inputMode="decimal"
+                      aria-required="true"
+                      aria-invalid={!leftPower.trim() || !isValidLensPower(leftPower)}
+                      aria-describedby={!isValidLensPower(leftPower) ? "stock-power-left-error" : undefined}
+                      value={leftPower ? formatInventoryPower(leftPower) : ""}
+                      onChange={(event) => setLeftPower(event.target.value.replace(/[−]/g, "-").replace(",", ".").replace(/[^0-9+.-]/g, ""))}
+                      placeholder="−1,25"
                     />
-                    <small>Indiquez les valeurs comme sur l’ordonnance, avec le signe + ou −.</small>
+                    {!leftPower.trim() && <small id="stock-power-left-error" className="error-message" role="status">La puissance de l’œil gauche est obligatoire.</small>}
+                    <div className="inventory-power-steppers">
+                      <button type="button" aria-label="Diminuer la puissance de l’œil gauche" onClick={() => setLeftPower(stepLensPower(leftPower, -0.25))}>− 0,25</button>
+                      <button type="button" aria-label="Augmenter la puissance de l’œil gauche" onClick={() => setLeftPower(stepLensPower(leftPower, 0.25))}>+ 0,25</button>
+                    </div>
+                    <small>Comme sur l’ordonnance, signe + ou − inclus.</small>
+                    {!!leftPower && !isValidLensPower(leftPower) && <small id="stock-power-left-error" className="error-message" role="alert">Valeur invalide : pas de 0,25 entre −20,00 et +20,00.</small>}
                   </div>
                 </>
               ) : articleType === "MONTURE" ? (
                 <>
-                  <div className="field">
-                    <span>Marque ou référence de la monture</span>
+                  <div className="field inventory-frame-reference-field">
+                    <span>Référence ou inscription de la monture</span>
                     <div className="inventory-reference-input">
                       <input
+                        ref={firstStockFormInput}
+                        id="stock-frame-reference"
+                        aria-label="Référence ou inscription de la monture"
                         value={frameBrandReference}
-                        onChange={(event) => setFrameBrandReference(event.target.value)}
+                        onChange={(event) => handleFrameReferenceChange(event.target.value)}
                         maxLength={160}
                         placeholder="Ex. : RB5154 2000 49-21 140"
+                        aria-required="true"
+                        aria-describedby={!frameBrandReference.trim() ? "stock-frame-reference-error" : undefined}
                       />
                       <input
                         ref={referenceImageInput}
@@ -2846,7 +5052,13 @@ export function OpticianInventory({
                             if (!reference.trim()) {
                               throw new Error("Aucune référence lisible. Réessayez avec une photo plus nette.");
                             }
-                            setFrameBrandReference(reference);
+                            if (
+                              window.confirm(
+                                `Texte reconnu :\n${reference}\n\nAppliquer la référence et les dimensions reconnues ?`,
+                              )
+                            ) {
+                              handleFrameReferenceChange(reference);
+                            }
                           } catch (error) {
                             setReferenceScanError(
                               error instanceof Error
@@ -2864,9 +5076,10 @@ export function OpticianInventory({
                         disabled={scanningReference}
                         onClick={() => referenceImageInput.current?.click()}
                       >
-                        {scanningReference ? "Lecture…" : "Prendre une photo"}
+                        {scanningReference ? "Lecture…" : "Photographier l’inscription"}
                       </button>
                     </div>
+                    {!frameBrandReference.trim() && <small id="stock-frame-reference-error" className="error-message" role="status">La référence ou inscription est obligatoire.</small>}
                     <small>Photographiez l’inscription gravée sur la branche de la monture.</small>
                     {scanningReference && (
                       <small role="status">Lecture de la référence en cours…</small>
@@ -2877,35 +5090,258 @@ export function OpticianInventory({
                       </small>
                     )}
                   </div>
+                  {prefixBrandSuggestion && (
+                    <div className="inventory-frame-suggestion" role="status">
+                      <span>
+                        Marque suggérée d’après la référence : <strong>{prefixBrandSuggestion}</strong>
+                      </span>
+                      <button
+                        className="button secondary small"
+                        type="button"
+                        onClick={() => setFrameBrand(prefixBrandSuggestion)}
+                      >
+                        Utiliser cette marque
+                      </button>
+                    </div>
+                  )}
+                  <div className="field">
+                    <span>Marque</span>
+                    <input
+                      list="inventory-frame-brands"
+                      aria-label="Marque"
+                      value={frameBrand}
+                      onChange={(event) => setFrameBrand(event.target.value)}
+                      maxLength={120}
+                      placeholder="Ex. : Ray-Ban"
+                    />
+                    <datalist id="inventory-frame-brands">
+                      {brandSuggestions.map((brand) => (
+                        <option key={brand} value={brand} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div className="field">
+                    <span>Modèle</span>
+                    <input
+                      list="inventory-frame-models"
+                      aria-label="Modèle"
+                      value={frameModel}
+                      onChange={(event) => setFrameModel(event.target.value)}
+                      maxLength={160}
+                      placeholder="Ex. : Clubmaster"
+                    />
+                    <datalist id="inventory-frame-models">
+                      {modelSuggestions.map((model) => (
+                        <option key={model} value={model} />
+                      ))}
+                    </datalist>
+                    {catalogueProposal && (
+                      <div className="inventory-frame-suggestion" role="status">
+                        <span>
+                          Catalogue : {catalogueProposal.modele || "Modèle non renseigné"}
+                          {catalogueProposal.couleur
+                            ? ` · ${catalogueProposal.couleur}`
+                            : ""}
+                        </span>
+                        <button
+                          className="button secondary small"
+                          type="button"
+                          onClick={() => {
+                            if (catalogueProposal.modele) {
+                              setFrameModel(catalogueProposal.modele);
+                            }
+                            if (catalogueProposal.couleur) {
+                              setFrameColor(catalogueProposal.couleur);
+                            }
+                            if (catalogueProposal.code_couleur) {
+                              setFrameColorCode(catalogueProposal.code_couleur);
+                            }
+                          }}
+                        >
+                          Appliquer la suggestion
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="field">
+                    <span>Référence</span>
+                    <input
+                      value={frameReference}
+                      aria-label="Référence de la monture"
+                      onChange={(event) => handleFrameReferenceIdentityChange(event.target.value)}
+                      maxLength={160}
+                      placeholder="Ex. : RB 5154"
+                    />
+                  </div>
+                  <div className="form-grid">
+                    <div className="field">
+                      <span>Couleur</span>
+                      <input
+                        list="inventory-frame-colors"
+                        aria-label="Couleur"
+                        value={frameColor}
+                        onChange={(event) => setFrameColor(event.target.value)}
+                        maxLength={100}
+                        placeholder="Ex. : écaille"
+                      />
+                      <datalist id="inventory-frame-colors">
+                        {colorSuggestions.map((color) => (
+                          <option key={color} value={color} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div className="field">
+                      <span>Code couleur</span>
+                      <input
+                        value={frameColorCode}
+                        aria-label="Code couleur"
+                        onChange={(event) => setFrameColorCode(event.target.value)}
+                        maxLength={60}
+                        placeholder="Ex. : 2000"
+                      />
+                    </div>
+                    <div className="field">
+                      <span>Code-barres (EAN)</span>
+                      <input
+                        ref={frameBarcodeInput}
+                        id="stock-frame-barcode"
+                        value={frameBarcode}
+                        onChange={(event) => setFrameBarcode(event.target.value.replace(/\D/g, "").slice(0, 14))}
+                        inputMode="numeric"
+                        maxLength={14}
+                        placeholder="8 à 14 chiffres"
+                        aria-invalid={!isFrameBarcodeValid}
+                        aria-describedby={frameBarcode && !isFrameBarcodeValid ? "stock-frame-barcode-error" : undefined}
+                      />
+                      <button
+                        className="button secondary"
+                        type="button"
+                        aria-label="Scanner ou saisir le code-barres"
+                        onClick={() => frameBarcodeInput.current?.focus()}
+                      >
+                        Scanner (lecteur USB)
+                      </button>
+                      {frameBarcode && !isFrameBarcodeValid && (
+                        <small id="stock-frame-barcode-error" className="error-message" role="alert">
+                          Le code EAN doit contenir de 8 à 14 chiffres.
+                        </small>
+                      )}
+                    </div>
+                  </div>
+                  {duplicateSearching && (
+                    <small className="catalogue-search-status" role="status">
+                      Vérification d’un article déjà présent…
+                    </small>
+                  )}
+                  {duplicateStock && (
+                    <section className="inventory-duplicate-notice" role="status">
+                      <strong>Un article correspondant existe déjà</strong>
+                      <span>
+                        {String(duplicateStock.marque ?? frameBrand)}{" "}
+                        {String(duplicateStock.modele ?? "")} · Réf.{" "}
+                        {String(duplicateStock.reference ?? frameReference)}{" "}
+                        {duplicateStock.couleur ? `· ${String(duplicateStock.couleur)}` : ""}
+                      </span>
+                      <small>
+                        Disponible :{" "}
+                        {Math.max(
+                          0,
+                          Number(duplicateStock.quantite_disponible ?? 0) -
+                            Number(duplicateStock.quantite_reservee ?? 0),
+                        )}
+                      </small>
+                      <button
+                        className="button secondary"
+                        type="button"
+                        disabled={!onReceiveStock || submitting || initialQty < 1}
+                        onClick={() => void addStockToDuplicate()}
+                      >
+                        Ajouter du stock à l’article existant
+                      </button>
+                    </section>
+                  )}
+                  {duplicateError && (
+                    <small className="error-message" role="alert">{duplicateError}</small>
+                  )}
+                  <div className="inventory-frame-dimensions">
+                    <div className="field">
+                      <span>Calibre (mm)</span>
+                      <input
+                        type="number"
+                        aria-label="Calibre en millimètres"
+                        min={1}
+                        max={200}
+                        value={frameCalibre}
+                        onChange={(event) => setFrameCalibre(event.target.value)}
+                        placeholder="56"
+                      />
+                    </div>
+                    <div className="field">
+                      <span>Pont (mm)</span>
+                      <input
+                        type="number"
+                        aria-label="Pont en millimètres"
+                        min={1}
+                        max={100}
+                        value={frameBridge}
+                        onChange={(event) => setFrameBridge(event.target.value)}
+                        placeholder="18"
+                      />
+                    </div>
+                    <div className="field">
+                      <span>Branche (mm)</span>
+                      <input
+                        type="number"
+                        aria-label="Branche en millimètres"
+                        min={1}
+                        max={250}
+                        value={frameTemple}
+                        onChange={(event) => setFrameTemple(event.target.value)}
+                        placeholder="145"
+                      />
+                    </div>
+                  </div>
+                  {frameSuggestionError && (
+                    <small className="error-message" role="alert">
+                      {frameSuggestionError}
+                    </small>
+                  )}
                   <div className="field">
                     <span>Âge</span>
-                    <select
-                      value={frameAge}
-                      onChange={(event) => setFrameAge(event.target.value)}
-                    >
-                      <option value="ADULTE">Adulte</option>
-                      <option value="ENFANT">Enfant</option>
-                    </select>
+                    <div className="inventory-segmented-control" role="group" aria-label="Âge">
+                      {["ADULTE", "ENFANT"].map((value) => (
+                        <button key={value} type="button" aria-pressed={frameAge === value} className={frameAge === value ? "selected" : ""} onClick={() => setFrameAge(value)}>{value === "ADULTE" ? "Adulte" : "Enfant"}</button>
+                      ))}
+                    </div>
                   </div>
                   <div className="field">
                     <span>Sexe</span>
-                    <select
-                      value={frameSex}
-                      onChange={(event) => setFrameSex(event.target.value)}
-                    >
-                      <option value="MIXTE">Mixte</option>
-                      <option value="FEMME">Femme</option>
-                      <option value="HOMME">Homme</option>
-                    </select>
+                    <div className="inventory-segmented-control" role="group" aria-label="Sexe">
+                      {["HOMME", "FEMME", "MIXTE"].map((value) => (
+                        <button key={value} type="button" aria-pressed={frameSex === value} className={frameSex === value ? "selected" : ""} onClick={() => setFrameSex(value)}>{value === "HOMME" ? "Homme" : value === "FEMME" ? "Femme" : "Mixte"}</button>
+                      ))}
+                    </div>
                   </div>
                   <div className="field">
                     <span>Taille de la monture</span>
+                    <div className="inventory-size-choices" role="group" aria-label="Taille de la monture">
+                      {["S", "M", "L", "XL"].map((size) => (
+                        <button key={size} type="button" aria-pressed={frameSize === size} className={frameSize === size ? "selected" : ""} onClick={() => setFrameSize(size)}>{size}</button>
+                      ))}
+                    </div>
                     <input
                       value={frameSize}
                       onChange={(event) => setFrameSize(event.target.value)}
                       maxLength={60}
-                      placeholder="Ex. : M ou 52-18"
+                      aria-label="Taille ou dimensions personnalisées"
+                      aria-describedby={!frameSize.trim() && !(frameCalibre && frameBridge && frameTemple) ? "stock-frame-size-error" : undefined}
+                      placeholder="Autre taille ou dimensions"
                     />
+                    {!frameSize.trim() && !(frameCalibre && frameBridge && frameTemple) && (
+                      <small id="stock-frame-size-error" className="error-message" role="status">
+                        Renseignez une taille ou les trois dimensions.
+                      </small>
+                    )}
                   </div>
                 </>
               ) : null}
@@ -2913,16 +5349,25 @@ export function OpticianInventory({
               <div className="field">
                 <span>Prix de vente unitaire (TND) *</span>
                 <input
+                  id="stock-selling-price"
+                  aria-label="Prix de vente unitaire en TND"
                   type="text"
                   inputMode="decimal"
                   value={sellingPrice}
                   onChange={(event) => setSellingPrice(event.target.value)}
                   required
-                  aria-invalid={Boolean(sellingPrice) && !isSellingPriceValid}
+                  aria-required="true"
+                  aria-invalid={!isSellingPriceValid}
+                  aria-describedby={!isSellingPriceValid ? "stock-selling-price-error" : undefined}
                 />
                 <small>Prix d’une unité, dans la devise de la boutique.</small>
+                {!sellingPrice && (
+                  <small id="stock-selling-price-error" className="error-message" role="status">
+                    Le prix de vente est obligatoire.
+                  </small>
+                )}
                 {sellingPrice && !isSellingPriceValid && (
-                  <small className="error-message" role="alert">
+                  <small id="stock-selling-price-error" className="error-message" role="alert">
                     Saisissez un montant positif avec au plus trois décimales.
                   </small>
                 )}
@@ -2931,6 +5376,7 @@ export function OpticianInventory({
               <div className="field">
                 <span>Prix d’achat unitaire (TND)</span>
                 <input
+                  aria-label="Prix d’achat unitaire en TND"
                   type="text"
                   inputMode="decimal"
                   value={purchasePrice}
@@ -2943,14 +5389,24 @@ export function OpticianInventory({
                   </small>
                 )}
               </div>
+              {marginPreview && (
+                <div className="inventory-live-margin" aria-live="polite">
+                  <span>Marge estimée</span>
+                  <strong>{marginPreview.amount}</strong>
+                  <small>{marginPreview.percent} du prix de vente</small>
+                </div>
+              )}
 
               <div className="field">
                 <span>Emplacement de stockage</span>
                 <div className="inventory-location-select">
                   <select
+                    id="stock-location"
                     value={selectedLocationId}
                     onChange={(e) => setSelectedLocationId(e.target.value)}
                     required
+                    aria-required="true"
+                    aria-describedby={!selectedLocationId ? "stock-location-error" : undefined}
                   >
                     <option value="">
                       {locationsData === undefined
@@ -2986,60 +5442,10 @@ export function OpticianInventory({
                     </button>
                   )}
                 </div>
-                {selectedLocation && !newLocationOpen && !readOnly && (
-                  <div className="inventory-location-actions">
-                    <button
-                      className="button secondary"
-                      type="button"
-                      onClick={() => {
-                        setEditingLocation({
-                          id: String(selectedLocation.id),
-                          nom: String(selectedLocation.nom ?? ""),
-                          type: locationTypeValue(selectedLocation),
-                        });
-                        setNewLocationName(String(selectedLocation.nom ?? ""));
-                        setNewLocationType(locationTypeValue(selectedLocation));
-                        setNewLocationOpen(true);
-                        setLocationCrudError("");
-                      }}
-                    >
-                      Modifier cet emplacement
-                    </button>
-                    <button
-                      className="button secondary"
-                      type="button"
-                      disabled={submitting || frameImageUploading}
-                      onClick={async () => {
-                        setSubmitting(true);
-                        setLocationCrudError("");
-                        try {
-                          const updated = await onUpdateLocation(
-                            String(selectedLocation.id),
-                            { est_actif: false },
-                          );
-                          saveLocationOverride({
-                            ...selectedLocation,
-                            ...(updated && typeof updated === "object"
-                              ? (updated as Record<string, unknown>)
-                              : {}),
-                            est_actif: false,
-                          });
-                          setSelectedLocationId("");
-                          setEditingLocation(null);
-                        } catch (reason) {
-                          setLocationCrudError(reason instanceof Error ? reason.message : "Impossible de désactiver cet emplacement.");
-                        } finally {
-                          setSubmitting(false);
-                        }
-                      }}
-                    >
-                      Désactiver
-                    </button>
-                  </div>
-                )}
-                {locationCrudError && !editingLocation && (
-                  <p className="error-message" role="alert">{locationCrudError}</p>
-                )}
+                {!selectedLocationId && <small id="stock-location-error" className="error-message" role="status">Choisissez un emplacement.</small>}
+                <Link className="inventory-manage-locations-link" href="/optician/locations">
+                  Gérer les emplacements
+                </Link>
                 {newLocationOpen && typeof document !== "undefined" && createPortal(
                   <div
                     className="inventory-secondary-overlay"
@@ -3086,6 +5492,7 @@ export function OpticianInventory({
                             Nom de l’emplacement <span className="inventory-required">*</span>
                           </span>
                           <input
+                            aria-label="Quantité de départ"
                             autoFocus
                             required
                             value={editingLocation?.nom ?? newLocationName}
@@ -3174,6 +5581,7 @@ export function OpticianInventory({
                         <div className="field">
                           <span>Ajouter un type</span>
                           <input
+                            aria-label="Seuil de réapprovisionnement"
                             value={newTypeName}
                             maxLength={80}
                             onChange={(event) => setNewTypeName(event.target.value)}
@@ -3390,24 +5798,126 @@ export function OpticianInventory({
 
               <div className="field">
                 <span>Quantité de départ</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={initialQty}
-                  onChange={(e) => setInitialQty(Number(e.target.value))}
-                />
+                <div className="inventory-number-stepper">
+                  <button type="button" aria-label="Diminuer la quantité" onClick={() => setInitialQty((value) => Math.max(0, value - 1))}>−</button>
+                  <input
+                    aria-invalid={!Number.isInteger(initialQty)}
+                    aria-describedby={!Number.isInteger(initialQty) ? "stock-initial-qty-error" : undefined}
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={initialQty}
+                    onChange={(e) => setInitialQty(Math.max(0, Number(e.target.value)))}
+                  />
+                  {!Number.isInteger(initialQty) && <small id="stock-initial-qty-error" className="error-message" role="alert">La quantité doit être un nombre entier positif ou nul.</small>}
+                  <button type="button" aria-label="Augmenter la quantité" onClick={() => setInitialQty((value) => value + 1)}>+</button>
+                </div>
               </div>
 
               <div className="field">
                 <span>Seuil de réapprovisionnement (alerte)</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={initialThreshold}
-                  onChange={(e) => setInitialThreshold(Number(e.target.value))}
-                />
+                <div className="inventory-number-stepper">
+                  <button type="button" aria-label="Diminuer le seuil" onClick={() => setInitialThreshold((value) => Math.max(0, value - 1))}>−</button>
+                  <input
+                    aria-invalid={!Number.isInteger(initialThreshold)}
+                    aria-describedby={!Number.isInteger(initialThreshold) ? "stock-threshold-error" : undefined}
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={initialThreshold}
+                    onChange={(e) => setInitialThreshold(Math.max(0, Number(e.target.value)))}
+                  />
+                  {!Number.isInteger(initialThreshold) && <small id="stock-threshold-error" className="error-message" role="alert">Le seuil doit être un nombre entier positif ou nul.</small>}
+                  <button type="button" aria-label="Augmenter le seuil" onClick={() => setInitialThreshold((value) => value + 1)}>+</button>
+                </div>
+                <small>Alerte quand il reste {initialThreshold} pièce{initialThreshold === 1 ? "" : "s"}.</small>
               </div>
                 </>
+                  </div>
+                  <aside className="inventory-stock-preview" aria-live="polite">
+                    <h4>Aperçu en direct</h4>
+                    <div className="inventory-stock-preview-image">
+                      {liveFramePreviewUrl ? (
+                        <Image
+                          src={liveFramePreviewUrl}
+                          alt="Aperçu de l’image de l’article"
+                          width={240}
+                          height={160}
+                          unoptimized
+                        />
+                      ) : articleFields.frame ? (
+                        <Glasses size={34} aria-hidden="true" />
+                      ) : articleFields.lens ? (
+                        <Eye size={34} aria-hidden="true" />
+                      ) : (
+                        <CircleDot size={34} aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="inventory-stock-preview-copy">
+                      <span className="inventory-stock-preview-brand">
+                        {articleFields.frame ? frameBrand || "MARQUE" : "INVENTAIRE"}
+                      </span>
+                      <strong>
+                        {articleFields.frame
+                          ? frameModel || "Modèle non renseigné"
+                          : articleFields.lens
+                            ? `${articleType === "VERRE_SOLEIL" ? "Verres solaires" : "Verres de vue"} · ${lensDesign === "SIMPLE" ? "Simple" : "Progressif"}`
+                            : articleType === "LENTILLE"
+                              ? frameBrandReference || "Lentilles"
+                              : "Article"}
+                      </strong>
+                      <span>
+                        {articleFields.frame
+                          ? `Réf. ${frameReference || frameBrandReference || "—"}`
+                          : articleFields.lens
+                            ? (lensTreatment === "BLEU"
+                                ? "Filtre lumière bleue"
+                                : "Traitement sélectionné")
+                            : frameBrandReference || "Référence à renseigner"}
+                      </span>
+                      {articleFields.frame && (
+                        <span className="inventory-stock-preview-color">
+                          <i aria-hidden="true" />
+                          {frameColor || "Couleur"} ·{" "}
+                          {formaterDimensions(
+                            Number(frameCalibre) || null,
+                            Number(frameBridge) || null,
+                            Number(frameTemple) || null,
+                          ) || "Dimensions"}
+                        </span>
+                      )}
+                      {articleFields.frame && (
+                        <span>
+                          {frameAge === "ADULTE" ? "Adulte" : "Enfant"} ·{" "}
+                          {frameSex === "MIXTE" ? "Mixte" : frameSex === "FEMME" ? "Femme" : "Homme"} ·{" "}
+                          {frameSize || "Taille"}
+                        </span>
+                      )}
+                      {articleFields.lens && (
+                        <span>
+                          OD {rightPower ? formatInventoryPower(rightPower) : "—"} · OG{" "}
+                          {leftPower ? formatInventoryPower(leftPower) : "—"}
+                        </span>
+                      )}
+                    </div>
+                    <div className="inventory-stock-preview-footer">
+                      <strong>
+                        {isSellingPriceValid
+                          ? formatCurrency(normalizeSellingPrice(sellingPrice), "TND")
+                          : "— TND"}
+                      </strong>
+                      <span>
+                        {marginPreview ? `Marge ${marginPreview.amount} (${marginPreview.percent})` : "Marge à calculer"}
+                      </span>
+                      <span>Stock initial : {initialQty} · Seuil : {initialThreshold}</span>
+                    </div>
+                  </aside>
+                </div>
+              )}
+              {stockSubmitError && (
+                <p className="error-message catalogue-submit-error" role="alert">
+                  {stockSubmitError}
+                </p>
               )}
             </div>
 
@@ -3424,13 +5934,9 @@ export function OpticianInventory({
                   </button>
                   <button
                     className="button secondary"
-                    onClick={() => {
-                      if (selectedExternalImage) {
-                        setExternalPersistenceWarning(true);
-                        return;
-                      }
-                      void createStock(null);
-                    }}
+                    onClick={() =>
+                      void createStock(null, null, createAnotherAfterImage)
+                    }
                     type="button"
                     disabled={submitting || frameImageUploading}
                   >
@@ -3439,32 +5945,27 @@ export function OpticianInventory({
                   <button
                     className="button primary"
                     disabled={
-                      submitting ||
                       frameImageUploading ||
-                      (!catalogueSelection &&
-                        !selectedExternalImage &&
-                        !selectedFrameImage)
+                      !canCreateWithSelectedImage({
+                        hasVerifiedOrPrivateImage:
+                          Boolean(catalogueSelection || selectedFrameImage),
+                        hasWebImage: Boolean(selectedExternalImage),
+                        confirmsRights: confirmExternalImageRights,
+                        hasBrandAndReference: Boolean(
+                          catalogueSearch.brand?.trim() &&
+                            catalogueSearch.reference?.trim(),
+                        ),
+                        submitting,
+                      })
                     }
-                    onClick={() => {
-                      if (selectedFrameImage) {
-                        void createStock(null, selectedFrameImage.id);
-                        return;
-                      }
-                      if (selectedExternalImage) {
-                        setExternalPersistenceWarning(true);
-                        return;
-                      }
-                      if (catalogueSelection) void createStock(catalogueSelection);
-                    }}
+                    onClick={() =>
+                      void createWithSelectedImage(createAnotherAfterImage)
+                    }
                     type="button"
                   >
-                    {submitting
+                    {submitting || frameImageUploading
                       ? "Création…"
-                      : selectedFrameImage
-                        ? "Créer avec l’image sélectionnée"
-                        : selectedExternalImage
-                        ? "Créer sans image externe"
-                        : "Créer avec l’image sélectionnée"}
+                      : "Créer avec l’image sélectionnée"}
                   </button>
                 </>
               ) : (
@@ -3480,30 +5981,46 @@ export function OpticianInventory({
                   <button
                     className="button primary"
                     disabled={
-                      submitting ||
-                      !isStockFormValid ||
-                      !isSellingPriceValid ||
-                      !selectedLocationId
+                      !canSubmitStockForm({
+                        identityValid: isStockFormValid,
+                        sellingPriceValid: isSellingPriceValid,
+                        purchasePriceValid: isPurchasePriceValid,
+                        locationSelected: Boolean(selectedLocationId),
+                        submitting,
+                      })
                     }
                     onClick={() => {
                       if (articleType !== "MONTURE") {
                         void createStock(null);
                         return;
                       }
-                      const initialSearch = {
-                        reference: frameBrandReference.trim(),
-                      };
-                      setCatalogueSearch(initialSearch);
-                      setCatalogueSuggestions([]);
-                      setCatalogueSelection(null);
-                      setCatalogueError("");
-                      setStockSubmitError("");
-                      setCatalogueStep(true);
-                      void searchCatalogue(initialSearch);
+                      startImageSelection(false);
                     }}
                     type="button"
                   >
                     {submitting ? "Création…" : "Créer le stock"}
+                  </button>
+                  <button
+                    className="button secondary inventory-create-another"
+                    disabled={
+                      !canSubmitStockForm({
+                        identityValid: isStockFormValid,
+                        sellingPriceValid: isSellingPriceValid,
+                        purchasePriceValid: isPurchasePriceValid,
+                        locationSelected: Boolean(selectedLocationId),
+                        submitting,
+                      })
+                    }
+                    onClick={() => {
+                      if (articleType !== "MONTURE") {
+                        void createStock(null, null, true);
+                        return;
+                      }
+                      startImageSelection(true);
+                    }}
+                    type="button"
+                  >
+                    Créer et en ajouter un autre
                   </button>
                 </>
               )}
@@ -3549,11 +6066,54 @@ export function OpticianInventory({
                 </div>
               </div>
             )}
-            {stockSubmitError && (
-              <p className="error-message catalogue-submit-error" role="alert">
-                {stockSubmitError}
-              </p>
+          </div>
+        </div>
+      )}
+
+      {createdStockToast && (
+        <div className="inventory-created-toast" role="status" aria-live="polite">
+          <strong>{createdStockToastMessage}</strong>
+          <div>
+            {typeof createdStockToast.id === "string" && (
+              <button
+                type="button"
+                onClick={() =>
+                  void openHistory(
+                    String(createdStockToast.id),
+                    String(
+                      createdStockToast.modele ??
+                        createdStockToast.marque ??
+                        createdStockToast.marque_reference ??
+                        "Article",
+                    ),
+                    createdStockToast,
+                  )
+                }
+              >
+                Voir la fiche
+              </button>
             )}
+            {createdStockToast.type_article === "MONTURE" && (
+              <button
+                type="button"
+                onClick={() =>
+                  openStockImageEditor(
+                    createdStockToast,
+                    String(
+                      createdStockToast.modele ??
+                        createdStockToast.marque ??
+                        createdStockToast.marque_reference ??
+                        "Monture",
+                    ),
+                  )
+                }
+              >
+                Ajouter une photo
+              </button>
+            )}
+            <button type="button" aria-label="Fermer le message" onClick={() => setCreatedStockToast(null)}>
+              <IconX height={16} width={16} />
+            </button>
           </div>
         </div>
       )}
@@ -3872,6 +6432,7 @@ export function OpticianInventory({
                   setSubmitting(true);
                   try {
                     await onUpdateThreshold(editThresholdModal.stockId, editThresholdModal.threshold);
+                  flashStockRow(editThresholdModal.stockId);
                     setEditThresholdModal(null);
                   } finally {
                     setSubmitting(false);
@@ -3883,6 +6444,94 @@ export function OpticianInventory({
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {identityEditStock && (
+        <div
+          className="opt-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="inventory-identity-edit-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setIdentityEditStock(null);
+          }}
+        >
+          <div className="opt-modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="opt-modal-header">
+              <div className="opt-modal-title-wrap">
+                <div className="opt-icon-bubble"><Pencil size={18} /></div>
+                <div>
+                  <h3 id="inventory-identity-edit-title">Compléter l’article</h3>
+                  <p className="opt-modal-sub">Renseignez les informations manquantes de cette monture.</p>
+                </div>
+              </div>
+              <button
+                className="opt-modal-close"
+                type="button"
+                aria-label="Fermer"
+                onClick={() => setIdentityEditStock(null)}
+              >
+                <IconX height={18} width={18} />
+              </button>
+            </div>
+            <div className="opt-modal-body">
+              <label className="field">
+                <span>Marque</span>
+                <input
+                  autoFocus
+                  maxLength={120}
+                  value={identityDraft.brand}
+                  onChange={(event) => setIdentityDraft((current) => ({ ...current, brand: event.target.value }))}
+                />
+              </label>
+              <label className="field">
+                <span>Modèle</span>
+                <input
+                  maxLength={160}
+                  value={identityDraft.model}
+                  onChange={(event) => setIdentityDraft((current) => ({ ...current, model: event.target.value }))}
+                />
+              </label>
+              <label className="field">
+                <span>Couleur</span>
+                <input
+                  maxLength={100}
+                  value={identityDraft.color}
+                  onChange={(event) => setIdentityDraft((current) => ({ ...current, color: event.target.value }))}
+                />
+              </label>
+              {identityEditError && <p className="error-message" role="alert">{identityEditError}</p>}
+            </div>
+            <div className="opt-modal-footer">
+              <button className="button secondary" type="button" onClick={() => setIdentityEditStock(null)}>
+                Annuler
+              </button>
+              <button className="button primary" type="button" disabled={identityEditSaving} onClick={() => void saveIdentityEdit()}>
+                {identityEditSaving ? "Enregistrement…" : "Enregistrer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {zoomImage && (
+        <div
+          className="inventory-image-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Aperçu de la photo de l’article"
+          onClick={() => setZoomImage(null)}
+        >
+          <button type="button" aria-label="Fermer l’aperçu" onClick={() => setZoomImage(null)}>
+            <IconX height={20} width={20} />
+          </button>
+          <Image
+            src={zoomImage}
+            alt="Photo agrandie de l’article"
+            width={900}
+            height={900}
+            unoptimized
+            onClick={(event) => event.stopPropagation()}
+          />
         </div>
       )}
       {priceModal && (
@@ -3991,6 +6640,23 @@ function InventoryPriceModal({
   );
 }
 
+function highlightInventoryText(text: string, query: string) {
+  const terms = query
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!terms.length) return text;
+  const expression = new RegExp(
+    `(${terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`,
+    "gi",
+  );
+  return text.split(expression).map((part, index) =>
+    terms.some((term) => part.toLowerCase() === term.toLowerCase())
+      ? <mark key={`${part}-${index}`}>{part}</mark>
+      : part,
+  );
+}
+
 function normalizeSellingPrice(value: string): string {
   return value.trim().replace(",", ".");
 }
@@ -4051,7 +6717,14 @@ function inventoryItemTitle(item: Record<string, unknown>): string {
       HOMME: "Homme",
       MIXTE: "Mixte",
     };
-    return `Monture — ${String(item.marque_reference ?? "Sans marque")}` +
+    const identity = [
+      item.marque,
+      item.modele,
+      item.reference,
+    ]
+      .filter((value) => typeof value === "string" && value.trim())
+      .join(" ");
+    return `Monture — ${identity || String(item.marque_reference ?? "Sans marque")}` +
       ` — ${ages[String(item.age_monture)] ?? ""}` +
       ` — ${sexes[String(item.public_cible)] ?? ""}` +
       ` — Taille ${String(item.taille_monture ?? "—")}`;

@@ -24,6 +24,16 @@ const stockMutationSelect = {
   puissance_droite: true,
   puissance_gauche: true,
   marque_reference: true,
+  marque: true,
+  modele: true,
+  reference: true,
+  couleur: true,
+  code_couleur: true,
+  calibre_mm: true,
+  pont_mm: true,
+  branche_mm: true,
+  code_barres: true,
+  recherche_normalisee: true,
   age_monture: true,
   public_cible: true,
   taille_monture: true,
@@ -606,35 +616,30 @@ export class StockService {
         storeListingVariantId: listingVariantId,
         location: { magasin_id: storeId, est_actif: true },
       },
-      orderBy: { id: 'asc' },
+      orderBy: [{ location: { est_par_defaut: 'desc' } }, { id: 'asc' }],
       select: { id: true },
     });
-    let remaining = quantity;
-    const allocations: Array<{ stockId: string; quantity: number }> = [];
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      throw new BadRequestException('La quantité à réserver doit être positive.');
+    }
     for (const candidate of candidates) {
       const stock = await this.lockStock(tx, storeId, candidate.id);
       const available = stock.quantite_disponible - stock.quantite_reservee;
-      const reserved = Math.min(available, remaining);
-      if (reserved <= 0) continue;
+      if (available < quantity) continue;
       await this.writeMovement(tx, {
         stock,
         userId,
         storeId,
         type: TypeMouvementStock.RESERVE,
-        quantity: reserved,
+        quantity,
         quantityOnHand: stock.quantite_disponible,
-        quantityReserved: stock.quantite_reservee + reserved,
+        quantityReserved: stock.quantite_reservee + quantity,
         reference,
         note: 'Réservation de stock pour commande',
       });
-      allocations.push({ stockId: stock.id, quantity: reserved });
-      remaining -= reserved;
-      if (remaining === 0) break;
+      return [{ stockId: stock.id, quantity }];
     }
-    if (remaining > 0) {
-      throw new ConflictException('Le stock est insuffisant pour passer la commande.');
-    }
-    return allocations;
+    throw new ConflictException('Le stock est insuffisant pour passer la commande.');
   }
 
   async libererReservationsDansTransaction(
@@ -922,6 +927,15 @@ export class StockService {
           puissance_droite: source.puissance_droite,
           puissance_gauche: source.puissance_gauche,
           marque_reference: source.marque_reference,
+          marque: source.marque,
+          modele: source.modele,
+          reference: source.reference,
+          couleur: source.couleur,
+          code_couleur: source.code_couleur,
+          calibre_mm: source.calibre_mm,
+          pont_mm: source.pont_mm,
+          branche_mm: source.branche_mm,
+          code_barres: source.code_barres,
           age_monture: source.age_monture,
           public_cible: source.public_cible,
           taille_monture: source.taille_monture,
@@ -953,6 +967,16 @@ export class StockService {
       puissance_droite: source.puissance_droite,
       puissance_gauche: source.puissance_gauche,
       marque_reference: source.marque_reference,
+      marque: source.marque,
+      modele: source.modele,
+      reference: source.reference,
+      couleur: source.couleur,
+      code_couleur: source.code_couleur,
+      calibre_mm: source.calibre_mm,
+      pont_mm: source.pont_mm,
+      branche_mm: source.branche_mm,
+      code_barres: source.code_barres,
+      recherche_normalisee: source.recherche_normalisee,
       age_monture: source.age_monture,
       public_cible: source.public_cible,
       taille_monture: source.taille_monture,

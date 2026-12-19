@@ -14,6 +14,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   Matches,
   MaxLength,
   Min,
@@ -103,6 +104,63 @@ export class CreateStockDto {
   @IsString()
   @MaxLength(160)
   marque_reference?: string;
+
+  @ApiPropertyOptional({ maxLength: 120 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  marque?: string;
+
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  modele?: string;
+
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  reference?: string;
+
+  @ApiPropertyOptional({ maxLength: 100 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  couleur?: string;
+
+  @ApiPropertyOptional({ maxLength: 60 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  code_couleur?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 200 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  calibre_mm?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pont_mm?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 250 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(250)
+  branche_mm?: number;
+
+  @ApiPropertyOptional({ maxLength: 14, pattern: '^\\d{8,14}$' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{8,14}$/)
+  code_barres?: string;
 
   @ApiPropertyOptional({ enum: AgeMontureStock })
   @IsOptional()

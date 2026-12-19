@@ -59,9 +59,19 @@ export const STORE_PERMISSION_CATALOG = [
   },
   { code: 'transactions.view', module: 'transactions', action: 'view' },
   {
+    code: 'transactions.record_payment',
+    module: 'transactions',
+    action: 'record_payment',
+  },
+  {
     code: 'transactions.view_refunds',
     module: 'transactions',
     action: 'view_refunds',
+  },
+  {
+    code: 'transactions.create_refund',
+    module: 'transactions',
+    action: 'create_refund',
   },
   { code: 'shop.view', module: 'shop', action: 'view' },
   { code: 'shop.update', module: 'shop', action: 'update' },
@@ -103,6 +113,8 @@ export const STORE_PERMISSION_PRESETS = {
     'clients.read',
     'clients.write',
     'inventory.view',
+    'transactions.record_payment',
+    'transactions.create_refund',
   ],
   customer_service: [
     'customers.view',
@@ -115,6 +127,23 @@ export const STORE_PERMISSION_PRESETS = {
 } as const satisfies Record<string, readonly StorePermissionCode[]>;
 
 export type StorePermissionPreset = keyof typeof STORE_PERMISSION_PRESETS;
+
+const STORE_ROLE_HIERARCHY: Record<RoleMembre, number> = {
+  [RoleMembre.PROPRIETAIRE]: 4,
+  [RoleMembre.GERANT]: 3,
+  [RoleMembre.OPTICIEN]: 2,
+  [RoleMembre.EMPLOYE]: 1,
+};
+
+export function canAssignStoreRole(
+  actorRole: RoleMembre,
+  candidateRole: RoleMembre,
+): boolean {
+  return (
+    candidateRole !== RoleMembre.PROPRIETAIRE &&
+    STORE_ROLE_HIERARCHY[candidateRole] < STORE_ROLE_HIERARCHY[actorRole]
+  );
+}
 
 export interface StorePermissionOverride {
   code: string;

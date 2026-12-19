@@ -8,6 +8,8 @@ import { StoreOrdersQueryDto } from './dto/store-orders-query.dto';
 import { UpdateStoreOrderStatusDto } from './dto/update-store-order-status.dto';
 import { StoreOrdersService } from './store-orders.service';
 import { CreateCounterOrderDto } from './dto/create-counter-order.dto';
+import { RecordCounterPaymentDto } from './dto/record-counter-payment.dto';
+import { CreateCounterRefundDto } from './dto/create-counter-refund.dto';
 
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
@@ -67,5 +69,27 @@ export class StoreOrdersController {
     @Body() input: UpdateStoreOrderStatusDto,
   ) {
     return this.orders.updateStatus(user.id, storeId, orderId, input);
+  }
+
+  @Post(':orderId/payments')
+  @ApiOperation({ summary: 'Record a partial or full counter payment' })
+  recordCounterPayment(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() input: RecordCounterPaymentDto,
+  ) {
+    return this.orders.recordCounterPayment(user.id, storeId, orderId, input);
+  }
+
+  @Post(':orderId/refunds')
+  @ApiOperation({ summary: 'Record a counter refund and optional physical returns' })
+  createCounterRefund(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() input: CreateCounterRefundDto,
+  ) {
+    return this.orders.createCounterRefund(user.id, storeId, orderId, input);
   }
 }

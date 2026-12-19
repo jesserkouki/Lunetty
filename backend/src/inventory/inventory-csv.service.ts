@@ -19,6 +19,10 @@ import { CreateStockDto } from './dto/create-stock.dto';
 import { InventoryQueryDto } from './dto/inventory-query.dto';
 import { InventoryService, isValidSellingPrice, validateStockItem } from './inventory.service';
 import { StockService } from './stock.service';
+import {
+  buildMontureSearchText,
+  parseReferenceMonture,
+} from './monture-identity';
 
 const csvHeaders = [
   'stock_id',
@@ -247,6 +251,15 @@ export class InventoryCsvService {
           quantity === 0 && purchasePrice !== undefined
             ? new Prisma.Decimal(purchasePrice)
             : null;
+        const parsedReference =
+          input.type_article === TypeArticleStock.MONTURE
+            ? parseReferenceMonture(input.marque_reference ?? '')
+            : null;
+        const reference = parsedReference?.reference ?? null;
+        const codeCouleur = parsedReference?.codeCouleur ?? null;
+        const calibre = parsedReference?.calibre ?? null;
+        const pont = parsedReference?.pont ?? null;
+        const branche = parsedReference?.branche ?? null;
         const stockRow = await tx.stock.create({
           data: {
             emplacement_id: input.emplacement_id,
@@ -256,6 +269,20 @@ export class InventoryCsvService {
             puissance_droite: input.puissance_droite,
             puissance_gauche: input.puissance_gauche,
             marque_reference: input.marque_reference?.trim() || null,
+            reference,
+            code_couleur: codeCouleur,
+            calibre_mm: calibre,
+            pont_mm: pont,
+            branche_mm: branche,
+            recherche_normalisee: buildMontureSearchText([
+              reference,
+              codeCouleur,
+              calibre,
+              pont,
+              branche,
+              input.taille_monture,
+              input.marque_reference,
+            ]),
             age_monture: input.age_monture,
             public_cible: input.public_cible,
             taille_monture: input.taille_monture?.trim() || null,

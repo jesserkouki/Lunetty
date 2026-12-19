@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { createObserveModule } from '@nestjs/observe';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
@@ -27,7 +27,7 @@ import { VirtualTryOnModule } from './virtual-try-on/virtual-try-on.module';
 import { AuditModule } from './audit/audit.module';
 import { FrameAdvisorModule } from './frame-advisor/frame-advisor.module';
 import { OpticianAssistantModule } from './optician-assistant/optician-assistant.module';
-
+import { ApiExceptionFilter } from './common/api-exception.filter';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -65,12 +65,12 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AuditModule,
     FrameAdvisorModule,
     OpticianAssistantModule,
-
   ],
   controllers: [AppController],
   providers: [
     AppService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_FILTER, useClass: ApiExceptionFilter },
   ],
 })
 export class AppModule {}

@@ -179,6 +179,10 @@ export default function Header() {
   const handleAuthSuccess = (authenticatedUser: AuthUser, accountType: AccountType) => {
     signIn(authenticatedUser, accountType);
     setAuthOpen(false);
+    if (authenticatedUser.doit_changer_mot_de_passe) {
+      router.push("/change-password");
+      return;
+    }
     router.push(
       authenticatedUser.role === "SUPER_ADMIN"
         ? "/admin"

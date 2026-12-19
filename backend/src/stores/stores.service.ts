@@ -3,7 +3,10 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   Prisma,
@@ -18,6 +21,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { extname, resolve } from 'node:path';
 import { PasswordHasher } from '../auth/password-hasher.service';
+import { ClerkIdentityService } from '../auth/clerk-identity.service';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaginationDto, paginated } from '../common/dto/pagination.dto';
@@ -25,6 +29,7 @@ import { StoreAuthorizationService } from '../common/guards/store-authorization.
 import {
   isStorePermissionCode,
   isStorePermissionPreset,
+  canAssignStoreRole,
   resolveStorePermissions,
 } from '../common/guards/store-permissions';
 import { CreateStoreDto } from './dto/create-store.dto';
@@ -98,6 +103,7 @@ function hasValidImageSignature(file: StoreImageFile) {
 
 @Injectable()
 export class StoresService {
+  private readonly logger = new Logger(StoresService.name);
   private readonly brandingDirectory = resolve(
     process.cwd(),
     'uploads',
@@ -111,6 +117,7 @@ export class StoresService {
     private readonly passwordHasher: PasswordHasher,
     private readonly rneVerification: RneVerificationService =
       new RneVerificationService(),
+    @Optional() private readonly clerkIdentity?: ClerkIdentityService,
   ) {}
 
   async list(pagination: PaginationDto) {
@@ -494,7 +501,12 @@ export class StoresService {
       'employees.view',
     );
     const where = { magasin_id: storeId };
-    const [data, total] = await this.prisma.$transaction([
+    const employeeWhere = {
+      magasin_id: storeId,
+      role: { not: RoleMembre.PROPRIETAIRE },
+      statut: { not: StatutAdhesion.RETIRE },
+    };
+    const [data, total, employeeCount, storePlan] = await this.prisma.$transaction([
       this.prisma.membreMagasin.findMany({
         where,
         select: {
@@ -522,8 +534,23 @@ export class StoresService {
         take: pagination.limit,
       }),
       this.prisma.membreMagasin.count({ where }),
+      this.prisma.membreMagasin.count({ where: employeeWhere }),
+      this.prisma.magasin.findUnique({
+        where: { id: storeId },
+        select: {
+          plateforme_abonnement: {
+            select: { plan: { select: { max_employes: true } } },
+          },
+        },
+      }),
     ]);
-    return paginated(data, total, pagination.page, pagination.limit);
+    return {
+      ...paginated(data, total, pagination.page, pagination.limit),
+      employeeQuota: {
+        current: employeeCount,
+        limit: storePlan?.plateforme_abonnement?.plan.max_employes ?? null,
+      },
+    };
   }
 
   async createEmployee(
@@ -536,9 +563,9 @@ export class StoresService {
       storeId,
       'employees.create',
     );
-    if (actor.role !== RoleMembre.PROPRIETAIRE) {
+    if (!canAssignStoreRole(actor.role, input.role)) {
       throw new ForbiddenException(
-        'Seul le propriétaire de la boutique peut créer des comptes employés.',
+        'Vous ne pouvez pas attribuer un rôle égal ou supérieur au vôtre.',
       );
     }
     const preset = input.preset ?? 'read_only';
@@ -563,13 +590,25 @@ export class StoresService {
       preset,
       overrides,
     );
+    const actorPermissions = this.storeAuthorization.effectivePermissions(actor);
+    const unauthorizedPermissions = [
+      ...new Set([
+        ...effectivePermissions,
+        ...overrides.map(({ code }) => code),
+      ]),
+    ].filter((code) => !actorPermissions.has(code));
+    if (unauthorizedPermissions.length) {
+      throw new ForbiddenException(
+        'Vous ne pouvez attribuer que les autorisations que vous possédez.',
+      );
+    }
     const prenom = input.prenom.trim();
     const nom = input.nom.trim();
-    const temporaryPassword = input.temporaryPassword.trim();
+    const temporaryPassword = input.temporaryPassword;
     if (!prenom || !nom) {
       throw new BadRequestException('Le nom de l’employé est obligatoire.');
     }
-    if (temporaryPassword.length < 12) {
+    if (temporaryPassword.length < 12 || !temporaryPassword.trim()) {
       throw new BadRequestException(
         'Le mot de passe temporaire doit comporter au moins 12 caractères.',
       );
@@ -577,14 +616,62 @@ export class StoresService {
     const passwordHash = await this.passwordHasher.hash(
       temporaryPassword,
     );
+    if (!this.clerkIdentity) {
+      throw new InternalServerErrorException(
+        'Le service de création des comptes de connexion est indisponible.',
+      );
+    }
+    const email = input.email.trim().toLowerCase();
+    const existingUser = await this.prisma.utilisateur.findUnique({
+      where: { email },
+      select: { id: true },
+    });
+    if (existingUser) {
+      throw new ConflictException('Cette adresse a déjà un compte.');
+    }
+    const { clerkUserId } = await this.clerkIdentity.createEmployeeIdentity({
+      email,
+      password: temporaryPassword,
+      firstName: prenom,
+      lastName: nom,
+    });
     const now = new Date();
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT "id" FROM "magasins"
+          WHERE "id" = ${storeId}::uuid
+          FOR UPDATE
+        `;
+        const storePlan = await tx.magasin.findUnique({
+          where: { id: storeId },
+          select: {
+            plateforme_abonnement: {
+              select: { plan: { select: { max_employes: true } } },
+            },
+          },
+        });
+        const employeeCount = await tx.membreMagasin.count({
+          where: {
+            magasin_id: storeId,
+            role: { not: RoleMembre.PROPRIETAIRE },
+            statut: { not: StatutAdhesion.RETIRE },
+          },
+        });
+        const employeeLimit =
+          storePlan?.plateforme_abonnement?.plan.max_employes ?? null;
+        if (employeeLimit !== null && employeeCount >= employeeLimit) {
+          const employeeLabel = employeeLimit === 1 ? 'employé' : 'employés';
+          throw new ConflictException(
+            `La limite de ${employeeLimit} ${employeeLabel} de votre offre est atteinte.`,
+          );
+        }
         const user = await tx.utilisateur.create({
           data: {
             prenom,
             nom,
-            email: input.email.trim().toLowerCase(),
+            email,
+            clerk_user_id: clerkUserId,
             empreinte_mot_de_passe: passwordHash,
             doit_changer_mot_de_passe: true,
             statut: StatutUtilisateur.ACTIVE,
@@ -647,6 +734,20 @@ export class StoresService {
         return member;
       });
     } catch (error) {
+      let cleanupFailed = false;
+      try {
+        await this.clerkIdentity.deleteIdentity(clerkUserId);
+      } catch {
+        cleanupFailed = true;
+        this.logger.error(
+          `Impossible de supprimer le compte Clerk compensatoire ${clerkUserId}.`,
+        );
+      }
+      if (cleanupFailed) {
+        throw new InternalServerErrorException(
+          'La création n’a pas pu être finalisée. Contactez le support avant de réessayer.',
+        );
+      }
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'

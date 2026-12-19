@@ -1,5 +1,12 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
-import { Prisma, RoleMembre, RolePlateforme, StatutCommande } from '@prisma/client';
+import {
+  ModeEncaissement,
+  Prisma,
+  RoleMembre,
+  RolePlateforme,
+  StatutCommande,
+  StatutPaiement,
+} from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
 import { StockService } from '../inventory/stock.service';
@@ -131,6 +138,124 @@ describe('StoreOrdersService', () => {
     expect(prisma.commande.findMany).not.toHaveBeenCalled();
   });
 
+  it('searches every query word across customer, order and item fields', async () => {
+    const order = {
+      id: 'order-1',
+      numero_commande: 'LUN-BA4915',
+      statut: StatutCommande.CONFIRME,
+      articles: [{ instantane_reference: 'GG0447S' }],
+    };
+    const prisma = {
+      commande: { findMany: jest.fn().mockResolvedValue([order]) },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([{ id: order.id }])
+        .mockResolvedValueOnce([
+          { status: 'PENDING_PAYMENT', count: 2n },
+          { status: 'CONFIRMED', count: 1n },
+        ]),
+    };
+    const authorization = {
+      requirePermission: jest.fn().mockResolvedValue({
+        role: RoleMembre.GERANT,
+      }),
+      effectivePermissions: jest.fn().mockReturnValue(new Set(['clients.read'])),
+    };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      {} as AuditService,
+      {} as StockService,
+    );
+
+    const result = await service.list(
+      'member-id',
+      'store-a',
+      { page: 1, limit: 20 } as never,
+      { q: 'taïb amine', page: 1, limit: 20 } as never,
+    );
+
+    expect(authorization.requirePermission).toHaveBeenCalledWith(
+      'member-id',
+      'store-a',
+      'orders.view',
+    );
+    expect(prisma.$queryRaw.mock.calls[0][0].sql).toContain(
+      'public.normalize_order_search',
+    );
+    expect(prisma.$queryRaw.mock.calls[0][0].sql).toContain(
+      'item."sku_snapshot"',
+    );
+    expect(prisma.$queryRaw.mock.calls[0][0].values).toContain('store-a');
+    expect(prisma.$queryRaw.mock.calls[0][0].values).toContain('%taïb%');
+    expect(prisma.$queryRaw.mock.calls[0][0].values).toContain('%amine%');
+    expect(prisma.commande.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { magasin_id: 'store-a', id: { in: ['order-1'] } },
+      }),
+    );
+    expect(result).toMatchObject({
+      data: [order],
+      meta: { page: 1, limit: 20, total: 3, totalPages: 1 },
+      compteurs_statut: {
+        EN_ATTENTE_PAIEMENT: 2,
+        CONFIRME: 1,
+      },
+    });
+  });
+
+  it('combines status and type filters while keeping status counts search-scoped', async () => {
+    const prisma = {
+      commande: { findMany: jest.fn().mockResolvedValue([{ id: 'order-2' }]) },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([{ id: 'order-2' }])
+        .mockResolvedValueOnce([{ status: 'CONFIRMED', count: 1n }]),
+    };
+    const authorization = {
+      requirePermission: jest.fn().mockResolvedValue({
+        role: RoleMembre.GERANT,
+      }),
+      effectivePermissions: jest.fn().mockReturnValue(new Set()),
+    };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      {} as AuditService,
+      {} as StockService,
+    );
+
+    const result = await service.list(
+      'member-id',
+      'store-a',
+      { page: 1, limit: 20 } as never,
+      {
+        q: 'GG0447S',
+        status: StatutCommande.CONFIRME,
+        type: 'payees',
+        au: new Date('2025-01-30T00:00:00.000Z'),
+        page: 1,
+        limit: 20,
+      } as never,
+    );
+
+    expect(prisma.$queryRaw.mock.calls[0][0].sql).toContain(
+      'o."status"::text = ?',
+    );
+    expect(prisma.$queryRaw.mock.calls[0][0].sql).toContain(
+      'EXISTS (',
+    );
+    expect(prisma.$queryRaw.mock.calls[0][0].sql).toContain(
+      `o."cree_le" < ?::date + INTERVAL '1 day'`,
+    );
+    expect(prisma.$queryRaw.mock.calls[0][0].values).toContain('CONFIRMED');
+    expect(prisma.$queryRaw.mock.calls[1][0].sql).not.toContain(
+      'o."status"::text =',
+    );
+    expect(result.meta.total).toBe(1);
+    expect(result.compteurs_statut.CONFIRME).toBe(1);
+  });
+
   it('records an allowed order status change and its audit event atomically', async () => {
     const tx = {
       commande: {
@@ -186,6 +311,178 @@ describe('StoreOrdersService', () => {
         before: { status: StatutCommande.PAYE },
         after: { status: StatutCommande.CONFIRME },
         reason: 'Verified for fulfillment',
+      }),
+    );
+  });
+
+  it('sells the reserved stock exactly when the order reaches TERMINE', async () => {
+    const tx = {
+      commande: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'order-id',
+          numero_commande: 'LUN-100',
+          statut: StatutCommande.PRET_A_RETIRER,
+        }),
+        findFirstOrThrow: jest.fn().mockResolvedValue({
+          id: 'order-id',
+          statut: StatutCommande.TERMINE,
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      historiqueStatutCommande: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const authorization = {
+      requireActiveMembership: jest.fn().mockResolvedValue({ role: RoleMembre.GERANT }),
+      requirePermission: jest.fn().mockResolvedValue({ role: RoleMembre.GERANT }),
+      effectivePermissions: jest.fn().mockReturnValue(new Set<string>()),
+    };
+    const stockService = {
+      vendreReservationsDansTransaction: jest.fn().mockResolvedValue([]),
+    };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+      stockService as unknown as StockService,
+    );
+
+    await service.updateStatus('manager-id', 'store-id', 'order-id', {
+      status: StatutCommande.TERMINE,
+      note: 'Remis au client',
+    });
+
+    expect(stockService.vendreReservationsDansTransaction).toHaveBeenCalledTimes(1);
+    expect(stockService.vendreReservationsDansTransaction).toHaveBeenCalledWith(
+      tx,
+      'store-id',
+      'LUN-100',
+      'manager-id',
+    );
+    expect(tx.historiqueStatutCommande.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          statut_precedent: StatutCommande.PRET_A_RETIRER,
+          statut_suivant: StatutCommande.TERMINE,
+        }),
+      }),
+    );
+  });
+
+  it('treats a repeated status update as an idempotent no-op', async () => {
+    const auditRecord = jest.fn().mockResolvedValue(undefined);
+    const tx = {
+      commande: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'order-id',
+          numero_commande: 'LUN-100',
+          statut: StatutCommande.TERMINE,
+        }),
+        findFirstOrThrow: jest.fn().mockResolvedValue({
+          id: 'order-id',
+          statut: StatutCommande.TERMINE,
+        }),
+        updateMany: jest.fn(),
+      },
+      historiqueStatutCommande: { create: jest.fn() },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const authorization = {
+      requireActiveMembership: jest.fn().mockResolvedValue({ role: RoleMembre.GERANT }),
+      requirePermission: jest.fn().mockResolvedValue({ role: RoleMembre.GERANT }),
+      effectivePermissions: jest.fn().mockReturnValue(new Set<string>()),
+    };
+    const stockService = {
+      vendreReservationsDansTransaction: jest.fn(),
+      libererReservationsDansTransaction: jest.fn(),
+    };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      { record: auditRecord } as never,
+      stockService as unknown as StockService,
+    );
+
+    await expect(
+      service.updateStatus('manager-id', 'store-id', 'order-id', {
+        status: StatutCommande.TERMINE,
+      }),
+    ).resolves.toMatchObject({ statut: StatutCommande.TERMINE });
+
+    expect(tx.commande.updateMany).not.toHaveBeenCalled();
+    expect(tx.historiqueStatutCommande.create).not.toHaveBeenCalled();
+    expect(auditRecord).not.toHaveBeenCalled();
+    expect(stockService.vendreReservationsDansTransaction).not.toHaveBeenCalled();
+  });
+
+  it('allows cancelling an in-progress order and releases its reservations', async () => {
+    const tx = {
+      commande: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'order-id',
+          numero_commande: 'LUN-100',
+          statut: StatutCommande.EN_TRAITEMENT,
+        }),
+        findFirstOrThrow: jest.fn().mockResolvedValue({
+          id: 'order-id',
+          statut: StatutCommande.ANNULE,
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      historiqueStatutCommande: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const authorization = {
+      requireActiveMembership: jest.fn().mockResolvedValue({ role: RoleMembre.GERANT }),
+      requirePermission: jest.fn().mockResolvedValue({ role: RoleMembre.GERANT }),
+      effectivePermissions: jest.fn().mockReturnValue(new Set<string>()),
+    };
+    const stockService = {
+      libererReservationsDansTransaction: jest.fn().mockResolvedValue([]),
+      vendreReservationsDansTransaction: jest.fn(),
+    };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      { record: jest.fn().mockResolvedValue(undefined) } as never,
+      stockService as unknown as StockService,
+    );
+
+    await service.updateStatus('manager-id', 'store-id', 'order-id', {
+      status: StatutCommande.ANNULE,
+      note: 'Annulée à la demande du client',
+    });
+
+    expect(stockService.libererReservationsDansTransaction).toHaveBeenCalledWith(
+      tx,
+      'store-id',
+      'LUN-100',
+      'manager-id',
+    );
+    expect(stockService.vendreReservationsDansTransaction).not.toHaveBeenCalled();
+    expect(tx.commande.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ statut: StatutCommande.ANNULE }),
+      }),
+    );
+    expect(tx.historiqueStatutCommande.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          statut_precedent: StatutCommande.EN_TRAITEMENT,
+          statut_suivant: StatutCommande.ANNULE,
+        }),
       }),
     );
   });
@@ -347,6 +644,174 @@ describe('StoreOrdersService', () => {
     expect(audit.record).toHaveBeenCalledWith(
       transaction,
       expect.objectContaining({ action: 'order.counter_created' }),
+    );
+  });
+
+  it('records a partial counter payment without creating another stock movement', async () => {
+    const payment = { id: 'payment-id', montant: new Prisma.Decimal('25.000') };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'order-id' }]),
+      paiement: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        aggregate: jest.fn().mockResolvedValue({
+          _sum: { montant: new Prisma.Decimal('25.000') },
+        }),
+        create: jest.fn().mockResolvedValue(payment),
+      },
+      commande: {
+        findFirst: jest.fn().mockResolvedValue({
+          numero_commande: 'LUN-100',
+          statut: StatutCommande.CONFIRME,
+          total_general: new Prisma.Decimal('100.000'),
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const authorization = {
+      requirePermission: jest.fn().mockResolvedValue({ role: RoleMembre.GERANT }),
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const stockService = { retournerDansTransaction: jest.fn() };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      audit as unknown as AuditService,
+      stockService as unknown as StockService,
+    );
+
+    await expect(
+      service.recordCounterPayment('manager-id', 'store-id', 'order-id', {
+        montant: '25.000',
+        mode_encaissement: ModeEncaissement.ESPECES,
+        cle_idempotence: 'counter-payment-1',
+      }),
+    ).resolves.toBe(payment);
+
+    expect(tx.paiement.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          commande_id: 'order-id',
+          fournisseur: 'AUTRE',
+          statut: StatutPaiement.REUSSI,
+          montant: new Prisma.Decimal('25.000'),
+          mode_encaissement: ModeEncaissement.ESPECES,
+          cle_idempotence: 'counter-payment-1',
+        }),
+      }),
+    );
+    expect(stockService.retournerDansTransaction).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ action: 'order.counter_payment_recorded' }),
+    );
+  });
+
+  it('refunds a payment and returns its physical article in the same transaction', async () => {
+    const refund = { id: 'refund-id', montant: new Prisma.Decimal('100.000') };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'order-id' }]),
+      remboursement: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        aggregate: jest
+          .fn()
+          .mockResolvedValueOnce({ _sum: { montant: null } })
+          .mockResolvedValueOnce({
+            _sum: { montant: new Prisma.Decimal('100.000') },
+          }),
+        create: jest.fn().mockResolvedValue(refund),
+      },
+      paiement: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'payment-id',
+          montant: new Prisma.Decimal('100.000'),
+          devise: 'TND',
+        }),
+        update: jest.fn().mockResolvedValue({}),
+        aggregate: jest.fn().mockResolvedValue({
+          _sum: { montant: new Prisma.Decimal('100.000') },
+        }),
+      },
+      articleCommande: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'article-id', quantite: 1, stock_id: 'stock-id' },
+        ]),
+      },
+      ligneRetourRemboursement: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { quantite: 0 } }),
+      },
+      commande: {
+        findFirstOrThrow: jest.fn().mockResolvedValue({
+          statut: StatutCommande.TERMINE,
+          numero_commande: 'LUN-100',
+        }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      historiqueStatutCommande: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const authorization = {
+      requirePermission: jest.fn().mockResolvedValue({ role: RoleMembre.GERANT }),
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const stockService = {
+      retournerDansTransaction: jest.fn().mockResolvedValue({ id: 'movement-id' }),
+    };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      audit as unknown as AuditService,
+      stockService as unknown as StockService,
+    );
+
+    await expect(
+      service.createCounterRefund('manager-id', 'store-id', 'order-id', {
+        paiement_id: 'payment-id',
+        montant: '100.000',
+        cle_idempotence: 'counter-refund-1',
+        retour_physique: true,
+        lignes_retour: [{ article_commande_id: 'article-id', quantite: 1 }],
+      }),
+    ).resolves.toBe(refund);
+
+    expect(stockService.retournerDansTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        userId: 'manager-id',
+        storeId: 'store-id',
+        stockId: 'stock-id',
+        quantity: 1,
+        reference: 'refund-id',
+      }),
+    );
+    expect(tx.paiement.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { statut: StatutPaiement.REMBOURSE },
+      }),
+    );
+    expect(tx.commande.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { statut: StatutCommande.REMBOURSE },
+      }),
+    );
+    expect(tx.historiqueStatutCommande.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          statut_precedent: StatutCommande.TERMINE,
+          statut_suivant: StatutCommande.REMBOURSE,
+        }),
+      }),
+    );
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ action: 'order.counter_refund_recorded' }),
     );
   });
 });

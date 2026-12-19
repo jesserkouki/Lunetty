@@ -452,6 +452,15 @@ enum StatutPaiement {
   @@map("PaymentStatus")
 }
 
+enum ModeEncaissement {
+  ESPECES
+  CARTE
+  CHEQUE
+  VIREMENT
+
+  @@map("CashPaymentMethod")
+}
+
 enum FournisseurPaiement {
   STRIPE
   PAYPAL
@@ -732,6 +741,7 @@ model ClientMagasin {
   @@unique([magasin_id, utilisateur_id])
   @@index([magasin_id, nom, prenom])
   @@index([magasin_id, supprime_le])
+  @@index([magasin_id, cree_le])
   @@map("clients_magasins")
 }
 
@@ -979,6 +989,16 @@ model Stock {
   puissance_droite          Decimal?                 @map("right_power") @db.Decimal(5, 2)
   puissance_gauche          Decimal?                 @map("left_power") @db.Decimal(5, 2)
   marque_reference          String?                  @map("brand_reference") @db.VarChar(160)
+  marque                    String?                  @map("brand") @db.VarChar(120)
+  modele                    String?                  @map("model") @db.VarChar(160)
+  reference                 String?                  @db.VarChar(160)
+  couleur                   String?                  @map("color") @db.VarChar(100)
+  code_couleur              String?                  @map("color_code") @db.VarChar(60)
+  calibre_mm                Int?                     @map("calibre_mm")
+  pont_mm                   Int?                     @map("bridge_mm")
+  branche_mm                Int?                     @map("temple_mm")
+  code_barres               String?                  @map("barcode") @db.VarChar(14)
+  recherche_normalisee      String?                  @map("normalized_search") @db.Text
   frameImageUploadId        String?                  @map("frame_image_upload_id") @db.Uuid
   age_monture               AgeMontureStock?         @map("frame_age_group")
   public_cible              PublicCible?             @map("target_audience")
@@ -1004,6 +1024,10 @@ model Stock {
 
   @@unique([storeListingVariantId, emplacement_id])
   @@index([emplacement_id, type_article])
+  @@index([emplacement_id, marque, modele])
+  @@index([code_barres])
+  @@index([recherche_normalisee(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([emplacement_id, quantite_disponible, quantite_reservee, seuil_reapprovisionnement])
   @@index([catalogueProductId])
   @@index([catalogueVariantId])
   @@index([catalogueImageId])
@@ -1068,6 +1092,7 @@ model MouvementStock {
 
   @@index([stock_id, cree_le])
   @@index([type, cree_le])
+  @@index([stock_id, type, reference, cree_le])
   @@map("mouvements_stock")
 }
 
@@ -1178,27 +1203,29 @@ model Commande {
 
   @@index([utilisateur_id, cree_le])
   @@index([magasin_id, statut, cree_le])
+  @@index([magasin_id, cree_le])
   @@index([magasin_id, client_magasin_id])
   @@map("commandes")
 }
 
 model ArticleCommande {
-  id                     String                  @id @default(uuid()) @db.Uuid
-  commande_id            String                  @map("order_id") @db.Uuid
-  stock_id               String?                 @db.Uuid
-  variante_annonce_id    String?                 @map("listing_variant_id") @db.Uuid
-  instantane_nom_produit String                  @db.VarChar(200)
-  instantane_variante    Json?                   @map("variant_snapshot")
-  instantane_reference   String?                 @map("sku_snapshot") @db.VarChar(100)
-  quantite               Int                     @map("quantity")
-  prix_unitaire          Decimal                 @map("unit_price") @db.Decimal(12, 3)
-  montant_remise         Decimal                 @default(0) @map("discount_amount") @db.Decimal(12, 3)
-  total_ligne            Decimal                 @map("line_total") @db.Decimal(12, 3)
-  ordonnance_id          String?                 @map("prescription_id") @db.Uuid
-  order                  Commande                @relation(fields: [commande_id], references: [id], onDelete: Cascade)
-  stock                  Stock?                  @relation(fields: [stock_id], references: [id], onDelete: SetNull)
-  variante_annonce       VarianteAnnonceMagasin? @relation(fields: [variante_annonce_id], references: [id], onDelete: SetNull)
-  prescription           Ordonnance?             @relation(fields: [ordonnance_id], references: [id], onDelete: SetNull)
+  id                     String                     @id @default(uuid()) @db.Uuid
+  commande_id            String                     @map("order_id") @db.Uuid
+  stock_id               String?                    @db.Uuid
+  variante_annonce_id    String?                    @map("listing_variant_id") @db.Uuid
+  instantane_nom_produit String                     @db.VarChar(200)
+  instantane_variante    Json?                      @map("variant_snapshot")
+  instantane_reference   String?                    @map("sku_snapshot") @db.VarChar(100)
+  quantite               Int                        @map("quantity")
+  prix_unitaire          Decimal                    @map("unit_price") @db.Decimal(12, 3)
+  montant_remise         Decimal                    @default(0) @map("discount_amount") @db.Decimal(12, 3)
+  total_ligne            Decimal                    @map("line_total") @db.Decimal(12, 3)
+  ordonnance_id          String?                    @map("prescription_id") @db.Uuid
+  order                  Commande                   @relation(fields: [commande_id], references: [id], onDelete: Cascade)
+  stock                  Stock?                     @relation(fields: [stock_id], references: [id], onDelete: SetNull)
+  variante_annonce       VarianteAnnonceMagasin?    @relation(fields: [variante_annonce_id], references: [id], onDelete: SetNull)
+  prescription           Ordonnance?                @relation(fields: [ordonnance_id], references: [id], onDelete: SetNull)
+  retours_physiques      LigneRetourRemboursement[]
 
   @@index([commande_id])
   @@index([stock_id])
@@ -1225,6 +1252,7 @@ model Paiement {
   commande_id             String              @map("order_id") @db.Uuid
   fournisseur             FournisseurPaiement @map("provider")
   statut                  StatutPaiement      @default(CREE) @map("status")
+  mode_encaissement       ModeEncaissement?   @map("payment_method")
   montant                 Decimal             @map("amount") @db.Decimal(12, 3)
   devise                  String              @default("TND") @map("currency") @db.Char(3)
   id_paiement_fournisseur String?             @unique @map("provider_payment_id") @db.VarChar(180)
@@ -1240,26 +1268,44 @@ model Paiement {
   remboursements          Remboursement[]
 
   @@index([commande_id, cree_le])
+  @@index([commande_id, statut, paye_le])
   @@index([statut, paye_le])
   @@map("paiements")
 }
 
 model Remboursement {
-  id                           String              @id @default(uuid()) @db.Uuid
-  commande_id                  String              @map("order_id") @db.Uuid
-  paymentId                    String              @map("payment_id") @db.Uuid
-  montant                      Decimal             @map("amount") @db.Decimal(12, 3)
-  devise                       String              @default("TND") @map("currency") @db.Char(3)
-  statut                       StatutRemboursement @default(PENDING) @map("status")
-  id_remboursement_fournisseur String?             @unique @map("provider_refund_id") @db.VarChar(180)
-  raison                       String?             @map("reason") @db.Text
-  traite_le                    DateTime?           @map("processed_at") @db.Timestamptz(6)
-  cree_le                      DateTime            @default(now()) @db.Timestamptz(6)
-  order                        Commande            @relation(fields: [commande_id], references: [id], onDelete: Restrict)
-  payment                      Paiement            @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  id                           String                     @id @default(uuid()) @db.Uuid
+  commande_id                  String                     @map("order_id") @db.Uuid
+  paymentId                    String                     @map("payment_id") @db.Uuid
+  montant                      Decimal                    @map("amount") @db.Decimal(12, 3)
+  devise                       String                     @default("TND") @map("currency") @db.Char(3)
+  statut                       StatutRemboursement        @default(PENDING) @map("status")
+  id_remboursement_fournisseur String?                    @unique @map("provider_refund_id") @db.VarChar(180)
+  cle_idempotence              String?                    @unique @map("idempotency_key") @db.VarChar(180)
+  raison                       String?                    @map("reason") @db.Text
+  traite_le                    DateTime?                  @map("processed_at") @db.Timestamptz(6)
+  cree_le                      DateTime                   @default(now()) @db.Timestamptz(6)
+  order                        Commande                   @relation(fields: [commande_id], references: [id], onDelete: Restrict)
+  payment                      Paiement                   @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  retours_physiques            LigneRetourRemboursement[]
 
   @@index([commande_id, statut])
+  @@index([statut, traite_le])
   @@map("remboursements")
+}
+
+model LigneRetourRemboursement {
+  id                  String          @id @default(uuid()) @db.Uuid
+  remboursement_id    String          @db.Uuid
+  article_commande_id String          @db.Uuid
+  quantite            Int
+  cree_le             DateTime        @default(now()) @db.Timestamptz(6)
+  remboursement       Remboursement   @relation(fields: [remboursement_id], references: [id], onDelete: Cascade)
+  article_commande    ArticleCommande @relation(fields: [article_commande_id], references: [id], onDelete: Restrict)
+
+  @@unique([remboursement_id, article_commande_id])
+  @@index([article_commande_id])
+  @@map("lignes_retour_remboursement")
 }
 
 model EvenementWebhookPaiement {

@@ -29,6 +29,7 @@ export interface PermissionPreset {
 export interface PermissionCatalog {
   permissions: PermissionDefinition[];
   presets: PermissionPreset[];
+  assignableRoles: string[];
 }
 
 export interface MemberPermissions {

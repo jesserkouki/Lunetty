@@ -11,6 +11,7 @@ import {
   STORE_PERMISSION_PRESETS,
   isStorePermissionCode,
   isStorePermissionPreset,
+  canAssignStoreRole,
   resolveStorePermissions,
 } from '../common/guards/store-permissions';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
@@ -26,15 +27,30 @@ export class StorePermissionsService {
   ) {}
 
   async catalog(userId: string, storeId: string) {
-    await this.authorization.requireActiveMembership(userId, storeId);
+    const membership = await this.authorization.requireActiveMembership(
+      userId,
+      storeId,
+    );
+    const assignablePermissions =
+      this.authorization.effectivePermissions(membership);
     return {
-      permissions: STORE_PERMISSION_CATALOG,
-      presets: Object.entries(STORE_PERMISSION_PRESETS).map(
-        ([code, permissions]) => ({
-          code,
-          permissions,
-        }),
+      permissions: STORE_PERMISSION_CATALOG.filter(({ code }) =>
+        assignablePermissions.has(code),
       ),
+      presets: Object.entries(STORE_PERMISSION_PRESETS)
+        .filter(
+          ([code, permissions]) =>
+            code === 'custom' ||
+            permissions.every((permission) =>
+              assignablePermissions.has(permission),
+            ),
+        )
+        .map(([code, permissions]) => ({ code, permissions })),
+      assignableRoles: [
+        RoleMembre.GERANT,
+        RoleMembre.OPTICIEN,
+        RoleMembre.EMPLOYE,
+      ].filter((role) => canAssignStoreRole(membership.role, role)),
     };
   }
 

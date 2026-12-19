@@ -37,14 +37,32 @@ describe('InventoryService', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('filters inventory rows by an authorized store location', async () => {
-    const stock = { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) };
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
+    };
     const prisma = {
       magasin: { findFirst: jest.fn().mockResolvedValue({ devise: 'TND' }) },
       stock,
-      $transaction: jest.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
+      $queryRaw: jest.fn().mockResolvedValue([
+        {
+          total: 0n,
+          low: 0n,
+          out: 0n,
+          frames: 0n,
+          lenses: 0n,
+          contacts: 0n,
+        },
+      ]),
+      $transaction: jest.fn((queries: Promise<unknown>[]) =>
+        Promise.all(queries),
+      ),
     };
     const service = makeService(prisma);
-    const pagination = Object.assign(new PaginationDto(), { page: 1, limit: 20 });
+    const pagination = Object.assign(new PaginationDto(), {
+      page: 1,
+      limit: 20,
+    });
 
     await service.list('user-id', 'store-id', {
       page: pagination.page,
@@ -71,6 +89,247 @@ describe('InventoryService', () => {
         emplacement_id: 'location-id',
       },
     });
+    expect(prisma.$queryRaw.mock.calls[0][0].sql).toContain('::uuid');
+    expect(prisma.$queryRaw.mock.calls[0][0].sql).toMatch(
+      /s\."location_id" = \?::uuid/,
+    );
+  });
+
+  it('searches normalized stock identities in the database with store-scoped paging', async () => {
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'matching-stock',
+          quantite_disponible: 2,
+          quantite_reservee: 0,
+          prix_vente: null,
+          prix_achat: null,
+        },
+      ]),
+      count: jest.fn(),
+    };
+    const rawQuery = jest
+      .fn()
+      .mockResolvedValueOnce([{ id: 'matching-stock', total: 10_000n }])
+      .mockResolvedValueOnce([
+        {
+          total: 10_000n,
+          low: 0n,
+          out: 0n,
+          frames: 10_000n,
+          lenses: 0n,
+          contacts: 0n,
+        },
+      ]);
+    const prisma = {
+      magasin: { findFirst: jest.fn().mockResolvedValue({ devise: 'TND' }) },
+      stock,
+      $queryRaw: rawQuery,
+    };
+    const service = makeService(prisma);
+
+    const result = await service.list('user-id', 'store-id', {
+      page: 2,
+      limit: 20,
+      taille: 20,
+      locationId: 'location-id',
+      q: 'Gucci 0447',
+    });
+
+    expect(result.meta).toMatchObject({ page: 2, limit: 20, total: 10_000 });
+    expect(rawQuery).toHaveBeenCalledTimes(2);
+    expect(rawQuery.mock.calls[0][0].sql).toMatch(
+      /s\."location_id" = \?::uuid/,
+    );
+    expect(rawQuery.mock.calls[1][0].sql).toMatch(
+      /s\."location_id" = \?::uuid/,
+    );
+    expect(rawQuery.mock.calls[0][0].sql).toContain('"modifie_le"');
+    expect(rawQuery.mock.calls[0][0].values).toContain('store-id');
+    expect(rawQuery.mock.calls[0][0].values).toContain('location-id');
+    expect(rawQuery.mock.calls[0][0].values).toContain('%gucci%');
+    expect(rawQuery.mock.calls[0][0].values).toContain('%0447%');
+    expect(stock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: { in: ['matching-stock'] } }),
+      }),
+    );
+  });
+
+  it('returns a zero-valued summary for an empty store using a UUID-scoped query', async () => {
+    const rawQuery = jest.fn().mockResolvedValue([
+      {
+        references: 0n,
+        units: 0n,
+        reserved_units: 0n,
+        purchase_value: '0',
+        selling_value: '0',
+        low: 0n,
+        out: 0n,
+      },
+    ]);
+    const service = makeService({
+      magasin: { findFirst: jest.fn().mockResolvedValue({ devise: 'TND' }) },
+      $queryRaw: rawQuery,
+    });
+
+    await expect(service.resume('user-id', 'store-id')).resolves.toEqual({
+      references: 0,
+      unites: 0,
+      reservees: 0,
+      valeur_achat: '0',
+      valeur_vente: '0',
+      stock_bas: 0,
+      ruptures: 0,
+      devise: 'TND',
+    });
+    expect(rawQuery.mock.calls[0][0].sql).toContain('::uuid');
+  });
+
+  it('filters by color and audience and applies descending sort direction', async () => {
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
+    };
+    const prisma = {
+      magasin: { findFirst: jest.fn().mockResolvedValue({ devise: 'TND' }) },
+      stock,
+      $queryRaw: jest.fn().mockResolvedValue([
+        {
+          total: 0n,
+          low: 0n,
+          out: 0n,
+          frames: 0n,
+          prescription_glasses: 0n,
+          sun_glasses: 0n,
+          contacts: 0n,
+        },
+      ]),
+    };
+    const service = makeService(prisma);
+
+    await service.list('user-id', 'store-id', {
+      page: 1,
+      limit: 20,
+      couleur: 'noir',
+      publicCible: PublicCible.FEMME,
+      tri: 'marque',
+      ordre: 'desc',
+    });
+
+    expect(stock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          location: { magasin_id: 'store-id' },
+          public_cible: PublicCible.FEMME,
+          AND: [
+            {
+              OR: [
+                { couleur: { contains: 'noir', mode: 'insensitive' } },
+                { code_couleur: { contains: 'noir', mode: 'insensitive' } },
+              ],
+            },
+          ],
+        },
+        orderBy: [{ marque: 'desc' }, { modele: 'desc' }],
+        select: expect.objectContaining({
+          articles_commande: expect.objectContaining({
+            where: expect.objectContaining({
+              order: expect.objectContaining({ magasin_id: 'store-id' }),
+            }),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('keeps brand suggestions scoped to the requested store', async () => {
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([{ marque: 'Ray-Ban' }]),
+    };
+    const service = makeService({ stock });
+
+    await expect(
+      service.suggestions('user-id', 'store-b', { champ: 'marque' }),
+    ).resolves.toMatchObject({ suggestions: ['Ray-Ban'] });
+    expect(stock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          location: { magasin_id: 'store-b', est_actif: true },
+        }),
+      }),
+    );
+  });
+
+  it('finds an exact frame duplicate only in the active authorized store', async () => {
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'matching-stock',
+          marque: 'Ray-Ban',
+          modele: 'Wayfarer',
+          reference: 'RB 5154',
+          couleur: 'Noîr',
+          quantite_disponible: 3,
+          quantite_reservee: 1,
+        },
+      ]),
+    };
+    const service = makeService({ stock });
+
+    await expect(
+      service.findDuplicate('user-id', 'store-1', {
+        marque: 'ray ban',
+        reference: 'RB5154',
+        couleur: 'noir',
+      }),
+    ).resolves.toMatchObject({ id: 'matching-stock' });
+    expect(authorization.requirePermission).toHaveBeenCalledWith(
+      'user-id',
+      'store-1',
+      'inventory.create',
+    );
+    expect(stock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          type_article: TypeArticleStock.MONTURE,
+          location: { magasin_id: 'store-1', est_actif: true },
+          AND: expect.arrayContaining([
+            {
+              recherche_normalisee: {
+                contains: 'rayban',
+                mode: 'insensitive',
+              },
+            },
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it('does not treat a different frame color as a duplicate', async () => {
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'other-color',
+          marque: 'Ray-Ban',
+          modele: 'Wayfarer',
+          reference: 'RB 5154',
+          couleur: 'Écaille',
+          quantite_disponible: 3,
+          quantite_reservee: 0,
+        },
+      ]),
+    };
+    const service = makeService({ stock });
+
+    await expect(
+      service.findDuplicate('user-id', 'store-1', {
+        marque: 'ray-ban',
+        reference: 'RB5154',
+        couleur: 'noir',
+      }),
+    ).resolves.toBeNull();
   });
 
   it('reserves stock and records the movement in one transaction', async () => {

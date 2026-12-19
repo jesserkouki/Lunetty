@@ -6,6 +6,35 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StorePermissionsService } from './store-permissions.service';
 
 describe('StorePermissionsService', () => {
+  it('only exposes roles, permissions and presets the actor can delegate', async () => {
+    const membership = {
+      id: 'manager-membership',
+      role: RoleMembre.GERANT,
+      permission_preset: 'custom',
+      permissions: [],
+    };
+    const authorization = {
+      requireActiveMembership: jest.fn().mockResolvedValue(membership),
+      effectivePermissions: jest
+        .fn()
+        .mockReturnValue(new Set(['employees.create', 'inventory.view'])),
+    };
+    const service = new StorePermissionsService(
+      {} as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      {} as AuditService,
+    );
+
+    await expect(service.catalog('manager-id', 'store-id')).resolves.toEqual({
+      permissions: [
+        expect.objectContaining({ code: 'inventory.view' }),
+        expect.objectContaining({ code: 'employees.create' }),
+      ],
+      presets: [{ code: 'custom', permissions: [] }],
+      assignableRoles: [RoleMembre.OPTICIEN, RoleMembre.EMPLOYE],
+    });
+  });
+
   it('does not allow managers to delegate permissions they do not have', async () => {
     const authorization = {
       requireActiveMembership: jest.fn().mockResolvedValue({

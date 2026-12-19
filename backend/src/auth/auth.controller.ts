@@ -305,6 +305,7 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Get('account-type')
+  @AllowInitialPasswordChange()
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Resolve the authenticated account portal from server data' })
   getAccountType(@Req() request: AuthenticatedRequest) {

@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   FournisseurPaiement,
   Prisma,
@@ -26,6 +31,7 @@ export class PaymentsService {
       status?: StatutPaiement;
       provider?: FournisseurPaiement;
       search?: string;
+      remboursements?: string;
     },
   ) {
     const membership = await this.storeAuthorization.requirePermission(
@@ -36,6 +42,9 @@ export class PaymentsService {
     const canViewRefunds = this.storeAuthorization
       .effectivePermissions(membership)
       .has('transactions.view_refunds');
+    if (filters.remboursements === '1' && !canViewRefunds) {
+      throw new ForbiddenException('Vous ne pouvez pas consulter les remboursements.');
+    }
     if (filters.from && filters.to && filters.from > filters.to) {
       throw new BadRequestException('La date de début doit précéder la date de fin.');
     }
@@ -44,6 +53,9 @@ export class PaymentsService {
       order: { magasin_id: storeId },
       ...(filters.status ? { statut: filters.status } : {}),
       ...(filters.provider ? { fournisseur: filters.provider } : {}),
+      ...(filters.remboursements === '1'
+        ? { remboursements: { some: { statut: StatutRemboursement.REUSSI } } }
+        : {}),
       ...(filters.from || filters.to
         ? {
             cree_le: {

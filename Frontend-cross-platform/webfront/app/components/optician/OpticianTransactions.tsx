@@ -17,6 +17,7 @@ interface OpticianTransactionsProps {
     provider: string;
     from: string;
     to: string;
+    refundsOnly: string;
   };
   onFilterChange: (filters: {
     search: string;
@@ -24,6 +25,7 @@ interface OpticianTransactionsProps {
     provider: string;
     from: string;
     to: string;
+    refundsOnly: string;
   }) => void;
 }
 
@@ -84,6 +86,21 @@ export function OpticianTransactions({
               {providers.filter(Boolean).map((p) => (
                 <option key={p} value={p}>{p}</option>
               ))}
+            </select>
+
+            <select
+              aria-label="Filtrer par remboursements"
+              value={filters.refundsOnly}
+              onChange={(e) =>
+                onFilterChange({
+                  ...filters,
+                  refundsOnly: e.target.value,
+                  status: "",
+                })
+              }
+            >
+              <option value="">Tous les paiements</option>
+              <option value="1">Avec remboursement réussi</option>
             </select>
 
             <button

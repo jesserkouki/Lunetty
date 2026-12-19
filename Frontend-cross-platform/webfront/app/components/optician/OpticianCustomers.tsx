@@ -2,12 +2,65 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import {
+  CalendarDays,
+  Check,
+  ChevronDown,
+  LoaderCircle,
+  Mail,
+  MapPin,
+  Phone,
+  ShieldCheck,
+  UserRoundPlus,
+  X,
+} from "lucide-react";
 import { formatCurrency, formatDate, formatDateOnly } from "./formatters";
 import { Notice } from "../ui/DataView";
+import { ApiError } from "../../../services/api";
 
 type RecordValue = Record<string, unknown>;
 type ClientFilters = { q: string; source: string };
+export type NewClient = {
+  prenom: string;
+  nom: string;
+  telephone: string;
+  email: string;
+  date_naissance: string;
+  adresse_ville: string;
+  numero_cnam: string;
+  mutuelle: string;
+  notes: string;
+  consentement_donnees: boolean;
+  consentement_communications: boolean;
+  lier_compte_avec_consentement: boolean;
+};
+type ClientField = keyof NewClient;
+export type ClientFormErrors = Partial<
+  Record<"prenom" | "nom" | "telephone" | "email", string>
+>;
+type ClientDuplicate = RecordValue;
+
+const EMPTY_NEW_CLIENT: NewClient = {
+  prenom: "",
+  nom: "",
+  telephone: "",
+  email: "",
+  date_naissance: "",
+  adresse_ville: "",
+  numero_cnam: "",
+  mutuelle: "",
+  notes: "",
+  consentement_donnees: false,
+  consentement_communications: false,
+  lier_compte_avec_consentement: false,
+};
 type ImportReport = {
   created: number;
   duplicates: Array<{ ligne: number; client: RecordValue | null }>;
@@ -52,15 +105,18 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
   const [createOpen, setCreateOpen] = useState(false);
   const [createError, setCreateError] = useState("");
   const [createPending, setCreatePending] = useState(false);
-  const [newClient, setNewClient] = useState({
-    prenom: "",
-    nom: "",
-    telephone: "",
-    email: "",
-    consentement_donnees: false,
-    consentement_communications: false,
-    lier_compte_avec_consentement: false,
-  });
+  const [newClient, setNewClient] = useState<NewClient>(EMPTY_NEW_CLIENT);
+  const [clientFieldErrors, setClientFieldErrors] = useState<ClientFormErrors>({});
+  const [clientTouched, setClientTouched] = useState<Partial<Record<ClientField, boolean>>>({});
+  const [clientSubmitAttempted, setClientSubmitAttempted] = useState(false);
+  const [duplicateClient, setDuplicateClient] = useState<ClientDuplicate | null>(null);
+  const [createdClientId, setCreatedClientId] = useState("");
+  const [clientCreatedToast, setClientCreatedToast] = useState(false);
+  const createDialogRef = useRef<HTMLFormElement>(null);
+  const firstNameRef = useRef<HTMLInputElement>(null);
+  const lastNameRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [tab, setTab] = useState("Résumé");
   const [prescriptions, setPrescriptions] = useState<RecordValue[]>([]);
@@ -90,29 +146,152 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
       ? (props.customersData as RecordValue[])
       : [];
   const clientId = props.resourceId ?? "";
+  const liveClientErrors = validateNewClient(newClient);
+  const clientFormValid = Object.keys(liveClientErrors).length === 0;
+
+  useEffect(() => {
+    if (!createOpen) return;
+    const previousFocus = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    const frame = window.requestAnimationFrame(() => firstNameRef.current?.focus());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      previousFocus?.focus();
+    };
+  }, [createOpen]);
+
+  function openCreateDialog() {
+    setCreateError("");
+    setClientFieldErrors({});
+    setClientTouched({});
+    setClientSubmitAttempted(false);
+    setDuplicateClient(null);
+    setNewClient(EMPTY_NEW_CLIENT);
+    setCreateOpen(true);
+  }
+
+  function closeCreateDialog() {
+    if (createPending) return;
+    const hasInput = Object.entries(newClient).some(([field, value]) => {
+      if (field.startsWith("consentement_") || field === "lier_compte_avec_consentement") {
+        return value === true;
+      }
+      return typeof value === "string" && value.trim().length > 0;
+    });
+    if (
+      hasInput &&
+      !window.confirm("Les informations saisies seront perdues. Fermer sans enregistrer ?")
+    ) {
+      return;
+    }
+    setCreateOpen(false);
+  }
+
+  function updateNewClientField<K extends ClientField>(field: K, value: NewClient[K]) {
+    const updated = { ...newClient, [field]: value };
+    setNewClient(updated);
+    if (clientSubmitAttempted || clientTouched[field]) {
+      setClientFieldErrors(validateNewClient(updated));
+    }
+    if (field === "telephone" || field === "email") {
+      setDuplicateClient(null);
+      setCreateError("");
+    }
+  }
+
+  function handleCreateDialogKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeCreateDialog();
+      return;
+    }
+    if (
+      event.key === "Enter" &&
+      event.target instanceof HTMLInputElement &&
+      event.target.type !== "checkbox"
+    ) {
+      const errors = validateNewClient(newClient);
+      if (Object.keys(errors).length > 0) {
+        event.preventDefault();
+        setClientSubmitAttempted(true);
+        setClientFieldErrors(errors);
+        const firstInvalid = (["prenom", "nom", "telephone", "email"] as const)
+          .find((field) => errors[field]);
+        if (firstInvalid === "prenom") firstNameRef.current?.focus();
+        if (firstInvalid === "nom") lastNameRef.current?.focus();
+        if (firstInvalid === "telephone") phoneRef.current?.focus();
+        if (firstInvalid === "email") emailRef.current?.focus();
+        return;
+      }
+    }
+    if (event.key !== "Tab") return;
+    const focusable = createDialogRef.current?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href]',
+    );
+    if (!focusable?.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
 
   async function submitClient(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setClientSubmitAttempted(true);
+    const errors = validateNewClient(newClient);
+    setClientFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      const firstInvalid = (["prenom", "nom", "telephone", "email"] as const)
+        .find((field) => errors[field]);
+      if (firstInvalid === "prenom") firstNameRef.current?.focus();
+      if (firstInvalid === "nom") lastNameRef.current?.focus();
+      if (firstInvalid === "telephone") phoneRef.current?.focus();
+      if (firstInvalid === "email") emailRef.current?.focus();
+      return;
+    }
     setCreatePending(true);
     setCreateError("");
+    setDuplicateClient(null);
     try {
-      await props.onCreateClient({
+      const result = await props.onCreateClient({
         ...newClient,
-        telephone: newClient.telephone.trim(),
+        telephone: `+216 ${formatPhoneDigits(newClient.telephone)}`,
         email: newClient.email.trim() || undefined,
+        date_naissance: newClient.date_naissance || undefined,
+        adresse_ville: newClient.adresse_ville.trim() || undefined,
+        numero_cnam: newClient.numero_cnam.trim() || undefined,
+        mutuelle: newClient.mutuelle.trim() || undefined,
+        notes: newClient.notes.trim() || undefined,
       });
+      const created = isRecord(result) ? result : {};
+      const createdId =
+        typeof created.id === "string"
+          ? created.id
+          : isRecord(created.client) && typeof created.client.id === "string"
+            ? created.client.id
+            : "";
+      setCreatedClientId(createdId);
+      setClientCreatedToast(true);
+      window.setTimeout(() => setClientCreatedToast(false), 7000);
       setCreateOpen(false);
-      setNewClient({
-        prenom: "",
-        nom: "",
-        telephone: "",
-        email: "",
-        consentement_donnees: false,
-        consentement_communications: false,
-        lier_compte_avec_consentement: false,
-      });
     } catch (reason) {
-      setCreateError(errorMessage(reason));
+      const duplicate = duplicateFromError(reason);
+      if (duplicate) {
+        setDuplicateClient(duplicate);
+        setCreateError("");
+      } else {
+        setCreateError(
+          reason instanceof ApiError && reason.status < 500 && reason.status !== 0
+            ? reason.message
+            : "Impossible de créer le client pour le moment. Les informations saisies sont conservées.",
+        );
+      }
     } finally {
       setCreatePending(false);
     }
@@ -559,7 +738,12 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
             <option value="RENDEZ_VOUS">Rendez-vous</option>
             <option value="IMPORT">Import</option>
           </select>
-          <button className="button primary" onClick={() => { setCreateError(""); setCreateOpen(true); }} type="button">
+          <button
+            className="button primary"
+            onClick={openCreateDialog}
+            type="button"
+          >
+            <UserRoundPlus aria-hidden="true" size={17} />
             Ajouter un client
           </button>
           <label className="button secondary">
@@ -578,6 +762,24 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
         <div className="opt-card opt-card-body">
           <strong>Rapport d’import : {report.created} client(s) créé(s), {report.duplicates.length} doublon(s), {report.invalides.length} ligne(s) invalide(s).</strong>
           {[...report.duplicates.map((item) => `Ligne ${item.ligne} : doublon`), ...report.invalides.map((item) => `Ligne ${item.ligne} : ${item.raison}`)].map((item) => <p key={item}>{item}</p>)}
+        </div>
+      )}
+
+      {clientCreatedToast && (
+        <div className="opt-client-created-toast" role="status" aria-live="polite">
+          <span><Check aria-hidden="true" size={18} /> Client créé</span>
+          {createdClientId && (
+            <Link href={`/optician/orders?create=1&clientId=${encodeURIComponent(createdClientId)}`}>
+              Créer une commande pour ce client
+            </Link>
+          )}
+          <button
+            aria-label="Fermer la notification"
+            onClick={() => setClientCreatedToast(false)}
+            type="button"
+          >
+            <X aria-hidden="true" size={17} />
+          </button>
         </div>
       )}
 
@@ -615,28 +817,269 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
       </div>
 
       {createOpen && (
-        <div className="opt-modal-overlay" role="dialog" aria-modal="true" onClick={() => setCreateOpen(false)}>
-          <form className="opt-modal-card" onSubmit={(event) => void submitClient(event)} onClick={(event) => event.stopPropagation()}>
-            <div className="opt-modal-header">
-              <div><h3>Ajouter un client</h3><p className="opt-modal-sub">Cette fiche reste privée à la boutique active.</p></div>
-              <button className="opt-modal-close" onClick={() => setCreateOpen(false)} type="button">×</button>
-            </div>
-            <div className="opt-modal-body">
-              {createError && <Notice kind="error">{createError}</Notice>}
-              <div className="content-grid">
-                <label className="field"><span>Prénom *</span><input required maxLength={100} value={newClient.prenom} onChange={(event) => setNewClient({ ...newClient, prenom: event.target.value })} /></label>
-                <label className="field"><span>Nom *</span><input required maxLength={100} value={newClient.nom} onChange={(event) => setNewClient({ ...newClient, nom: event.target.value })} /></label>
+        <div
+          className="opt-modal-overlay opt-client-create-overlay"
+          onClick={closeCreateDialog}
+        >
+          <form
+            aria-describedby="client-create-description"
+            aria-labelledby="client-create-title"
+            aria-modal="true"
+            className="opt-modal-card opt-client-create-modal"
+            noValidate
+            onKeyDown={handleCreateDialogKeyDown}
+            onSubmit={(event) => void submitClient(event)}
+            ref={createDialogRef}
+            role="dialog"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="opt-client-create-header">
+              <span className="opt-client-create-icon">
+                <UserRoundPlus aria-hidden="true" size={21} />
+              </span>
+              <div className="opt-client-create-heading">
+                <h2 id="client-create-title">Ajouter un client</h2>
+                <p id="client-create-description">Cette fiche reste privée à la boutique active.</p>
               </div>
-              <label className="field"><span>Téléphone *</span><input required maxLength={30} type="tel" value={newClient.telephone} onChange={(event) => setNewClient({ ...newClient, telephone: event.target.value })} /></label>
-              <label className="field"><span>E-mail</span><input type="email" maxLength={255} value={newClient.email} onChange={(event) => setNewClient({ ...newClient, email: event.target.value })} /></label>
-              <label className="field"><span><input type="checkbox" checked={newClient.consentement_donnees} onChange={(event) => setNewClient({ ...newClient, consentement_donnees: event.target.checked })} /> Consentement au traitement des données, y compris santé</span></label>
-              <label className="field"><span><input type="checkbox" checked={newClient.consentement_communications} onChange={(event) => setNewClient({ ...newClient, consentement_communications: event.target.checked })} /> Consentement SMS/WhatsApp</span></label>
-              <label className="field"><span><input type="checkbox" checked={newClient.lier_compte_avec_consentement} onChange={(event) => setNewClient({ ...newClient, lier_compte_avec_consentement: event.target.checked })} /> Le client consent explicitement à relier cette fiche à son compte plateforme</span></label>
+              <button
+                aria-label="Fermer"
+                className="opt-client-create-close"
+                disabled={createPending}
+                onClick={closeCreateDialog}
+                type="button"
+              >
+                <X aria-hidden="true" size={20} />
+              </button>
+            </header>
+
+            <div className="opt-client-create-body">
+              {createError && (
+                <div className="opt-client-create-server-error" role="alert">
+                  {createError}
+                </div>
+              )}
+              {duplicateClient && (
+                <ClientDuplicateNotice
+                  client={duplicateClient}
+                  onEditPhone={() => {
+                    setDuplicateClient(null);
+                    setNewClient((current) => ({ ...current, telephone: "" }));
+                    phoneRef.current?.focus();
+                  }}
+                  onOpen={(id) => {
+                    setCreateOpen(false);
+                    router.push(`/optician/customers/${id}`);
+                  }}
+                />
+              )}
+
+              <section className="opt-client-form-section" aria-labelledby="client-identity-title">
+                <h3 id="client-identity-title">Identité</h3>
+                <div className="opt-client-name-fields">
+                  <label className="opt-client-field">
+                    <span>Prénom <b aria-hidden="true">*</b></span>
+                    <input
+                      aria-describedby={clientFieldErrors.prenom && (clientTouched.prenom || clientSubmitAttempted) ? "client-prenom-error" : undefined}
+                      aria-invalid={Boolean(clientFieldErrors.prenom && (clientTouched.prenom || clientSubmitAttempted))}
+                      aria-required="true"
+                      autoComplete="given-name"
+                      className={clientFieldErrors.prenom && (clientTouched.prenom || clientSubmitAttempted) ? "has-error" : ""}
+                      maxLength={100}
+                      onBlur={() => {
+                        setClientTouched((current) => ({ ...current, prenom: true }));
+                        setClientFieldErrors(validateNewClient(newClient));
+                      }}
+                      onChange={(event) => updateNewClientField("prenom", event.target.value)}
+                      ref={firstNameRef}
+                      value={newClient.prenom}
+                    />
+                    <ClientFieldError
+                      id="client-prenom-error"
+                      message={clientTouched.prenom || clientSubmitAttempted ? clientFieldErrors.prenom : undefined}
+                    />
+                  </label>
+                  <label className="opt-client-field">
+                    <span>Nom <b aria-hidden="true">*</b></span>
+                    <input
+                      aria-describedby={clientFieldErrors.nom && (clientTouched.nom || clientSubmitAttempted) ? "client-nom-error" : undefined}
+                      aria-invalid={Boolean(clientFieldErrors.nom && (clientTouched.nom || clientSubmitAttempted))}
+                      aria-required="true"
+                      autoComplete="family-name"
+                      className={clientFieldErrors.nom && (clientTouched.nom || clientSubmitAttempted) ? "has-error" : ""}
+                      maxLength={100}
+                      onBlur={() => {
+                        setClientTouched((current) => ({ ...current, nom: true }));
+                        setClientFieldErrors(validateNewClient(newClient));
+                      }}
+                      onChange={(event) => updateNewClientField("nom", event.target.value)}
+                      ref={lastNameRef}
+                      value={newClient.nom}
+                    />
+                    <ClientFieldError
+                      id="client-nom-error"
+                      message={clientTouched.nom || clientSubmitAttempted ? clientFieldErrors.nom : undefined}
+                    />
+                  </label>
+                </div>
+              </section>
+
+              <section className="opt-client-form-section" aria-labelledby="client-contact-title">
+                <h3 id="client-contact-title">Contact</h3>
+                <label className="opt-client-field">
+                  <span>Téléphone <b aria-hidden="true">*</b></span>
+                  <span className={`opt-client-input-with-icon opt-client-phone-wrap${clientFieldErrors.telephone && (clientTouched.telephone || clientSubmitAttempted) ? " has-error" : ""}`}>
+                    <Phone aria-hidden="true" className="opt-client-input-icon" size={18} />
+                    <span aria-hidden="true" className="opt-client-country-code">+216</span>
+                    <input
+                      aria-describedby={`client-phone-help${clientFieldErrors.telephone && (clientTouched.telephone || clientSubmitAttempted) ? " client-telephone-error" : ""}`}
+                      aria-invalid={Boolean(clientFieldErrors.telephone && (clientTouched.telephone || clientSubmitAttempted))}
+                      aria-required="true"
+                      autoComplete="tel-national"
+                      inputMode="numeric"
+                      maxLength={11}
+                      onBlur={() => {
+                        setClientTouched((current) => ({ ...current, telephone: true }));
+                        setClientFieldErrors(validateNewClient(newClient));
+                      }}
+                      onChange={(event) => updateNewClientField("telephone", phoneDigits(event.target.value))}
+                      placeholder="XX XXX XXX"
+                      ref={phoneRef}
+                      type="tel"
+                      value={formatPhoneDigits(newClient.telephone)}
+                    />
+                  </span>
+                  <small className="opt-client-field-help" id="client-phone-help">
+                    Sert à retrouver le client et à l&apos;identifier de façon unique.
+                  </small>
+                  <ClientFieldError
+                    id="client-telephone-error"
+                    message={clientTouched.telephone || clientSubmitAttempted ? clientFieldErrors.telephone : undefined}
+                  />
+                </label>
+                <label className="opt-client-field">
+                  <span>E-mail</span>
+                  <span className={`opt-client-input-with-icon${clientFieldErrors.email && (clientTouched.email || clientSubmitAttempted) ? " has-error" : ""}`}>
+                    <Mail aria-hidden="true" className="opt-client-input-icon" size={18} />
+                    <input
+                      aria-describedby={clientFieldErrors.email && (clientTouched.email || clientSubmitAttempted) ? "client-email-error" : undefined}
+                      aria-invalid={Boolean(clientFieldErrors.email && (clientTouched.email || clientSubmitAttempted))}
+                      autoComplete="email"
+                      className={clientFieldErrors.email && (clientTouched.email || clientSubmitAttempted) ? "has-error" : ""}
+                      maxLength={255}
+                      onBlur={() => {
+                        setClientTouched((current) => ({ ...current, email: true }));
+                        setClientFieldErrors(validateNewClient(newClient));
+                      }}
+                      onChange={(event) => updateNewClientField("email", event.target.value)}
+                      ref={emailRef}
+                      type="email"
+                      value={newClient.email}
+                    />
+                  </span>
+                  <ClientFieldError
+                    id="client-email-error"
+                    message={clientTouched.email || clientSubmitAttempted ? clientFieldErrors.email : undefined}
+                  />
+                </label>
+              </section>
+
+              <details className="opt-client-extra-details">
+                <summary>
+                  <span>Informations complémentaires (facultatif)</span>
+                  <ChevronDown aria-hidden="true" size={18} />
+                </summary>
+                <div className="opt-client-extra-fields">
+                  <label className="opt-client-field">
+                    <span>Date de naissance</span>
+                    <span className="opt-client-input-with-icon">
+                      <CalendarDays aria-hidden="true" className="opt-client-input-icon" size={18} />
+                      <input
+                        autoComplete="bday"
+                        max={new Date().toISOString().slice(0, 10)}
+                        onChange={(event) => updateNewClientField("date_naissance", event.target.value)}
+                        type="date"
+                        value={newClient.date_naissance}
+                      />
+                    </span>
+                  </label>
+                  <label className="opt-client-field">
+                    <span>Ville</span>
+                    <span className="opt-client-input-with-icon">
+                      <MapPin aria-hidden="true" className="opt-client-input-icon" size={18} />
+                      <input
+                        autoComplete="address-level2"
+                        maxLength={100}
+                        onChange={(event) => updateNewClientField("adresse_ville", event.target.value)}
+                        value={newClient.adresse_ville}
+                      />
+                    </span>
+                  </label>
+                  <div className="opt-client-name-fields">
+                    <label className="opt-client-field">
+                      <span>CNAM</span>
+                      <input
+                        maxLength={80}
+                        onChange={(event) => updateNewClientField("numero_cnam", event.target.value)}
+                        value={newClient.numero_cnam}
+                      />
+                    </label>
+                    <label className="opt-client-field">
+                      <span>Mutuelle</span>
+                      <input
+                        maxLength={120}
+                        onChange={(event) => updateNewClientField("mutuelle", event.target.value)}
+                        value={newClient.mutuelle}
+                      />
+                    </label>
+                  </div>
+                  <label className="opt-client-field">
+                    <span>Notes internes</span>
+                    <textarea
+                      maxLength={10000}
+                      onChange={(event) => updateNewClientField("notes", event.target.value)}
+                      rows={3}
+                      value={newClient.notes}
+                    />
+                  </label>
+                </div>
+              </details>
+
+              <section className="opt-client-consent-card" aria-labelledby="client-consent-title">
+                <h3 id="client-consent-title">
+                  <ShieldCheck aria-hidden="true" size={19} />
+                  Consentements
+                </h3>
+                <ClientConsentOption
+                  checked={newClient.consentement_donnees}
+                  description="Facultatif à la création. Nécessaire avant d'enregistrer une ordonnance."
+                  id="client-consent-health"
+                  label="Traitement des données personnelles et de santé"
+                  onChange={(checked) => updateNewClientField("consentement_donnees", checked)}
+                />
+                <ClientConsentOption
+                  checked={newClient.consentement_communications}
+                  description="Facultatif. À cocher uniquement avec l'accord du client."
+                  id="client-consent-messages"
+                  label="Autorise les rappels par SMS / WhatsApp"
+                  onChange={(checked) => updateNewClientField("consentement_communications", checked)}
+                />
+              </section>
             </div>
-            <div className="opt-modal-footer">
-              <button className="button secondary" onClick={() => setCreateOpen(false)} type="button">Annuler</button>
-              <button className="button primary" disabled={createPending} type="submit">{createPending ? "Création…" : "Créer le client"}</button>
-            </div>
+
+            <footer className="opt-client-create-footer">
+              <button
+                className="button secondary"
+                disabled={createPending}
+                onClick={closeCreateDialog}
+                type="button"
+              >
+                Annuler
+              </button>
+              <ClientCreateSubmitButton
+                disabled={!clientFormValid}
+                pending={createPending}
+              />
+            </footer>
           </form>
         </div>
       )}
@@ -646,6 +1089,107 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
 
 function isRecord(value: unknown): value is RecordValue {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function ClientFieldError({
+  id,
+  message,
+}: {
+  id: string;
+  message?: string;
+}) {
+  return message ? (
+    <small className="opt-client-field-error" id={id} role="alert">
+      {message}
+    </small>
+  ) : null;
+}
+
+export function ClientDuplicateNotice({
+  client,
+  onOpen,
+  onEditPhone,
+}: {
+  client: ClientDuplicate;
+  onOpen: (id: string) => void;
+  onEditPhone: () => void;
+}) {
+  const name =
+    `${stringValue(client.prenom)} ${stringValue(client.nom)}`.trim() ||
+    "Client existant";
+  return (
+    <div className="opt-client-duplicate" role="alert">
+      <strong>Un client avec ce numéro existe déjà : {name}</strong>
+      <div className="opt-client-duplicate-actions">
+        {typeof client.id === "string" && (
+          <button
+            className="button secondary small"
+            onClick={() => onOpen(client.id as string)}
+            type="button"
+          >
+            Ouvrir la fiche
+          </button>
+        )}
+        <button className="button secondary small" onClick={onEditPhone} type="button">
+          Modifier le numéro
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function ClientConsentOption({
+  checked,
+  description,
+  id,
+  label,
+  onChange,
+}: {
+  checked: boolean;
+  description: string;
+  id: string;
+  label: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="opt-client-consent-option" htmlFor={id}>
+      <input
+        checked={checked}
+        id={id}
+        onChange={(event) => onChange(event.target.checked)}
+        type="checkbox"
+      />
+      <span>
+        <strong>{label}</strong>
+        <small>{description}</small>
+      </span>
+    </label>
+  );
+}
+
+export function ClientCreateSubmitButton({
+  disabled,
+  pending,
+}: {
+  disabled: boolean;
+  pending: boolean;
+}) {
+  return (
+    <button
+      className="button primary"
+      disabled={disabled || pending}
+      type="submit"
+    >
+      {pending ? (
+        <>
+          <LoaderCircle aria-hidden="true" className="opt-client-spinner" size={17} />
+          Création...
+        </>
+      ) : (
+        "Créer le client"
+      )}
+    </button>
+  );
 }
 
 function arrayOf(value: unknown): RecordValue[] {
@@ -674,6 +1218,41 @@ function dateInputValue(value: unknown): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "La requête a échoué.";
+}
+
+function phoneDigits(value: string): string {
+  let digits = value.replace(/\D/g, "");
+  if (digits.startsWith("216") && digits.length > 8) digits = digits.slice(3);
+  return digits.slice(0, 8);
+}
+
+function formatPhoneDigits(value: string): string {
+  const digits = phoneDigits(value);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 5) return `${digits.slice(0, 2)} ${digits.slice(2)}`;
+  return `${digits.slice(0, 2)} ${digits.slice(2, 5)} ${digits.slice(5)}`;
+}
+
+export function validateNewClient(client: NewClient): ClientFormErrors {
+  const errors: ClientFormErrors = {};
+  if (!client.prenom.trim()) errors.prenom = "Le prénom est obligatoire";
+  if (!client.nom.trim()) errors.nom = "Le nom est obligatoire";
+  if (phoneDigits(client.telephone).length !== 8) {
+    errors.telephone = "Numéro de téléphone invalide (8 chiffres)";
+  }
+  const email = client.email.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errors.email = "E-mail invalide";
+  }
+  return errors;
+}
+
+export function duplicateFromError(error: unknown): ClientDuplicate | null {
+  if (!(error instanceof ApiError) || error.status !== 409 || !isRecord(error.details)) {
+    return null;
+  }
+  const client = error.details.client;
+  return isRecord(client) ? client : null;
 }
 
 function whatsAppNumber(phone: string): string {

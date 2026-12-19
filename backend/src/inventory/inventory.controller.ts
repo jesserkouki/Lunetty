@@ -39,6 +39,8 @@ import { CreateStockMovementDto } from './dto/create-stock-movement.dto';
 import { AdjustStockDto } from './dto/adjust-stock.dto';
 import { DamageStockDto } from './dto/damage-stock.dto';
 import { InventoryQueryDto } from './dto/inventory-query.dto';
+import { StockSuggestionsQueryDto } from './dto/stock-suggestions-query.dto';
+import { StockDuplicateQueryDto } from './dto/stock-duplicate-query.dto';
 import { ReceiveStockDto } from './dto/receive-stock.dto';
 import { TransferStockDto } from './dto/transfer-stock.dto';
 import { UpdateStockDto } from './dto/update-stock.dto';
@@ -74,6 +76,48 @@ export class InventoryController {
     @Query() query: InventoryQueryDto,
   ) {
     return this.inventory.list(user.id, storeId, query);
+  }
+
+  @Get('suggestions')
+  @ApiOperation({ summary: 'Suggest frame brands, models, and colors for this store' })
+  suggestions(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Query() query: StockSuggestionsQueryDto,
+  ) {
+    return this.inventory.suggestions(user.id, storeId, query);
+  }
+
+  @Get('resume')
+  @ApiOperation({ summary: 'Summarize stock quantities and value for this store' })
+  resume(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+  ) {
+    return this.inventory.resume(user.id, storeId);
+  }
+
+  @Get('duplicate')
+  @ApiOperation({ summary: 'Find a matching frame in the active store' })
+  findDuplicate(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Query() query: StockDuplicateQueryDto,
+  ) {
+    return this.inventory.findDuplicate(user.id, storeId, query);
+  }
+
+  @Get('par-code-barres/:ean')
+  @ApiOperation({ summary: 'Find a stock item by its barcode within this store' })
+  findByBarcode(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('ean') ean: string,
+  ) {
+    if (!/^\d{8,14}$/.test(ean)) {
+      throw new BadRequestException('Le code-barres doit contenir de 8 à 14 chiffres.');
+    }
+    return this.inventory.findByBarcode(user.id, storeId, ean);
   }
 
   @Post()
