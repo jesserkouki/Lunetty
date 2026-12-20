@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
@@ -45,6 +46,7 @@ interface CacheEntry {
 @Injectable()
 export class ExternalImageSearchService {
   private readonly cache = new Map<string, CacheEntry>();
+  private readonly logger = new Logger(ExternalImageSearchService.name);
 
   constructor(
     private readonly braveProvider: BraveImageProvider,
@@ -66,7 +68,8 @@ export class ExternalImageSearchService {
     ];
     const warnings: string[] = [];
     if (!this.braveProvider.isConfigured()) {
-      warnings.push('BRAVE_API_KEY is not configured; searching Openverse only.');
+      warnings.push('La recherche web est limitée pour le moment.');
+      this.logger.warn('Brave image search is not configured; using available providers.');
     }
 
     const providerResults = await Promise.allSettled(
@@ -83,13 +86,14 @@ export class ExternalImageSearchService {
       if (result.status === 'fulfilled') {
         successful.push({ provider, records: result.value });
       } else {
-        warnings.push(`${provider.name} image search is currently unavailable.`);
+        this.logProviderFailure(provider.name, result.reason);
+        warnings.push('La recherche web est limitée pour le moment.');
       }
     });
 
     if (!successful.length) {
       throw new ServiceUnavailableException(
-        'La recherche gratuite d’images externes est actuellement indisponible.',
+        'La recherche web est limitée pour le moment.',
       );
     }
 
@@ -113,14 +117,22 @@ export class ExternalImageSearchService {
     if (cached) return cached;
     if (!this.serpApiProvider.isConfigured()) {
       throw new ServiceUnavailableException(
-        'La recherche d’images payante SerpApi n’est pas configurée sur le serveur.',
+        'La recherche web est limitée pour le moment.',
       );
     }
 
-    const records = await this.serpApiProvider.search(searchText, {
-      country: 'tn',
-      language: 'en',
-    });
+    let records: ExternalImageRecord[];
+    try {
+      records = await this.serpApiProvider.search(searchText, {
+        country: 'tn',
+        language: 'en',
+      });
+    } catch (reason) {
+      this.logProviderFailure(this.serpApiProvider.name, reason);
+      throw new ServiceUnavailableException(
+        'La recherche web est limitée pour le moment.',
+      );
+    }
     const response: SearchResponse = {
       providers: [this.serpApiProvider.name],
       warnings: [],
@@ -128,6 +140,19 @@ export class ExternalImageSearchService {
     };
     this.storeCache(cacheKey, response);
     return response;
+  }
+
+  private logProviderFailure(provider: string, reason: unknown): void {
+    const detail =
+      reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason);
+    const redacted = detail
+      .replace(
+        /((?:api[_-]?key|token|authorization)\s*[:=]\s*)(?:bearer\s+)?[^\s,;&]+/gi,
+        '$1[redacted]',
+      )
+      .replace(/([?&](?:key|token|api_key)=)[^&\s]+/gi, '$1[redacted]')
+      .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted-token]');
+    this.logger.warn(`Image search provider ${provider} failed: ${redacted}`);
   }
 
   private async authorize(userId: string, storeId: string): Promise<void> {

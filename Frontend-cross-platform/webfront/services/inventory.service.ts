@@ -5,15 +5,96 @@ import type {
 } from "./catalogue.service";
 import type { Page } from "./users.service";
 
+export interface InventoryFilters {
+  q?: string;
+  type?: string;
+  emplacementId?: string;
+  tri?: "pertinence" | "marque" | "modele" | "stock" | "prix" | "date";
+  ordre?: "asc" | "desc";
+  taille?: number;
+  type_article?: string;
+  marque?: string;
+  couleur?: string;
+  publicCible?: "FEMME" | "HOMME" | "MIXTE" | "ENFANT";
+  etat?: "OK" | "STOCK_BAS" | "RUPTURE";
+  recherche?: string;
+}
+
 export const inventoryService = {
-  list: (storeId: string, page = 1, locationId?: string) =>
+  list: (
+    storeId: string,
+    page = 1,
+    locationId?: string,
+    filters: InventoryFilters = {},
+    signal?: AbortSignal,
+  ) =>
     apiRequest<Page<JsonRecord>>(
       `stores/${storeId}/inventory${queryString({
         page,
         limit: 20,
         ...(locationId ? { locationId } : {}),
+        ...filters,
+      })}`,
+      { signal },
+    ),
+  exportCsv: (storeId: string, filters: InventoryFilters = {}) =>
+    apiRequestBlob(
+      `stores/${storeId}/inventory/export.csv${queryString({
+        type_article: filters.type_article,
+        marque: filters.marque,
+        etat: filters.etat,
+        recherche: filters.recherche,
       })}`,
     ),
+  summary: (storeId: string) =>
+    apiRequest<{
+      references: number;
+      unites: number;
+      reservees: number;
+      valeur_achat: string;
+      valeur_vente: string;
+      stock_bas: number;
+      ruptures: number;
+      devise: string;
+    }>(`stores/${storeId}/inventory/resume`),
+  suggestions: (
+    storeId: string,
+    input: {
+      champ: "marque" | "modele" | "couleur";
+      q?: string;
+      marque?: string;
+      reference?: string;
+    },
+  ) =>
+    apiRequest<{
+      suggestions: string[];
+      propositionCatalogue: {
+        modele: string | null;
+        couleur: string | null;
+        code_couleur: string | null;
+      } | null;
+    }>(
+      `stores/${storeId}/inventory/suggestions${queryString(input)}`,
+    ),
+  findByBarcode: (storeId: string, ean: string) =>
+    apiRequest<JsonRecord>(
+      `stores/${storeId}/inventory/par-code-barres/${encodeURIComponent(ean)}`,
+    ),
+  findDuplicate: (
+    storeId: string,
+    input: { marque: string; reference: string; couleur?: string },
+  ) =>
+    apiRequest<JsonRecord | null>(
+      `stores/${storeId}/inventory/duplicate${queryString(input)}`,
+    ),
+  importCsv: (storeId: string, file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return apiRequest<{ created: number; updated: number }>(
+      `stores/${storeId}/inventory/import.csv`,
+      { method: "POST", body: formData },
+    );
+  },
   find: (storeId: string, stockId: string) =>
     apiRequest<JsonRecord>(`stores/${storeId}/inventory/${stockId}`),
   create: (storeId: string, input: JsonRecord) =>
@@ -70,6 +151,26 @@ export const inventoryService = {
     ),
   createMovement: (storeId: string, stockId: string, input: JsonRecord) =>
     apiRequest<JsonRecord>(`stores/${storeId}/inventory/${stockId}/movements`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  receive: (storeId: string, stockId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(
+      `stores/${storeId}/inventory/${stockId}/receipt`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  adjust: (storeId: string, stockId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(
+      `stores/${storeId}/inventory/${stockId}/adjustment`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  damage: (storeId: string, stockId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(
+      `stores/${storeId}/inventory/${stockId}/damage`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  transfer: (storeId: string, input: JsonRecord) =>
+    apiRequest<JsonRecord>(`stores/${storeId}/inventory/transfer`, {
       method: "POST",
       body: JSON.stringify(input),
     }),

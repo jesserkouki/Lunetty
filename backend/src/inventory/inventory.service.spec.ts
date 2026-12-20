@@ -18,24 +18,57 @@ describe('InventoryService', () => {
     requirePermission: jest.fn().mockResolvedValue({ role: RoleMembre.GERANT }),
   };
   const audit = { record: jest.fn().mockResolvedValue({}) };
+  const stockService = {
+    reserver: jest.fn().mockResolvedValue({ id: 'movement-id' }),
+    vendre: jest.fn().mockResolvedValue({ id: 'movement-id' }),
+    ajusterDelta: jest.fn().mockResolvedValue({ id: 'movement-id' }),
+    recevoirDansTransaction: jest.fn().mockResolvedValue({ id: 'movement-id' }),
+  };
+
+  function makeService(prisma: unknown) {
+    return new InventoryService(
+      prisma as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      audit as never,
+      stockService as never,
+    );
+  }
 
   beforeEach(() => jest.clearAllMocks());
 
   it('filters inventory rows by an authorized store location', async () => {
-    const stock = { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) };
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
+    };
     const prisma = {
       magasin: { findFirst: jest.fn().mockResolvedValue({ devise: 'TND' }) },
       stock,
-      $transaction: jest.fn((queries: Promise<unknown>[]) => Promise.all(queries)),
+      $queryRaw: jest.fn().mockResolvedValue([
+        {
+          total: 0n,
+          low: 0n,
+          out: 0n,
+          frames: 0n,
+          lenses: 0n,
+          contacts: 0n,
+        },
+      ]),
+      $transaction: jest.fn((queries: Promise<unknown>[]) =>
+        Promise.all(queries),
+      ),
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
-    const pagination = Object.assign(new PaginationDto(), { page: 1, limit: 20 });
+    const service = makeService(prisma);
+    const pagination = Object.assign(new PaginationDto(), {
+      page: 1,
+      limit: 20,
+    });
 
-    await service.list('user-id', 'store-id', pagination, 'location-id');
+    await service.list('user-id', 'store-id', {
+      page: pagination.page,
+      limit: pagination.limit,
+      locationId: 'location-id',
+    });
 
     expect(authorization.requirePermission).toHaveBeenCalledWith(
       'user-id',
@@ -56,6 +89,247 @@ describe('InventoryService', () => {
         emplacement_id: 'location-id',
       },
     });
+    expect(prisma.$queryRaw.mock.calls[0][0].sql).toContain('::uuid');
+    expect(prisma.$queryRaw.mock.calls[0][0].sql).toMatch(
+      /s\."location_id" = \?::uuid/,
+    );
+  });
+
+  it('searches normalized stock identities in the database with store-scoped paging', async () => {
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'matching-stock',
+          quantite_disponible: 2,
+          quantite_reservee: 0,
+          prix_vente: null,
+          prix_achat: null,
+        },
+      ]),
+      count: jest.fn(),
+    };
+    const rawQuery = jest
+      .fn()
+      .mockResolvedValueOnce([{ id: 'matching-stock', total: 10_000n }])
+      .mockResolvedValueOnce([
+        {
+          total: 10_000n,
+          low: 0n,
+          out: 0n,
+          frames: 10_000n,
+          lenses: 0n,
+          contacts: 0n,
+        },
+      ]);
+    const prisma = {
+      magasin: { findFirst: jest.fn().mockResolvedValue({ devise: 'TND' }) },
+      stock,
+      $queryRaw: rawQuery,
+    };
+    const service = makeService(prisma);
+
+    const result = await service.list('user-id', 'store-id', {
+      page: 2,
+      limit: 20,
+      taille: 20,
+      locationId: 'location-id',
+      q: 'Gucci 0447',
+    });
+
+    expect(result.meta).toMatchObject({ page: 2, limit: 20, total: 10_000 });
+    expect(rawQuery).toHaveBeenCalledTimes(2);
+    expect(rawQuery.mock.calls[0][0].sql).toMatch(
+      /s\."location_id" = \?::uuid/,
+    );
+    expect(rawQuery.mock.calls[1][0].sql).toMatch(
+      /s\."location_id" = \?::uuid/,
+    );
+    expect(rawQuery.mock.calls[0][0].sql).toContain('"modifie_le"');
+    expect(rawQuery.mock.calls[0][0].values).toContain('store-id');
+    expect(rawQuery.mock.calls[0][0].values).toContain('location-id');
+    expect(rawQuery.mock.calls[0][0].values).toContain('%gucci%');
+    expect(rawQuery.mock.calls[0][0].values).toContain('%0447%');
+    expect(stock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: { in: ['matching-stock'] } }),
+      }),
+    );
+  });
+
+  it('returns a zero-valued summary for an empty store using a UUID-scoped query', async () => {
+    const rawQuery = jest.fn().mockResolvedValue([
+      {
+        references: 0n,
+        units: 0n,
+        reserved_units: 0n,
+        purchase_value: '0',
+        selling_value: '0',
+        low: 0n,
+        out: 0n,
+      },
+    ]);
+    const service = makeService({
+      magasin: { findFirst: jest.fn().mockResolvedValue({ devise: 'TND' }) },
+      $queryRaw: rawQuery,
+    });
+
+    await expect(service.resume('user-id', 'store-id')).resolves.toEqual({
+      references: 0,
+      unites: 0,
+      reservees: 0,
+      valeur_achat: '0',
+      valeur_vente: '0',
+      stock_bas: 0,
+      ruptures: 0,
+      devise: 'TND',
+    });
+    expect(rawQuery.mock.calls[0][0].sql).toContain('::uuid');
+  });
+
+  it('filters by color and audience and applies descending sort direction', async () => {
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
+    };
+    const prisma = {
+      magasin: { findFirst: jest.fn().mockResolvedValue({ devise: 'TND' }) },
+      stock,
+      $queryRaw: jest.fn().mockResolvedValue([
+        {
+          total: 0n,
+          low: 0n,
+          out: 0n,
+          frames: 0n,
+          prescription_glasses: 0n,
+          sun_glasses: 0n,
+          contacts: 0n,
+        },
+      ]),
+    };
+    const service = makeService(prisma);
+
+    await service.list('user-id', 'store-id', {
+      page: 1,
+      limit: 20,
+      couleur: 'noir',
+      publicCible: PublicCible.FEMME,
+      tri: 'marque',
+      ordre: 'desc',
+    });
+
+    expect(stock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          location: { magasin_id: 'store-id' },
+          public_cible: PublicCible.FEMME,
+          AND: [
+            {
+              OR: [
+                { couleur: { contains: 'noir', mode: 'insensitive' } },
+                { code_couleur: { contains: 'noir', mode: 'insensitive' } },
+              ],
+            },
+          ],
+        },
+        orderBy: [{ marque: 'desc' }, { modele: 'desc' }],
+        select: expect.objectContaining({
+          articles_commande: expect.objectContaining({
+            where: expect.objectContaining({
+              order: expect.objectContaining({ magasin_id: 'store-id' }),
+            }),
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('keeps brand suggestions scoped to the requested store', async () => {
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([{ marque: 'Ray-Ban' }]),
+    };
+    const service = makeService({ stock });
+
+    await expect(
+      service.suggestions('user-id', 'store-b', { champ: 'marque' }),
+    ).resolves.toMatchObject({ suggestions: ['Ray-Ban'] });
+    expect(stock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          location: { magasin_id: 'store-b', est_actif: true },
+        }),
+      }),
+    );
+  });
+
+  it('finds an exact frame duplicate only in the active authorized store', async () => {
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'matching-stock',
+          marque: 'Ray-Ban',
+          modele: 'Wayfarer',
+          reference: 'RB 5154',
+          couleur: 'Noîr',
+          quantite_disponible: 3,
+          quantite_reservee: 1,
+        },
+      ]),
+    };
+    const service = makeService({ stock });
+
+    await expect(
+      service.findDuplicate('user-id', 'store-1', {
+        marque: 'ray ban',
+        reference: 'RB5154',
+        couleur: 'noir',
+      }),
+    ).resolves.toMatchObject({ id: 'matching-stock' });
+    expect(authorization.requirePermission).toHaveBeenCalledWith(
+      'user-id',
+      'store-1',
+      'inventory.create',
+    );
+    expect(stock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          type_article: TypeArticleStock.MONTURE,
+          location: { magasin_id: 'store-1', est_actif: true },
+          AND: expect.arrayContaining([
+            {
+              recherche_normalisee: {
+                contains: 'rayban',
+                mode: 'insensitive',
+              },
+            },
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it('does not treat a different frame color as a duplicate', async () => {
+    const stock = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'other-color',
+          marque: 'Ray-Ban',
+          modele: 'Wayfarer',
+          reference: 'RB 5154',
+          couleur: 'Écaille',
+          quantite_disponible: 3,
+          quantite_reservee: 0,
+        },
+      ]),
+    };
+    const service = makeService({ stock });
+
+    await expect(
+      service.findDuplicate('user-id', 'store-1', {
+        marque: 'ray-ban',
+        reference: 'RB5154',
+        couleur: 'noir',
+      }),
+    ).resolves.toBeNull();
   });
 
   it('reserves stock and records the movement in one transaction', async () => {
@@ -77,34 +351,20 @@ describe('InventoryService', () => {
         callback(tx),
       ),
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
+    const service = makeService(prisma);
+    stockService.reserver.mockResolvedValueOnce({ id: 'movement-id' });
 
     await service.createMovement('user-id', 'store-id', 'stock-id', {
       type: TypeMouvementStock.RESERVE,
       quantite: 3,
     });
 
-    expect(tx.stock.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          quantite_disponible: 10,
-          quantite_reservee: 2,
-        }),
-        data: { quantite_reservee: { increment: 3 } },
-      }),
-    );
-    expect(tx.mouvementStock.create).toHaveBeenCalled();
-    expect(audit.record).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({
-        action: 'inventory.reserve',
-        before: { quantityOnHand: 10, quantityReserved: 2 },
-        after: { quantityOnHand: 10, quantityReserved: 5 },
-      }),
+    expect(stockService.reserver).toHaveBeenCalledWith(
+      'user-id',
+      'store-id',
+      'stock-id',
+      3,
+      '',
     );
   });
 
@@ -125,10 +385,9 @@ describe('InventoryService', () => {
         callback(tx),
       ),
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
+    const service = makeService(prisma);
+    stockService.vendre.mockRejectedValueOnce(
+      new ConflictException('Le stock non réservé est insuffisant.'),
     );
 
     await expect(
@@ -137,8 +396,14 @@ describe('InventoryService', () => {
         quantite: 3,
       }),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(tx.stock.updateMany).not.toHaveBeenCalled();
-    expect(tx.mouvementStock.create).not.toHaveBeenCalled();
+    expect(stockService.vendre).toHaveBeenCalledWith(
+      'user-id',
+      'store-id',
+      'stock-id',
+      3,
+      '',
+      undefined,
+    );
   });
 
   it('rejects a confirmed adjustment if stock changed after proposal', async () => {
@@ -158,10 +423,9 @@ describe('InventoryService', () => {
         callback(tx),
       ),
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
+    const service = makeService(prisma);
+    stockService.ajusterDelta.mockRejectedValueOnce(
+      new ConflictException('Le stock a changé entre-temps.'),
     );
 
     await expect(
@@ -177,14 +441,23 @@ describe('InventoryService', () => {
         10,
       ),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(tx.stock.updateMany).not.toHaveBeenCalled();
-    expect(tx.mouvementStock.create).not.toHaveBeenCalled();
+    expect(stockService.ajusterDelta).toHaveBeenCalledWith(
+      'user-id',
+      'store-id',
+      'stock-id',
+      3,
+      'Correction après inventaire',
+      10,
+    );
   });
 
   it('creates a standalone prescription-glasses stock item', async () => {
     const stock = { id: 'stock-id', quantite_disponible: 0 };
     const tx = {
-      stock: { create: jest.fn().mockResolvedValue(stock) },
+      stock: {
+        create: jest.fn().mockResolvedValue(stock),
+        findFirst: jest.fn().mockResolvedValue(stock),
+      },
       mouvementStock: { create: jest.fn() },
     };
     const prisma = {
@@ -196,11 +469,7 @@ describe('InventoryService', () => {
         callback(tx),
       ),
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
+    const service = makeService(prisma);
 
     await expect(
       service.create('owner-id', 'store-id', {
@@ -210,7 +479,7 @@ describe('InventoryService', () => {
         traitement_verre: TraitementVerreStock.BLEU,
         puissance_droite: -2,
         puissance_gauche: -1.5,
-        prix_vente: 120,
+        prix_vente: '120.000',
       }),
     ).resolves.toEqual(stock);
 
@@ -233,11 +502,7 @@ describe('InventoryService', () => {
     const prisma = {
       emplacementMagasin: { findFirst: jest.fn() },
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
+    const service = makeService(prisma);
 
     await expect(
       service.create('owner-id', 'store-id', {
@@ -246,7 +511,7 @@ describe('InventoryService', () => {
         conception_verre: ConceptionVerreStock.PROGRESSIF,
         traitement_verre: TraitementVerreStock.PHOTO,
         puissance_droite: 1,
-        prix_vente: 150,
+        prix_vente: '150.000',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.emplacementMagasin.findFirst).not.toHaveBeenCalled();
@@ -256,11 +521,7 @@ describe('InventoryService', () => {
     const prisma = {
       emplacementMagasin: { findFirst: jest.fn() },
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
+    const service = makeService(prisma);
 
     await expect(
       service.create('owner-id', 'store-id', {
@@ -268,7 +529,7 @@ describe('InventoryService', () => {
         type_article: TypeArticleStock.MONTURE,
         marque_reference: 'Monture test',
         public_cible: PublicCible.ENFANT,
-        prix_vente: 200,
+        prix_vente: '200.000',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.emplacementMagasin.findFirst).not.toHaveBeenCalled();
@@ -281,7 +542,10 @@ describe('InventoryService', () => {
       catalogueVariantId: 'catalogue-v1',
     };
     const tx = {
-      stock: { create: jest.fn().mockResolvedValue(stock) },
+      stock: {
+        create: jest.fn().mockResolvedValue(stock),
+        findFirst: jest.fn().mockResolvedValue(stock),
+      },
       mouvementStock: { create: jest.fn() },
     };
     const prisma = {
@@ -305,11 +569,7 @@ describe('InventoryService', () => {
         callback(tx),
       ),
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
+    const service = makeService(prisma);
 
     await expect(
       service.create('owner-id', 'store-1', {
@@ -324,7 +584,7 @@ describe('InventoryService', () => {
         catalogueImageId: 'catalogue-image-1',
         quantite_disponible: 0,
         seuil_reapprovisionnement: 0,
-        prix_vente: 220,
+        prix_vente: '220.000',
       }),
     ).resolves.toEqual(stock);
 
@@ -369,11 +629,7 @@ describe('InventoryService', () => {
         callback(tx),
       ),
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
+    const service = makeService(prisma);
 
     await service.update('owner-id', 'shop-a', 'stock-id', {
       seuil_reapprovisionnement: 3,
@@ -428,11 +684,7 @@ describe('InventoryService', () => {
       },
       $transaction: jest.fn(),
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
+    const service = makeService(prisma);
 
     await expect(
       service.create('owner-id', 'store-1', {
@@ -447,7 +699,7 @@ describe('InventoryService', () => {
         catalogueImageId: 'catalogue-image-1',
         quantite_disponible: 0,
         seuil_reapprovisionnement: 0,
-        prix_vente: 220,
+        prix_vente: '220.000',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
@@ -457,6 +709,10 @@ describe('InventoryService', () => {
     const tx = {
       stock: {
         create: jest.fn().mockResolvedValue({
+          id: 'stock-id',
+          frameImageUploadId: 'frame-image-id',
+        }),
+        findFirst: jest.fn().mockResolvedValue({
           id: 'stock-id',
           frameImageUploadId: 'frame-image-id',
         }),
@@ -475,11 +731,7 @@ describe('InventoryService', () => {
         callback(tx),
       ),
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
+    const service = makeService(prisma);
     const input = {
       emplacement_id: 'location-id',
       type_article: TypeArticleStock.MONTURE,
@@ -488,7 +740,7 @@ describe('InventoryService', () => {
       age_monture: AgeMontureStock.ADULTE,
       taille_monture: '52-18',
       frameImageUploadId: 'frame-image-id',
-      prix_vente: 180,
+      prix_vente: '180.000',
     };
 
     await service.create('owner-id', 'store-1', input);
@@ -524,6 +776,10 @@ describe('InventoryService', () => {
             id: `${storeId}-stock`,
             catalogueVariantId: 'catalogue-v1',
           }),
+          findFirst: jest.fn().mockResolvedValue({
+            id: `${storeId}-stock`,
+            catalogueVariantId: 'catalogue-v1',
+          }),
         },
         mouvementStock: { create: jest.fn() },
       };
@@ -548,11 +804,7 @@ describe('InventoryService', () => {
           callback(tx),
         ),
       };
-      return new InventoryService(
-        prisma as unknown as PrismaService,
-        authorization as unknown as StoreAuthorizationService,
-        audit as never,
-      );
+      return makeService(prisma);
     };
 
     const first = await createForShop('store-1').create('owner-1', 'store-1', {
@@ -565,7 +817,7 @@ describe('InventoryService', () => {
       catalogueProductId: 'catalogue-p1',
       catalogueVariantId: 'catalogue-v1',
       catalogueImageId: 'catalogue-image-1',
-      prix_vente: 220,
+      prix_vente: '220.000',
     });
     const second = await createForShop('store-2').create('owner-2', 'store-2', {
       emplacement_id: 'store-2-location',
@@ -577,7 +829,7 @@ describe('InventoryService', () => {
       catalogueProductId: 'catalogue-p1',
       catalogueVariantId: 'catalogue-v1',
       catalogueImageId: 'catalogue-image-1',
-      prix_vente: 220,
+      prix_vente: '220.000',
     });
 
     expect(first.catalogueVariantId).toBe('catalogue-v1');
@@ -608,11 +860,7 @@ describe('InventoryService', () => {
         callback(tx),
       ),
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
+    const service = makeService(prisma);
 
     await expect(
       service.create('owner-id', 'store-1', {
@@ -625,7 +873,7 @@ describe('InventoryService', () => {
         catalogueProductId: 'catalogue-p1',
         catalogueVariantId: 'catalogue-v1',
         catalogueImageId: 'unverified-image',
-        prix_vente: 220,
+        prix_vente: '220.000',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.catalogueProductImage.findFirst).toHaveBeenCalledWith(
@@ -647,11 +895,7 @@ describe('InventoryService', () => {
         findFirst: jest.fn().mockResolvedValue(existing),
       },
     };
-    const service = new InventoryService(
-      prisma as unknown as PrismaService,
-      authorization as unknown as StoreAuthorizationService,
-      audit as never,
-    );
+    const service = makeService(prisma);
 
     await expect(
       service.create('owner-id', 'store-1', {
@@ -662,7 +906,7 @@ describe('InventoryService', () => {
         age_monture: AgeMontureStock.ADULTE,
         taille_monture: '52-18',
         creationRequestId: '00000000-0000-4000-8000-000000000001',
-        prix_vente: 220,
+        prix_vente: '220.000',
       }),
     ).resolves.toEqual(existing);
   });

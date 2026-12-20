@@ -1,5 +1,7 @@
 import { createClerkClient, verifyToken } from '@clerk/backend';
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
@@ -38,6 +40,52 @@ export interface ClerkProfile {
 @Injectable()
 export class ClerkIdentityService {
   private clerkClient: ReturnType<typeof createClerkClient> | null = null;
+
+  async createEmployeeIdentity(input: {
+    email: string;
+    password: string;
+    firstName: string;
+    lastName: string;
+  }): Promise<{ clerkUserId: string }> {
+    try {
+      const user = await this.getClient().users.createUser({
+        emailAddress: [input.email],
+        password: input.password,
+        firstName: input.firstName,
+        lastName: input.lastName,
+      });
+      return { clerkUserId: user.id };
+    } catch (error) {
+      if (
+        isClerkAPIResponseError(error) &&
+        (error.status === 409 ||
+          error.errors.some((item) =>
+            ['form_identifier_exists', 'email_address_exists'].includes(
+              item.code,
+            ),
+          ))
+      ) {
+        throw new ConflictException(
+          'Cette adresse a déjà un compte. Utilisez une autre adresse e-mail.',
+        );
+      }
+      if (isClerkAPIResponseError(error)) {
+        if (error.status === 422) {
+          throw new BadRequestException(
+            'Le mot de passe temporaire a été refusé. Choisissez-en un autre.',
+          );
+        }
+        throw new ServiceUnavailableException(
+          'Le compte de connexion n’a pas pu être créé. Vérifiez les informations saisies.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async deleteIdentity(clerkUserId: string): Promise<void> {
+    await this.getClient().users.deleteUser(clerkUserId);
+  }
 
   isConfigured(): boolean {
     return Boolean(

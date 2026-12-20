@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import {
   RoleMembre,
   StatutAdhesion,
@@ -10,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
 import { StoresService } from './stores.service';
 import { UpdateStoreDto } from './dto/update-store.dto';
+import { STORE_PERMISSION_CATALOG } from '../common/guards/store-permissions';
 
 describe('StoresService', () => {
   const passwordHasher = {
@@ -531,18 +536,32 @@ describe('StoresService', () => {
       utilisateur: employee,
     };
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      magasin: {
+        findUnique: jest.fn().mockResolvedValue({
+          plateforme_abonnement: { plan: { max_employes: 5 } },
+        }),
+      },
       utilisateur: { create: jest.fn().mockResolvedValue(employee) },
-      membreMagasin: { create: jest.fn().mockResolvedValue(member) },
+      membreMagasin: {
+        create: jest.fn().mockResolvedValue(member),
+        count: jest.fn().mockResolvedValue(0),
+      },
       permissionMembreMagasin: {
         createMany: jest.fn().mockResolvedValue({ count: 2 }),
       },
     };
     const prisma = {
+      utilisateur: { findUnique: jest.fn().mockResolvedValue(null) },
       $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) =>
         callback(tx),
       ),
     };
     const audit = { record: jest.fn().mockResolvedValue({}) };
+    const clerkIdentity = {
+      createEmployeeIdentity: jest.fn().mockResolvedValue({ clerkUserId: 'clerk-id' }),
+      deleteIdentity: jest.fn().mockResolvedValue(undefined),
+    };
     const service = new StoresService(
       prisma as unknown as PrismaService,
       {
@@ -552,10 +571,14 @@ describe('StoresService', () => {
         requireActiveMembership: jest.fn().mockResolvedValue({
           role: RoleMembre.PROPRIETAIRE,
         }),
-        effectivePermissions: jest.fn().mockReturnValue(new Set()),
+        effectivePermissions: jest
+          .fn()
+          .mockReturnValue(new Set(STORE_PERMISSION_CATALOG.map(({ code }) => code))),
       } as unknown as StoreAuthorizationService,
       audit as never,
       passwordHasher as never,
+      undefined,
+      clerkIdentity as never,
     );
 
     await expect(
@@ -580,6 +603,7 @@ describe('StoresService', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           email: 'employee@example.com',
+          clerk_user_id: 'clerk-id',
           empreinte_mot_de_passe: 'hashed-temporary-password',
           doit_changer_mot_de_passe: true,
           statut: 'ACTIVE',
@@ -629,18 +653,53 @@ describe('StoresService', () => {
     expect(JSON.stringify(audit.record.mock.calls)).not.toContain(
       'a-secure-temp-password',
     );
+    expect(clerkIdentity.createEmployeeIdentity).toHaveBeenCalledWith({
+      email: 'employee@example.com',
+      password: 'a-secure-temp-password',
+      firstName: 'Sam',
+      lastName: 'Optician',
+    });
+    expect(clerkIdentity.deleteIdentity).not.toHaveBeenCalled();
   });
 
-  it('restricts employee account creation to store owners', async () => {
+  it('rejects assigning a role higher than the actor role', async () => {
+    const service = new StoresService(
+      {} as PrismaService,
+      {
+        requirePermission: jest.fn().mockResolvedValue({
+          role: RoleMembre.OPTICIEN,
+        }),
+        effectivePermissions: jest
+          .fn()
+          .mockReturnValue(new Set(STORE_PERMISSION_CATALOG.map(({ code }) => code))),
+      } as unknown as StoreAuthorizationService,
+      { record: jest.fn() } as never,
+      passwordHasher as never,
+    );
+
+    await expect(
+      service.createEmployee('manager-id', 'store-id', {
+        prenom: 'Sam',
+        nom: 'Optician',
+        email: 'employee@example.com',
+        temporaryPassword: 'a-secure-temp-password',
+        role: RoleMembre.GERANT,
+        preset: 'read_only',
+        overrides: [],
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('rejects permissions the actor does not possess', async () => {
     const service = new StoresService(
       {} as PrismaService,
       {
         requirePermission: jest.fn().mockResolvedValue({
           role: RoleMembre.GERANT,
         }),
-        requireActiveMembership: jest.fn().mockResolvedValue({
-          role: RoleMembre.GERANT,
-        }),
+        effectivePermissions: jest
+          .fn()
+          .mockReturnValue(new Set(['employees.create', 'inventory.view'])),
       } as unknown as StoreAuthorizationService,
       { record: jest.fn() } as never,
       passwordHasher as never,
@@ -653,10 +712,73 @@ describe('StoresService', () => {
         email: 'employee@example.com',
         temporaryPassword: 'a-secure-temp-password',
         role: RoleMembre.EMPLOYE,
+        preset: 'custom',
+        overrides: [{ code: 'orders.cancel', allowed: true }],
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('enforces the store plan employee limit and compensates the Clerk account', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      magasin: {
+        findUnique: jest.fn().mockResolvedValue({
+          plateforme_abonnement: { plan: { max_employes: 1 } },
+        }),
+      },
+      membreMagasin: {
+        count: jest.fn().mockResolvedValue(1),
+        create: jest.fn(),
+      },
+      utilisateur: { create: jest.fn() },
+    };
+    const clerkIdentity = {
+      createEmployeeIdentity: jest.fn().mockResolvedValue({ clerkUserId: 'clerk-id' }),
+      deleteIdentity: jest.fn().mockResolvedValue(undefined),
+    };
+    const prisma = {
+      utilisateur: { findUnique: jest.fn().mockResolvedValue(null) },
+      $transaction: jest.fn((callback: (transaction: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+    };
+    const service = new StoresService(
+      prisma as unknown as PrismaService,
+      {
+        requirePermission: jest.fn().mockResolvedValue({
+          role: RoleMembre.PROPRIETAIRE,
+        }),
+        effectivePermissions: jest
+          .fn()
+          .mockReturnValue(new Set(STORE_PERMISSION_CATALOG.map(({ code }) => code))),
+      } as unknown as StoreAuthorizationService,
+      { record: jest.fn() } as never,
+      passwordHasher as never,
+      undefined,
+      clerkIdentity as never,
+    );
+
+    await expect(
+      service.createEmployee('owner-id', 'store-id', {
+        prenom: 'Sam',
+        nom: 'Optician',
+        email: 'employee@example.com',
+        temporaryPassword: 'a-secure-temp-password',
+        role: RoleMembre.EMPLOYE,
         preset: 'read_only',
         overrides: [],
       }),
-    ).rejects.toThrow('Seul le propriétaire de la boutique peut créer des comptes employés.');
+    ).rejects.toThrow('La limite de 1 employé de votre offre est atteinte.');
+
+    expect(tx.membreMagasin.count).toHaveBeenCalledWith({
+      where: {
+        magasin_id: 'store-id',
+        role: { not: RoleMembre.PROPRIETAIRE },
+        statut: { not: StatutAdhesion.RETIRE },
+      },
+    });
+    expect(tx.utilisateur.create).not.toHaveBeenCalled();
+    expect(clerkIdentity.deleteIdentity).toHaveBeenCalledWith('clerk-id');
   });
 
   it('rejects whitespace-only employee names and temporary passwords', async () => {
@@ -666,6 +788,9 @@ describe('StoresService', () => {
         requirePermission: jest.fn().mockResolvedValue({
           role: RoleMembre.PROPRIETAIRE,
         }),
+        effectivePermissions: jest
+          .fn()
+          .mockReturnValue(new Set(STORE_PERMISSION_CATALOG.map(({ code }) => code))),
       } as unknown as StoreAuthorizationService,
       { record: jest.fn() } as never,
       passwordHasher as never,

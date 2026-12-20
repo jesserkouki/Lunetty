@@ -1,6 +1,6 @@
 import { FournisseurPaiement, StatutPaiement } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsDate, IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsDate, IsEnum, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationDto } from '../../common/dto/pagination.dto';
 
 export class StoreTransactionsQueryDto extends PaginationDto {
@@ -26,4 +26,8 @@ export class StoreTransactionsQueryDto extends PaginationDto {
   @IsString()
   @MaxLength(200)
   search?: string;
+
+  @IsOptional()
+  @IsIn(['1'])
+  remboursements?: string;
 }

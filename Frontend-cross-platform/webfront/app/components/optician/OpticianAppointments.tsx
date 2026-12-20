@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatDate, getAppointmentStatusBadge } from "./formatters";
+import { formatDate, getAppointmentStatusBadge, getNomClient } from "./formatters";
 import {
   IconAppointments,
   IconClock,
@@ -31,9 +31,9 @@ export function OpticianAppointments({
       : [];
 
   const filteredAppointments = rawAppointments.filter((apt) => {
-    const client = (apt.client ?? apt.utilisateur ?? {}) as Record<string, unknown>;
+    const client = (apt.client_magasin ?? apt.utilisateur ?? {}) as Record<string, unknown>;
     const clientName = `${client.prenom || ""} ${client.nom || ""}`.toLowerCase();
-    const motive = String(apt.motif || apt.type || "").toLowerCase();
+    const motive = String(apt.type_service || "").toLowerCase();
     const matchesSearch = !searchTerm || clientName.includes(searchTerm.toLowerCase()) || motive.includes(searchTerm.toLowerCase());
     const matchesStatus = !filterStatus || apt.statut === filterStatus;
     return matchesSearch && matchesStatus;
@@ -111,8 +111,7 @@ export function OpticianAppointments({
               {filteredAppointments.map((apt) => {
                 const id = String(apt.id);
                 const badge = getAppointmentStatusBadge(apt.statut as string);
-                const client = (apt.client ?? apt.utilisateur ?? {}) as Record<string, unknown>;
-                const clientName = `${client.prenom || ""} ${client.nom || ""}`.trim() || "Client invité";
+                const client = (apt.client_magasin ?? apt.utilisateur ?? {}) as Record<string, unknown>;
                 const isPending = submittingId === id;
 
                 return (
@@ -120,24 +119,24 @@ export function OpticianAppointments({
                     <div className="opt-appointment-top">
                       <div className="opt-time-chip">
                         <IconClock height={14} width={14} />
-                        <span>{formatDate(apt.date_heure ?? apt.cree_le)}</span>
+                        <span>{formatDate(apt.commence_le ?? apt.cree_le)}</span>
                       </div>
                       <span className={`opt-status-pill ${badge.className}`}>{badge.label}</span>
                     </div>
 
                     <div className="opt-appointment-body">
-                      <h4 className="opt-appointment-client">{clientName}</h4>
+                      <h4 className="opt-appointment-client">{getNomClient(apt)}</h4>
                       <div className="opt-appointment-meta">
                         {client.telephone ? <span>☎ {String(client.telephone)}</span> : null}
                         {client.email ? <span>✉ {String(client.email)}</span> : null}
                       </div>
 
                       <div className="opt-appointment-motive">
-                        <strong>Motif :</strong> {String(apt.motif || apt.type || "Examen de vue & Essais")}
+                        <strong>Motif :</strong> {String(apt.type_service || "Examen de vue & Essais")}
                       </div>
 
-                      {apt.notes ? (
-                        <p className="opt-appointment-notes">&ldquo;{String(apt.notes)}&rdquo;</p>
+                      {apt.note_client ? (
+                        <p className="opt-appointment-notes">&ldquo;{String(apt.note_client)}&rdquo;</p>
                       ) : null}
                     </div>
 

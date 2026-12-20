@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { useAuth, type Portal } from "../../../contexts/AuthContext";
 import { AppShell } from "../layout/AppShell";
@@ -13,7 +13,6 @@ import { clientsService } from "../../../services/clients.service";
 import { featuresService } from "../../../services/features.service";
 import { inventoryService } from "../../../services/inventory.service";
 import { catalogueService } from "../../../services/catalogue.service";
-import { opticiansService } from "../../../services/opticians.service";
 import { ordersService } from "../../../services/orders.service";
 import { productsService } from "../../../services/products.service";
 import { socialService } from "../../../services/social.service";
@@ -27,13 +26,10 @@ import { OpticianOrders } from "../optician/OpticianOrders";
 import { OpticianInventory } from "../optician/OpticianInventory";
 import { OpticianAppointments } from "../optician/OpticianAppointments";
 import { OpticianCustomers } from "../optician/OpticianCustomers";
-import { OpticianProducts } from "../optician/OpticianProducts";
 import { OpticianMembers } from "../optician/OpticianMembers";
 import { OpticianTransactions } from "../optician/OpticianTransactions";
 import { OpticianActivity } from "../optician/OpticianActivity";
-import { OpticianStore } from "../optician/OpticianStore";
 import { OpticianLocations } from "../optician/OpticianLocations";
-import { OpticianProfile } from "../optician/OpticianProfile";
 import { IconEyeglasses, IconPlus } from "../ui/Icons";
 type DataMap = Record<string, unknown>;
 
@@ -43,14 +39,10 @@ const opticianSectionTitles: Record<string, string> = {
   inventory: "Inventaire & Mouvements de stock",
   appointments: "Agenda des rendez-vous",
   customers: "Fichier clientèle",
-  products: "Catalogue & Tarifs magasin",
   members: "Équipe & Collaborateurs",
   locations: "Emplacements de stock",
-  store: "Paramètres de la boutique",
   transactions: "Transactions et paiements",
   activity: "Journal d'audit & Traçabilité",
-  settings: "Configuration de la boutique",
-  profile: "Profil professionnel du vendeur",
   setup: "Création d'une boutique",
 };
 
@@ -107,6 +99,20 @@ export function WorkspacePage({
 }) {
   const auth = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const inventoryStatusParam = searchParams.get("etat");
+  const inventoryStatus =
+    inventoryStatusParam === "STOCK_BAS" || inventoryStatusParam === "RUPTURE"
+      ? inventoryStatusParam
+      : undefined;
+  const orderTypeParam = searchParams.get("type");
+  const orderView = orderTypeParam === "payees" || searchParams.get("payees") === "1"
+    ? "paid"
+    : orderTypeParam === "a_preparer" || searchParams.get("a_preparer") === "1"
+      ? "preparing"
+      : "";
+  const refundsOnly = searchParams.get("remboursements") === "1" ? "1" : "";
   const isClientPortal = portal === "client";
   const hasEspacePro =
     auth.user?.offre_vendeur_snapshot?.features.stock_management === true;
@@ -118,11 +124,15 @@ export function WorkspacePage({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [version, setVersion] = useState(0);
-  const [page, setPage] = useState(1);
+  const initialPage = Number(searchParams.get("page"));
+  const [page, setPage] = useState(
+    Number.isInteger(initialPage) && initialPage > 0 ? initialPage : 1,
+  );
+  const orderRequestController = useRef<AbortController | null>(null);
+  const [clientFilters, setClientFilters] = useState({ q: "", source: "" });
   const [productFilters, setProductFilters] = useState({ q: "", type: "" });
   const [editAddressId, setEditAddressId] = useState("");
   const [dashboardRange, setDashboardRange] = useState("30d");
-  const [dashboardCustomRange, setDashboardCustomRange] = useState({ from: "", to: "" });
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const todayLabel = useMemo(
     () =>
@@ -135,17 +145,64 @@ export function WorkspacePage({
     [],
   );
   const [backofficeFilters, setBackofficeFilters] = useState({
-    search: "",
-    status: "",
+    search: searchParams.get("q") ?? searchParams.get("search") ?? "",
+    status: searchParams.get("status") ?? "",
+    type:
+      orderTypeParam === "payees" || orderTypeParam === "a_preparer"
+        ? orderTypeParam
+        : searchParams.get("payees") === "1"
+          ? "payees"
+          : searchParams.get("a_preparer") === "1"
+            ? "a_preparer"
+            : "",
+    tri: searchParams.get("tri") ?? "",
     provider: "",
     actorId: "",
     action: "",
     entityType: "",
-    from: "",
-    to: "",
+    from: (searchParams.get("du") ?? searchParams.get("from") ?? "").slice(0, 10),
+    to: (searchParams.get("au") ?? searchParams.get("to") ?? "").slice(0, 10),
+    paidOnly: "",
+    preparingOnly: "",
+    refundsOnly: "",
   });
+  const activeBackofficeFilters = useMemo(
+    () => ({
+      ...backofficeFilters,
+      ...(section === "orders"
+        ? {
+            status: backofficeFilters.status,
+            type:
+              orderView === "paid"
+                ? "payees"
+                : orderView === "preparing"
+                  ? "a_preparer"
+                  : backofficeFilters.type,
+            paidOnly: orderView === "paid" ? "1" : backofficeFilters.paidOnly,
+            preparingOnly:
+              orderView === "preparing" ? "1" : backofficeFilters.preparingOnly,
+          }
+        : {}),
+      ...(section === "transactions" && refundsOnly
+        ? { refundsOnly }
+        : {}),
+    }),
+    [backofficeFilters, orderView, refundsOnly, section],
+  );
 
   const loadData = useCallback(async () => {
+    if (portal === "optician" && section === "orders") {
+      setPending(true);
+      setError("");
+    }
+    const requestController =
+      portal === "optician" && section === "orders"
+        ? new AbortController()
+        : null;
+    if (requestController) {
+      orderRequestController.current?.abort();
+      orderRequestController.current = requestController;
+    }
     if (
       portal === "optician" &&
       auth.user?.offre_vendeur_snapshot?.features.stock_management !== true
@@ -260,57 +317,34 @@ export function WorkspacePage({
         switch (section) {
           case "dashboard": {
             if (!storeId) break;
-            const [
-              dashboard,
-              store,
-              locations,
-              listings,
-              awaitingPaymentOrders,
-              confirmedOrders,
-            ] = await Promise.allSettled([
-              storesService.dashboard(storeId, {
-                range: dashboardRange === "90d" ? "custom" : dashboardRange,
-                ...(dashboardRange === "90d" ? dashboardCustomRange : {}),
-              }),
+            const [sellerDashboard, store, locations] = await Promise.allSettled([
+              storesService.sellerDashboard(
+                storeId,
+                dashboardRange === "7d"
+                  ? "7j"
+                  : dashboardRange === "30d"
+                    ? "30j"
+                    : dashboardRange === "90d"
+                      ? "90j"
+                      : "12m",
+              ),
               storesService.manage(storeId),
               storesService.locations(storeId),
-              storesService.managedListings(storeId),
-              backofficeService.orders(storeId, 1, { status: "EN_ATTENTE_PAIEMENT" }),
-              backofficeService.orders(storeId, 1, { status: "CONFIRME" }),
             ]);
-            const pendingOrdersCount =
-              awaitingPaymentOrders.status === "fulfilled" &&
-              confirmedOrders.status === "fulfilled"
-                ? awaitingPaymentOrders.value.meta.total + confirmedOrders.value.meta.total
-                : null;
             setData({
-              dashboard: dashboard.status === "fulfilled" ? dashboard.value : null,
-              dashboardError: dashboard.status === "rejected" ? messageOf(dashboard.reason) : "",
+              sellerDashboard:
+                sellerDashboard.status === "fulfilled" ? sellerDashboard.value : null,
+              sellerDashboardError:
+                sellerDashboard.status === "rejected"
+                  ? messageOf(sellerDashboard.reason)
+                  : "",
               store: store.status === "fulfilled" ? store.value : null,
               storeError: store.status === "rejected" ? messageOf(store.reason) : "",
               locations: locations.status === "fulfilled" ? locations.value : null,
               locationsError: locations.status === "rejected" ? messageOf(locations.reason) : "",
-              listings: listings.status === "fulfilled" ? listings.value : null,
-              listingsError: listings.status === "rejected" ? messageOf(listings.reason) : "",
-              pendingOrdersCount,
-              pendingOrdersError:
-                awaitingPaymentOrders.status === "rejected" ||
-                confirmedOrders.status === "rejected"
-                  ? [
-                      awaitingPaymentOrders.status === "rejected"
-                        ? messageOf(awaitingPaymentOrders.reason)
-                        : "",
-                      confirmedOrders.status === "rejected"
-                        ? messageOf(confirmedOrders.reason)
-                        : "",
-                    ].filter(Boolean).join(" ")
-                  : "",
             });
             break;
           }
-          case "store":
-            if (storeId) setData({ store: await storesService.manage(storeId) });
-            break;
           case "members":
             if (storeId) setData({ members: await storesService.members(storeId, page) });
             break;
@@ -323,47 +357,26 @@ export function WorkspacePage({
               setData({ locations, locationTypes });
             }
             break;
-          case "products": {
-            const [listingsResult, inventoryResult] =
-            await Promise.allSettled([
-                storeId ? storesService.managedListings(storeId, page) : Promise.resolve(null),
-              storeId ? inventoryService.list(storeId, page) : Promise.resolve(null),
-            ]);
-            setData({
-            listings:
-              listingsResult.status === "fulfilled"
-                ? listingsResult.value
-                : null,
-            listingsError:
-              listingsResult.status === "rejected"
-                ? messageOf(listingsResult.reason)
-                : "",
-            inventory:
-              inventoryResult.status === "fulfilled"
-                ? inventoryResult.value
-                : null,
-            inventoryError:
-              inventoryResult.status === "rejected"
-                ? messageOf(inventoryResult.reason)
-                : "",
-            });
-            break;
-          }
           case "inventory": {
             if (!storeId) break;
-            const [inventory, locations, locationTypes] = await Promise.all([
-              inventoryService.list(storeId, page),
+            const [locations, locationTypes] = await Promise.all([
               storesService.locations(storeId),
               storesService.locationTypes(storeId),
             ]);
-            setData({ inventory, locations, locationTypes });
+            setData({ locations, locationTypes });
             break;
           }
           case "appointments":
             if (storeId) setData({ appointments: await storesService.appointments(storeId, page) });
             break;
           case "customers":
-            if (storeId) setData({ customers: await storesService.customers(storeId, page) });
+            if (storeId) {
+              setData({
+                customers: resourceId
+                  ? await clientsService.storeDetail(storeId, resourceId)
+                  : await clientsService.storeList(storeId, page, clientFilters),
+              });
+            }
             break;
           case "orders":
             if (storeId) {
@@ -371,7 +384,12 @@ export function WorkspacePage({
                 setData({ orderDetail: await backofficeService.order(storeId, resourceId) });
               } else {
                 setData({
-                  orders: await backofficeService.orders(storeId, page, backofficeFilters),
+                  orders: await backofficeService.orders(
+                    storeId,
+                    page,
+                    activeBackofficeFilters,
+                    requestController?.signal,
+                  ),
                 });
               }
             }
@@ -382,7 +400,7 @@ export function WorkspacePage({
                 transactions: await backofficeService.transactions(
                   storeId,
                   page,
-                  backofficeFilters,
+                  activeBackofficeFilters,
                 ),
               });
             }
@@ -398,34 +416,33 @@ export function WorkspacePage({
               });
             }
             break;
-          case "settings":
-            if (storeId) setData({ store: await storesService.manage(storeId) });
-            break;
-          case "profile":
-            try {
-              setData({ profile: await opticiansService.me() });
-            } catch (reason) {
-              if (!(reason instanceof ApiError) || reason.status !== 404) {
-                throw reason;
-              }
-              setData({ profile: null });
-            }
-            break;
           default:
             break;
         }
       }
       setLastUpdatedAt(new Date());
     } catch (reason) {
-      setError(messageOf(reason));
+      if (requestController?.signal.aborted) return;
+      setError(
+        portal === "optician" && section === "orders"
+          ? "Impossible de charger les commandes. Réessayez."
+          : messageOf(reason),
+      );
     } finally {
-      setPending(false);
+      if (
+        !requestController ||
+        orderRequestController.current === requestController
+      ) {
+        if (requestController) orderRequestController.current = null;
+        setPending(false);
+      }
     }
   }, [
     auth.storeId,
     auth.user,
+    activeBackofficeFilters,
     backofficeFilters,
-    dashboardCustomRange,
+    clientFilters,
     dashboardRange,
     page,
     portal,
@@ -450,8 +467,128 @@ export function WorkspacePage({
       return;
     }
     const timer = window.setTimeout(() => void loadData(), 0);
-    return () => window.clearTimeout(timer);
-  }, [auth.loading, auth.portal, auth.user, loadData, portal, requiresEspacePro, router, version]);
+    return () => {
+      window.clearTimeout(timer);
+      if (portal === "optician" && section === "orders") {
+        orderRequestController.current?.abort();
+      }
+    };
+  }, [auth.loading, auth.portal, auth.user, loadData, portal, requiresEspacePro, router, section, version]);
+
+  useEffect(() => {
+    if (portal !== "optician" || section !== "dashboard") return;
+    const timer = window.setInterval(
+      () => setVersion((previous) => previous + 1),
+      30_000,
+    );
+    return () => window.clearInterval(timer);
+  }, [portal, section]);
+
+  useEffect(() => {
+    if (portal !== "optician" || section !== "orders") return;
+    const params = new URLSearchParams(searchParams.toString());
+    const typeParam = params.get("type");
+    const type =
+      typeParam === "payees" || typeParam === "a_preparer"
+        ? typeParam
+        : params.get("payees") === "1"
+          ? "payees"
+          : params.get("a_preparer") === "1"
+            ? "a_preparer"
+            : "";
+    const validStatuses = new Set([
+      "EN_ATTENTE_PAIEMENT",
+      "PAYE",
+      "CONFIRME",
+      "EN_TRAITEMENT",
+      "PRET_A_RETIRER",
+      "EXPEDIE",
+      "TERMINE",
+      "ANNULE",
+      "REMBOURSE",
+      "PARTIELLEMENT_REMBOURSE",
+    ]);
+    const nextFilters = {
+      search: params.get("q") ?? params.get("search") ?? "",
+      status: validStatuses.has(params.get("status") ?? "")
+        ? params.get("status") ?? ""
+        : "",
+      type,
+      tri: params.get("tri") === "date" ? "date" : params.get("tri") === "pertinence" ? "pertinence" : "",
+      from: (params.get("du") ?? params.get("from") ?? "").slice(0, 10),
+      to: (params.get("au") ?? params.get("to") ?? "").slice(0, 10),
+      paidOnly: type === "payees" ? "1" : "",
+      preparingOnly: type === "a_preparer" ? "1" : "",
+    };
+    // Browser back/forward navigation is external state that must be reflected in the filters.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setBackofficeFilters((current) =>
+      Object.entries(nextFilters).every(([key, value]) => current[key as keyof typeof current] === value)
+        ? current
+        : { ...current, ...nextFilters },
+    );
+    const nextPage = Number(params.get("page"));
+    if (Number.isInteger(nextPage) && nextPage > 0) setPage(nextPage);
+    else setPage(1);
+  }, [portal, searchParams, section]);
+
+  const handleOrderFilterChange = useCallback(
+    (
+      nextFilters: {
+        search: string;
+        status: string;
+        type: string;
+        from: string;
+        to: string;
+        tri: string;
+      },
+      historyMode: "push" | "replace" = "push",
+    ) => {
+      setBackofficeFilters((current) => ({
+        ...current,
+        ...nextFilters,
+        paidOnly: nextFilters.type === "payees" ? "1" : "",
+        preparingOnly: nextFilters.type === "a_preparer" ? "1" : "",
+      }));
+      setPage(1);
+      setPending(true);
+      setError("");
+
+      const params = new URLSearchParams(searchParams.toString());
+      const setOrDelete = (key: string, value: string) => {
+        if (value) params.set(key, value);
+        else params.delete(key);
+      };
+      setOrDelete("q", nextFilters.search.trim());
+      setOrDelete("status", nextFilters.status);
+      setOrDelete("type", nextFilters.type);
+      setOrDelete("du", nextFilters.from);
+      setOrDelete("au", nextFilters.to);
+      setOrDelete("tri", nextFilters.tri);
+      params.delete("search");
+      params.delete("payees");
+      params.delete("a_preparer");
+      params.delete("from");
+      params.delete("to");
+      params.set("page", "1");
+      const query = params.toString();
+      const href = `${pathname}${query ? `?${query}` : ""}`;
+      if (historyMode === "replace") router.replace(href, { scroll: false });
+      else router.push(href, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
+  const handleOrdersPageChange = useCallback(
+    (nextPage: number) => {
+      setPage(nextPage);
+      if (portal !== "optician" || section !== "orders") return;
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("page", String(nextPage));
+      router.push(`${pathname}?${params.toString()}`, { scroll: false });
+    },
+    [pathname, portal, router, searchParams, section],
+  );
 
   const run = useCallback(async (operation: () => Promise<unknown>, success: string) => {
     setPending(true);
@@ -467,33 +604,41 @@ export function WorkspacePage({
       throw reason;
     }
   }, []);
-  const updateStockSelection = useCallback(
-    async (stockIds: string[], input: Record<string, unknown>) => {
-      if (!stockIds.length) return;
+  const runReturning = useCallback(
+    async (operation: () => Promise<unknown>, success: string) => {
       setPending(true);
       setError("");
       setNotice("");
-      const results = await Promise.allSettled(
-        stockIds.map((stockId) =>
-          inventoryService.update(auth.storeId, stockId, input),
-        ),
-      );
-      const succeeded = results.filter((result) => result.status === "fulfilled").length;
-      const failures = results.filter(
-        (result): result is PromiseRejectedResult => result.status === "rejected",
-      );
-      if (succeeded) setVersion((previous) => previous + 1);
-      if (failures.length) {
-        const message =
-          `${succeeded} produit${succeeded === 1 ? "" : "s"} modifié${succeeded === 1 ? "" : "s"}; ` +
-          `${failures.length} échec${failures.length === 1 ? "" : "s"}. ${messageOf(failures[0].reason)}`;
+      try {
+        const result = await operation();
+        setNotice(success);
+        setVersion((previous) => previous + 1);
+        return result;
+      } catch (reason) {
         setPending(false);
-        setError(message);
-        throw new Error(message);
+        setError(messageOf(reason));
+        throw reason;
       }
-      setNotice(`${succeeded} produit${succeeded === 1 ? "" : "s"} mis à jour.`);
     },
-    [auth.storeId],
+    [],
+  );
+  const runInventoryWrite = useCallback(
+    async (operation: () => Promise<unknown>, success: string) => {
+      setPending(true);
+      setError("");
+      setNotice("");
+      try {
+        await operation();
+        setNotice(success);
+        setVersion((previous) => previous + 1);
+      } catch (reason) {
+        setError(messageOf(reason));
+        throw reason;
+      } finally {
+        setPending(false);
+      }
+    },
+    [],
   );
   const readStockFrameImage = useCallback(
     (imageId: string) =>
@@ -512,12 +657,9 @@ export function WorkspacePage({
   );
   const pagedValue = getPaginatedValue(portal, section, data, Boolean(resourceId));
   const pagination = getPagination(pagedValue);
-  const pendingOrderValue = Number(data.pendingOrdersCount ?? 0);
-  const pendingOrderCount =
-    Number.isFinite(pendingOrderValue) && pendingOrderValue > 0
-      ? pendingOrderValue
-      : 0;
-
+  const sellerDashboard = data.sellerDashboard as Record<string, unknown> | undefined;
+  const dashboardOrders = sellerDashboard?.commandes as Record<string, unknown> | undefined;
+  const pendingOrderCount = Number(dashboardOrders?.a_preparer_total ?? 0);
   if (auth.loading || !auth.user) {
     return <main className="center-page"><p>Vérification de votre compte…</p></main>;
   }
@@ -568,9 +710,26 @@ export function WorkspacePage({
           </button>
         </div>
       </header>
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && (
+        <Notice kind="error">
+          <span>{error}</span>
+          {portal === "optician" && section === "orders" && (
+            <button
+              className="button secondary small"
+              onClick={() => {
+                setError("");
+                setPending(true);
+                setVersion((previous) => previous + 1);
+              }}
+              type="button"
+            >
+              Réessayer
+            </button>
+          )}
+        </Notice>
+      )}
       {notice && <Notice kind="success">{notice}</Notice>}
-      {pending && section !== "dashboard" && <p className="muted" role="status">Chargement des données…</p>}
+      {pending && section !== "dashboard" && section !== "orders" && <p className="muted" role="status">Chargement des données…</p>}
       {pagination && pagination.totalPages > 1 && (
         <nav className="pagination" aria-label="Pagination">
           <button
@@ -578,7 +737,7 @@ export function WorkspacePage({
             disabled={page <= 1 || pending}
             onClick={() => {
               setPending(true);
-              setPage((current) => Math.max(1, current - 1));
+              handleOrdersPageChange(Math.max(1, page - 1));
             }}
             type="button"
           >
@@ -590,7 +749,7 @@ export function WorkspacePage({
             disabled={page >= pagination.totalPages || pending}
             onClick={() => {
               setPending(true);
-              setPage((current) => Math.min(pagination.totalPages, current + 1));
+              handleOrdersPageChange(Math.min(pagination.totalPages, page + 1));
             }}
             type="button"
           >
@@ -957,7 +1116,7 @@ export function WorkspacePage({
   }
 
   function renderOpticianSection() {
-    if (section !== "setup" && section !== "profile" && !auth.storeId) {
+    if (section !== "setup" && !auth.storeId) {
       return (
         <div className="opt-onboarding-wrap">
           <div className="opt-card opt-onboarding-card">
@@ -986,15 +1145,6 @@ export function WorkspacePage({
             isLoading={pending}
             range={dashboardRange}
             onRangeChange={(newRange) => {
-              if (newRange === "90d") {
-                const end = new Date();
-                const start = new Date(end);
-                start.setUTCDate(start.getUTCDate() - 89);
-                setDashboardCustomRange({
-                  from: start.toISOString().slice(0, 10),
-                  to: end.toISOString().slice(0, 10),
-                });
-              }
               setDashboardRange(newRange);
               setPending(true);
             }}
@@ -1061,38 +1211,12 @@ export function WorkspacePage({
           </div>
         );
 
-      case "store":
-        return (
-          <OpticianStore
-            key={`${auth.storeId}-${version}-${JSON.stringify(data.store ?? null)}`}
-            storeData={data.store}
-            storeId={auth.storeId}
-            onUpdateStore={(values) => run(() => storesService.update(auth.storeId, values), "Informations de la boutique mises à jour.")}
-            onUploadImage={async (type, file) => {
-              const result = await storesService.uploadBrandingImage(auth.storeId, type, file);
-              const url = result.url;
-              if (typeof url !== "string") {
-                throw new Error("Le serveur n’a pas renvoyé l’URL de l’image.");
-              }
-              return url;
-            }}
-            onArchiveStore={async () => {
-              await run(
-                () => storesService.archive(auth.storeId),
-                "La boutique a été fermée. Ses données sont conservées.",
-              );
-              auth.setStoreId("");
-              router.replace("/optician/setup");
-            }}
-          />
-        );
-
       case "members":
         return (
           <OpticianMembers
             membersData={data.members}
             storeId={auth.storeId}
-            onCreateEmployee={(input) => run(() => storesService.createEmployee(auth.storeId, input), "Compte employé créé. Le mot de passe temporaire devra être changé à la première connexion.")}
+            onCreateEmployee={(input) => runReturning(() => storesService.createEmployee(auth.storeId, input), "Compte employé créé. Transmettez ses identifiants à l’employé.")}
             onUpdateMember={(memberId, input) => run(() => storesService.updateMember(auth.storeId, memberId, input), "Rôle/statut du membre mis à jour.")}
             onRemoveMember={(memberId) => run(() => storesService.removeMember(auth.storeId, memberId), "Collaborateur retiré de l'équipe.")}
             onLoadPermissions={async (memberId) => {
@@ -1118,23 +1242,58 @@ export function WorkspacePage({
             resourceId={resourceId}
             storeId={auth.storeId}
             filters={{
-              search: backofficeFilters.search,
-              status: backofficeFilters.status,
-              from: backofficeFilters.from,
-              to: backofficeFilters.to,
+              search: activeBackofficeFilters.search,
+              status: activeBackofficeFilters.status,
+              type: activeBackofficeFilters.type,
+              from: activeBackofficeFilters.from,
+              to: activeBackofficeFilters.to,
+              tri: activeBackofficeFilters.tri,
             }}
-            onFilterChange={(newFilters) => {
-              setPage(1);
-              setBackofficeFilters((prev) => ({
-                ...prev,
-                ...newFilters,
-              }));
-              setPending(true);
-            }}
+            isLoading={pending}
+            onFilterChange={handleOrderFilterChange}
             onUpdateStatus={(orderId, status, note) =>
               run(
                 () => backofficeService.updateOrderStatus(auth.storeId, orderId, { status, note }),
                 "Statut de la commande mis à jour.",
+              )
+            }
+            onRecordPayment={(orderId, input) =>
+              run(
+                () => backofficeService.recordCounterPayment(auth.storeId, orderId, input),
+                "Encaissement enregistré.",
+              )
+            }
+            onCreateRefund={(orderId, input) =>
+              run(
+                () => backofficeService.createCounterRefund(auth.storeId, orderId, input),
+                "Remboursement enregistré.",
+              )
+            }
+            onCreateCounterOrder={(input) =>
+              runReturning(
+                () => backofficeService.createCounterOrder(auth.storeId, input),
+                "Commande comptoir créée; l’acompte initial a été enregistré si indiqué.",
+              )
+            }
+            onSearchClients={(query) =>
+              clientsService.storeList(auth.storeId, 1, { q: query })
+            }
+            onLoadClient={(clientId) =>
+              clientsService.storeDetail(auth.storeId, clientId)
+            }
+            onSearchInventory={(query, signal) =>
+              inventoryService.list(
+                auth.storeId,
+                1,
+                undefined,
+                { q: query },
+                signal,
+              )
+            }
+            onCreateQuickClient={(input) =>
+              runReturning(
+                () => clientsService.createStoreClient(auth.storeId, input),
+                "Client ajouté.",
               )
             }
           />
@@ -1146,13 +1305,17 @@ export function WorkspacePage({
             transactionsData={data.transactions}
             storeId={auth.storeId}
             filters={{
-              search: backofficeFilters.search,
-              status: backofficeFilters.status,
-              provider: backofficeFilters.provider,
-              from: backofficeFilters.from,
-              to: backofficeFilters.to,
+              search: activeBackofficeFilters.search,
+              status: activeBackofficeFilters.status,
+              provider: activeBackofficeFilters.provider,
+              from: activeBackofficeFilters.from,
+              to: activeBackofficeFilters.to,
+              refundsOnly: activeBackofficeFilters.refundsOnly,
             }}
             onFilterChange={(newFilters) => {
+              if (refundsOnly && newFilters.refundsOnly !== refundsOnly) {
+                router.replace(window.location.pathname, { scroll: false });
+              }
               setPage(1);
               setBackofficeFilters((prev) => ({
                 ...prev,
@@ -1185,32 +1348,6 @@ export function WorkspacePage({
               setPending(true);
             }}
             onLoadDetails={(activityId) => backofficeService.activityDetails(auth.storeId, activityId)}
-          />
-        );
-
-      case "settings":
-        return (
-          <OpticianStore
-            key={`${auth.storeId}-${version}-${JSON.stringify(data.store ?? null)}`}
-            storeData={data.store}
-            storeId={auth.storeId}
-            onUpdateStore={(values) => run(() => storesService.update(auth.storeId, values), "Paramètres de la boutique enregistrés.")}
-            onUploadImage={async (type, file) => {
-              const result = await storesService.uploadBrandingImage(auth.storeId, type, file);
-              const url = result.url;
-              if (typeof url !== "string") {
-                throw new Error("Le serveur n’a pas renvoyé l’URL de l’image.");
-              }
-              return url;
-            }}
-            onArchiveStore={async () => {
-              await run(
-                () => storesService.archive(auth.storeId),
-                "La boutique a été fermée. Ses données sont conservées.",
-              );
-              auth.setStoreId("");
-              router.replace("/optician/setup");
-            }}
           />
         );
 
@@ -1255,48 +1392,98 @@ export function WorkspacePage({
           />
         );
 
-      case "products":
-        return (
-          <OpticianProducts
-            listingsData={data.listings}
-            onAddListingVariant={(listingId, values) =>
-              run(() => storesService.addListingVariant(auth.storeId, listingId, values), "Variante tarifée ajoutée.")
-            }
-            inventoryData={data.inventory}
-            inventoryError={stringOf(data.inventoryError)}
-            currency={stringOf(recordOf(data.inventory).currency)}
-            onReadFrameImage={readStockFrameImage}
-            onUpdateStock={(stockId, values) =>
-              run(
-                () => inventoryService.update(auth.storeId, stockId, values),
-                "Prix ou visibilité du stock mis à jour.",
-              )
-            }
-            onBulkUpdateStocks={updateStockSelection}
-          />
-        );
-
       case "inventory":
         return (
           <OpticianInventory
+            key={inventoryStatus ?? "all"}
+            refreshVersion={version}
+            onRetryPageData={() => {
+              setPending(true);
+              setError("");
+              setVersion((previous) => previous + 1);
+            }}
+            userId={auth.user?.id}
+            initialStatus={inventoryStatus}
             inventoryData={data.inventory}
+            onSearchInventory={(page, filters, signal) =>
+              inventoryService.list(auth.storeId, page, undefined, filters, signal)
+            }
+            onFindByBarcode={(ean) =>
+              inventoryService.findByBarcode(auth.storeId, ean)
+            }
+            onFindDuplicateStock={(input) =>
+              inventoryService.findDuplicate(auth.storeId, input)
+            }
+            onLoadInventorySummary={() => inventoryService.summary(auth.storeId)}
+            onLoadFrameSuggestions={(input) =>
+              inventoryService.suggestions(auth.storeId, input)
+            }
             locationsData={data.locations}
             locationTypesData={data.locationTypes}
-            currency={stringOf(recordOf(data.inventory).currency)}
+            onReceiveStock={(stockId, input) =>
+              run(
+                () => inventoryService.receive(auth.storeId, stockId, input),
+                "Réception de stock enregistrée.",
+              )
+            }
+            onAdjustStock={(stockId, nouvelleQuantite, note) =>
+              run(
+                () =>
+                  inventoryService.adjust(auth.storeId, stockId, {
+                    nouvelle_quantite: nouvelleQuantite,
+                    note,
+                  }),
+                "Stock ajusté.",
+              )
+            }
+            onTransferStock={(stockId, destinationLocationId, quantity) =>
+              run(
+                () =>
+                  inventoryService.transfer(auth.storeId, {
+                    source_stock_id: stockId,
+                    emplacement_dest_id: destinationLocationId,
+                    quantite: quantity,
+                  }),
+                "Transfert de stock effectué.",
+              )
+            }
             onApplyMovement={(stockId, input) =>
               run(() => inventoryService.createMovement(auth.storeId, stockId, input), "Mouvement de stock enregistré.")
+            }
+            onExportCsv={async () => {
+              const blob = await inventoryService.exportCsv(auth.storeId);
+              const url = URL.createObjectURL(blob);
+              const anchor = document.createElement("a");
+              anchor.href = url;
+              anchor.download = "inventaire-lunetty.csv";
+              try {
+                document.body.appendChild(anchor);
+                anchor.click();
+              } finally {
+                anchor.remove();
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+              }
+            }}
+            onImportCsv={(file) =>
+              runInventoryWrite(
+                () => inventoryService.importCsv(auth.storeId, file),
+                "Import CSV terminé.",
+              )
             }
             onUpdateThreshold={(stockId, seuil) =>
               run(() => inventoryService.update(auth.storeId, stockId, { seuil_reapprovisionnement: seuil }), "Seuil de réapprovisionnement mis à jour.")
             }
             onUpdateStock={(stockId, input) =>
-              run(
+              runInventoryWrite(
                 () => inventoryService.update(auth.storeId, stockId, input),
-                "Image de la monture mise à jour.",
+                "Stock mis à jour.",
               )
             }
             onCreateStock={(input) =>
-              run(() => inventoryService.create(auth.storeId, input), "Article ajouté à l'inventaire.")
+              runReturning(
+                () => inventoryService.create(auth.storeId, input),
+                "Article créé.",
+              )
             }
             onUploadFrameImage={(image, input) =>
               inventoryService.uploadFrameImage(auth.storeId, image, input)
@@ -1361,15 +1548,78 @@ export function WorkspacePage({
           <OpticianCustomers
             customersData={data.customers}
             storeId={auth.storeId}
-            onLoadCustomerOrders={(customerId) => storesService.customerOrders(auth.storeId, customerId)}
-          />
-        );
-
-      case "profile":
-        return (
-          <OpticianProfile
-            profileData={data.profile}
-            onUpdateProfile={(values) => run(() => opticiansService.updateMe(values), "Profil professionnel du vendeur enregistré.")}
+            resourceId={resourceId}
+            filters={clientFilters}
+            onFilterChange={(filters) => {
+              setPage(1);
+              setClientFilters(filters);
+              setPending(true);
+            }}
+            onCreateClient={(input) =>
+              runReturning(
+                () => clientsService.createStoreClient(auth.storeId, input),
+                "Client créé.",
+              )
+            }
+            onUpdateClient={(clientId, input) =>
+              run(
+                () => clientsService.updateStoreClient(auth.storeId, clientId, input),
+                "Fiche client mise à jour.",
+              )
+            }
+            onDeleteClient={(clientId) =>
+              run(
+                () => clientsService.removeStoreClient(auth.storeId, clientId),
+                "Fiche client supprimée.",
+              )
+            }
+            onImportClients={async (file) => {
+              const report = await clientsService.importStoreClients(auth.storeId, file);
+              setNotice(`${report.created} client(s) importé(s).`);
+              setVersion((previous) => previous + 1);
+              return report;
+            }}
+            onLoadPrescriptions={(clientId) =>
+              clientsService.storePrescriptions(auth.storeId, clientId)
+            }
+            onCreatePrescription={(clientId, input) =>
+              run(
+                () => clientsService.createStorePrescription(auth.storeId, clientId, input),
+                "Ordonnance enregistrée.",
+              )
+            }
+            onUpdatePrescription={(clientId, prescriptionId, input) =>
+              run(
+                () =>
+                  clientsService.updateStorePrescription(
+                    auth.storeId,
+                    clientId,
+                    prescriptionId,
+                    input,
+                  ),
+                "Ordonnance mise à jour.",
+              )
+            }
+            onDeletePrescription={(clientId, prescriptionId) =>
+              run(
+                () =>
+                  clientsService.removeStorePrescription(
+                    auth.storeId,
+                    clientId,
+                    prescriptionId,
+                  ),
+                "Ordonnance supprimée.",
+              )
+            }
+            onLinkAccount={(clientId) =>
+              runReturning(
+                () => clientsService.linkStoreAccount(auth.storeId, clientId),
+                "Compte lié avec consentement.",
+              )
+            }
+            onExportClient={(clientId) =>
+              clientsService.exportStoreClient(auth.storeId, clientId)
+            }
           />
         );
 

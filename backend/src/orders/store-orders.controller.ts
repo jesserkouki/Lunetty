@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -7,6 +7,9 @@ import { PaginationDto } from '../common/dto/pagination.dto';
 import { StoreOrdersQueryDto } from './dto/store-orders-query.dto';
 import { UpdateStoreOrderStatusDto } from './dto/update-store-order-status.dto';
 import { StoreOrdersService } from './store-orders.service';
+import { CreateCounterOrderDto } from './dto/create-counter-order.dto';
+import { RecordCounterPaymentDto } from './dto/record-counter-payment.dto';
+import { CreateCounterRefundDto } from './dto/create-counter-refund.dto';
 
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
@@ -14,6 +17,16 @@ import { StoreOrdersService } from './store-orders.service';
 @Controller('stores/:storeId/orders')
 export class StoreOrdersController {
   constructor(private readonly orders: StoreOrdersService) {}
+
+  @Post()
+  @ApiOperation({ summary: 'Create a confirmed order for a store customer' })
+  createCounterOrder(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Body() input: CreateCounterOrderDto,
+  ) {
+    return this.orders.createCounterOrder(user.id, storeId, input);
+  }
 
   @Get()
   @ApiOperation({ summary: 'List this store’s orders with filters and pagination' })
@@ -56,5 +69,27 @@ export class StoreOrdersController {
     @Body() input: UpdateStoreOrderStatusDto,
   ) {
     return this.orders.updateStatus(user.id, storeId, orderId, input);
+  }
+
+  @Post(':orderId/payments')
+  @ApiOperation({ summary: 'Record a partial or full counter payment' })
+  recordCounterPayment(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() input: RecordCounterPaymentDto,
+  ) {
+    return this.orders.recordCounterPayment(user.id, storeId, orderId, input);
+  }
+
+  @Post(':orderId/refunds')
+  @ApiOperation({ summary: 'Record a counter refund and optional physical returns' })
+  createCounterRefund(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() input: CreateCounterRefundDto,
+  ) {
+    return this.orders.createCounterRefund(user.id, storeId, orderId, input);
   }
 }

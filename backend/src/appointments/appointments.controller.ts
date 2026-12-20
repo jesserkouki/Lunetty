@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -102,6 +103,9 @@ export class AppointmentsController {
       storeId,
       appointmentId,
     );
+    if (!target.clientId) {
+      throw new NotFoundException('Cette ordonnance n’est pas liée à un compte plateforme.');
+    }
     const file = await this.prescriptions.file(
       target.clientId,
       target.prescriptionId,

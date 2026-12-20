@@ -136,11 +136,6 @@ export const storesService = {
       method: "POST",
       body: JSON.stringify(input),
     }),
-  addListingVariant: (storeId: string, listingId: string, input: JsonRecord) =>
-    apiRequest<JsonRecord>(`stores/${storeId}/listings/${listingId}/variants`, {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
   updateListingVariant: (
     storeId: string,
     listingId: string,
@@ -158,6 +153,10 @@ export const storesService = {
         ? `${filters.to}T23:59:59.999Z`
         : filters.to,
     })}`),
+  sellerDashboard: (storeId: string, period: string) =>
+    apiRequest<JsonRecord>(
+      `vendeur/dashboard${queryString({ magasinId: storeId, periode: period })}`,
+    ),
   customers: (id: string, page = 1) =>
     apiRequest<Page<JsonRecord>>(`stores/${id}/customers${queryString({ page, limit: 20 })}`),
   customerOrders: (storeId: string, customerId: string, page = 1) =>

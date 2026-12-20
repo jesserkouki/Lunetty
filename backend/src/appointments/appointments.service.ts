@@ -4,9 +4,15 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { StatutMagasin, StatutRendezVous, TypeNotification } from '@prisma/client';
+import {
+  SourceClientMagasin,
+  StatutMagasin,
+  StatutRendezVous,
+  TypeNotification,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
+import { ClientsMagasinService } from '../clients-magasin/clients-magasin.service';
 import { StorePermissionCode } from '../common/guards/store-permissions';
 import { PaginationDto, paginated } from '../common/dto/pagination.dto';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
@@ -41,6 +47,9 @@ const staffSelect = {
   ...customerSelect,
   note_interne: true,
   utilisateur: { select: { id: true, prenom: true, nom: true, email: true } },
+  client_magasin: {
+    select: { id: true, prenom: true, nom: true, email: true, telephone: true },
+  },
 } as const;
 
 function staffSelectFor(includeContact: boolean) {
@@ -54,6 +63,15 @@ function staffSelectFor(includeContact: boolean) {
         email: includeContact,
       },
     },
+    client_magasin: {
+      select: {
+        id: true,
+        prenom: true,
+        nom: true,
+        email: includeContact,
+        telephone: includeContact,
+      },
+    },
   };
 }
 
@@ -62,6 +80,7 @@ export class AppointmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storeAuthorization: StoreAuthorizationService,
+    private readonly clientsMagasin: ClientsMagasinService,
   ) {}
 
   async listMine(userId: string, pagination: PaginationDto) {
@@ -94,16 +113,25 @@ export class AppointmentsService {
       select: { id: true },
     });
     if (!store) throw new NotFoundException('Boutique active introuvable.');
-    return this.prisma.rendezVous.create({
-      data: {
-        utilisateur_id: userId,
-        magasin_id: input.magasin_id,
-        type_service: input.type_service,
-        commence_le: start,
-        termine_le: end,
-        note_client: input.note_client,
-      },
-      select: customerSelect,
+    return this.prisma.$transaction(async (tx) => {
+      const client = await this.clientsMagasin.upsertDansTransaction(
+        tx,
+        input.magasin_id,
+        userId,
+        SourceClientMagasin.RENDEZ_VOUS,
+      );
+      return tx.rendezVous.create({
+        data: {
+          utilisateur_id: userId,
+          client_magasin_id: client.id,
+          magasin_id: input.magasin_id,
+          type_service: input.type_service,
+          commence_le: start,
+          termine_le: end,
+          note_client: input.note_client,
+        },
+        select: customerSelect,
+      });
     });
   }
 

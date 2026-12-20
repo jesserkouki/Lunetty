@@ -6,12 +6,14 @@ import {
   PublicStoreCatalogueController,
 } from './inventory.controller';
 import { InventoryService } from './inventory.service';
+import { InventoryCsvService } from './inventory-csv.service';
 import { ReferenceScanService } from './reference-scan.service';
+import { StockService } from './stock.service';
 
 @Module({
   imports: [AuthModule, CatalogueModule],
   controllers: [InventoryController, PublicStoreCatalogueController],
-  providers: [InventoryService, ReferenceScanService],
-  exports: [InventoryService],
+  providers: [InventoryService, InventoryCsvService, ReferenceScanService, StockService],
+  exports: [InventoryService, StockService],
 })
 export class InventoryModule {}

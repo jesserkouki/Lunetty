@@ -16,6 +16,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
 import {
   ApiBody,
   ApiBearerAuth,
@@ -183,6 +184,7 @@ export class StoresController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @Post(':storeId/members')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Create an employee account for your store' })
   @ApiParam({ name: 'storeId', format: 'uuid' })
   createEmployee(
