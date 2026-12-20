@@ -13,6 +13,7 @@ export default function ClientFavoritesPage() {
       <FavoritesPage
         dark={resolvedTheme === "dark"}
         onBrowse={() => router.push("/lunettes")}
+        onBrowseStores={() => router.push("/opticiens")}
       />
     </main>
   );

@@ -54,7 +54,15 @@ invalid UUIDs at route boundaries.
 - `POST /api/v1/stores` — creates an ACTIVE store and active owner membership in
   one transaction.
 - `PATCH /api/v1/stores/:storeId` — `shop.update` members can edit public shop
-  details and the store address.
+  details and the store address. The optional `options_verres` array configures
+  the shared lens catalog per shop with `{ id, enabled, supplement }` entries;
+  supported designs are `design_unifocal`, `design_bifocal`,
+  `design_progressive`, `design_reading`, and `design_other`. Supported
+  treatments are `treatment_blue_light`, `treatment_photochromic`,
+  `treatment_polarized`, `treatment_anti_reflective`,
+  `treatment_scratch_resistant`, `treatment_uv_protection`, and
+  `treatment_other`. Supplements must be non-negative and duplicate or unknown
+  option IDs are rejected. Public shop responses include the configured list.
 - `DELETE /api/v1/stores/:storeId` — owner-only soft archive.
 - `GET|POST /api/v1/stores/:storeId/members` — authorized listing/invitation.
 - `PATCH|DELETE /api/v1/stores/:storeId/members/:memberId` — own invite

@@ -51,6 +51,7 @@ const publicStoreSelect = {
   url_site_web: true,
   fuseau_horaire: true,
   devise: true,
+  options_verres: true,
   adresses: {
     where: { type: TypeAdresse.STORE },
     take: 1,
@@ -285,11 +286,26 @@ export class StoresService {
           adresse_ville,
           adresse_region,
           adresse_code_postal,
+          options_verres,
           ...storeInput
         } = input;
+        const storeUpdate: Prisma.MagasinUpdateInput = {
+          ...storeInput,
+          ...(options_verres !== undefined
+            ? {
+                options_verres: options_verres.map(
+                  (option): Prisma.InputJsonObject => ({
+                    id: option.id,
+                    enabled: option.enabled,
+                    supplement: option.supplement,
+                  }),
+                ),
+              }
+            : {}),
+        };
         await tx.magasin.update({
           where: { id: storeId },
-          data: storeInput,
+          data: storeUpdate,
           select: { id: true },
         });
         if (

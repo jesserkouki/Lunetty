@@ -2,6 +2,7 @@ import type { Frame, FrameColorOption, Optician, OpticianStore } from "./marketp
 import { storesService } from "../../services/stores.service";
 import type { JsonRecord } from "../../services/api";
 import { apiUrl } from "../../services/api";
+import { getLensOptionPrices } from "../../lib/lens-options";
 
 type MarketplaceData = {
   frames: Frame[];
@@ -72,6 +73,7 @@ function mapStore(value: JsonRecord): OpticianStore {
     reviewCount: number(value.nombre_avis),
     inStoreTryOn: value.essayage_en_magasin === true,
     isNew: value.nouveau === true,
+    lensOptions: getLensOptionPrices(value.options_verres),
   };
 }
 

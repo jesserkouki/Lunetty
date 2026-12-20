@@ -4,7 +4,13 @@ import Link from "next/link";
 import Image from "next/image";
 import { Camera, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
+import { useAuth as usePortalAuth } from "@/contexts/AuthContext";
+import {
+  getLensOptionPrices,
+  type LensOptionPrice,
+} from "@/lib/lens-options";
 import { employeeService, type EmployeeStore } from "@/services/employee.service";
 import { ordersService } from "@/services/orders.service";
 import { usersService } from "@/services/users.service";
@@ -14,6 +20,8 @@ type OrderPage = { data: JsonRecord[]; meta: { total: number } };
 
 export default function ProfilePage() {
   const { status, user, updateUserProfile } = useAuth();
+  const portalAuth = usePortalAuth();
+  const router = useRouter();
   const [values, setValues] = useState({
     prenom: "",
     nom: "",
@@ -34,6 +42,13 @@ export default function ProfilePage() {
   const [error, setError] = useState("");
   const [orderError, setOrderError] = useState("");
   const [notice, setNotice] = useState("");
+  const [closingStore, setClosingStore] = useState(false);
+  const [closeStoreError, setCloseStoreError] = useState("");
+  const [lensOptions, setLensOptions] = useState(() => getLensOptionPrices([]));
+  const [lensOptionsLoading, setLensOptionsLoading] = useState(false);
+  const [lensOptionsSaving, setLensOptionsSaving] = useState(false);
+  const [lensOptionsError, setLensOptionsError] = useState("");
+  const [lensOptionsNotice, setLensOptionsNotice] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -65,11 +80,30 @@ export default function ProfilePage() {
           ) ?? stores[0];
           if (!membership) return;
           setStore(membership);
-          const storeOrders = await ordersService.sellerProfileOrders(
-            membership.storeId,
-            1,
-          );
-          if (active) setOrders(storeOrders);
+          setShopName(membership.store.nom);
+          setLensOptionsLoading(true);
+          const storeOptionsRequest = storesService
+            .manage(membership.storeId)
+            .then((details) => {
+              if (!active) return;
+              setLensOptions(getLensOptionPrices(details.options_verres));
+              setLensOptionsError("");
+            })
+            .catch((cause: unknown) => {
+              if (active) setLensOptionsError(messageOf(cause));
+            })
+            .finally(() => {
+              if (active) setLensOptionsLoading(false);
+            });
+          const storeOrdersRequest = ordersService
+            .sellerProfileOrders(membership.storeId, 1)
+            .then((storeOrders) => {
+              if (active) setOrders(storeOrders);
+            })
+            .catch((cause: unknown) => {
+              if (active) setOrderError(messageOf(cause));
+            });
+          await Promise.all([storeOptionsRequest, storeOrdersRequest]);
         }).catch((cause: unknown) => {
           if (active) setOrderError(messageOf(cause));
         })
@@ -95,8 +129,64 @@ export default function ProfilePage() {
 
   const isVendor =
     user?.accountType === "VENDEUR" || user?.accountType === "OPTICIAN";
+  const canCloseStore = isVendor && store?.role === "PROPRIETAIRE";
+  const canEditLensOptions = store?.permissions.includes("shop.update") ?? false;
   const setField = (field: keyof typeof values, value: string) =>
     setValues((current) => ({ ...current, [field]: value }));
+
+  const updateLensOption = (
+    optionId: string,
+    update: Partial<Pick<LensOptionPrice, "enabled" | "supplement">>,
+  ) => {
+    setLensOptions((current) =>
+      current.map((option) =>
+        option.id === optionId ? { ...option, ...update } : option,
+      ),
+    );
+    setLensOptionsNotice("");
+  };
+
+  const saveLensOptions = async () => {
+    if (!store || !canEditLensOptions || lensOptionsSaving) return;
+    setLensOptionsSaving(true);
+    setLensOptionsError("");
+    setLensOptionsNotice("");
+    try {
+      const updated = await storesService.update(store.storeId, {
+        options_verres: lensOptions.map(({ id, enabled, supplement }) => ({
+          id,
+          enabled,
+          supplement,
+        })),
+      });
+      setLensOptions(getLensOptionPrices(updated.options_verres));
+      setLensOptionsNotice("Les tarifs des verres ont été enregistrés.");
+    } catch (cause: unknown) {
+      setLensOptionsError(messageOf(cause));
+    } finally {
+      setLensOptionsSaving(false);
+    }
+  };
+
+  const closeStore = async () => {
+    if (!store || closingStore) return;
+    const confirmed = window.confirm(
+      "Fermer cette boutique ? Elle ne sera plus active ni visible dans votre espace de gestion. Ses données resteront conservées dans Lunetty.",
+    );
+    if (!confirmed) return;
+
+    setClosingStore(true);
+    setCloseStoreError("");
+    try {
+      await storesService.archive(store.storeId);
+      portalAuth.setStoreId("");
+      router.replace("/optician/setup");
+    } catch (cause: unknown) {
+      setCloseStoreError(messageOf(cause));
+    } finally {
+      setClosingStore(false);
+    }
+  };
 
   const chooseAvatar = (file?: File) => {
     if (!file) return;
@@ -301,6 +391,104 @@ export default function ProfilePage() {
           </form>
         </section>
 
+        {isVendor && store && (
+          <section className="mt-8 rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-lunetty-gold-dark">
+              Tarifs de la boutique
+            </p>
+            <h2 className="mt-2 font-sans text-2xl font-semibold">Options de verres</h2>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-lunetty-muted">
+              Activez les options proposées par votre boutique et définissez leur supplément, ajouté au prix de chaque monture.
+            </p>
+
+            {lensOptionsLoading ? (
+              <p role="status" className="mt-5 text-sm text-lunetty-muted">
+                Chargement des tarifs…
+              </p>
+            ) : (
+              <div className="mt-6 space-y-7">
+                {([
+                  ["design", "Conception du verre"],
+                  ["treatment", "Traitements"],
+                ] as const).map(([category, label]) => (
+                  <fieldset key={category}>
+                    <legend className="mb-3 text-sm font-semibold">{label}</legend>
+                    <div className="divide-y divide-lunetty-line rounded-2xl border border-lunetty-line">
+                      {lensOptions
+                        .filter((option) => option.category === category)
+                        .map((option) => (
+                          <div
+                            key={option.id}
+                            className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(140px,200px)] sm:items-center"
+                          >
+                            <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
+                              <input
+                                type="checkbox"
+                                checked={option.enabled}
+                                disabled={!canEditLensOptions || lensOptionsSaving}
+                                onChange={(event) =>
+                                  updateLensOption(option.id, {
+                                    enabled: event.target.checked,
+                                  })
+                                }
+                                className="h-4 w-4 accent-lunetty-gold-dark"
+                              />
+                              {option.label}
+                            </label>
+                            <label className="text-sm font-medium">
+                              Supplément ({store.store.devise})
+                              <input
+                                type="number"
+                                min="0"
+                                max="100000"
+                                step="0.001"
+                                inputMode="decimal"
+                                disabled={!canEditLensOptions || lensOptionsSaving || !option.enabled}
+                                value={option.supplement}
+                                onChange={(event) =>
+                                  updateLensOption(option.id, {
+                                    supplement: Number(event.target.value),
+                                  })
+                                }
+                                className={`${inputClass} mt-1`}
+                              />
+                            </label>
+                          </div>
+                        ))}
+                    </div>
+                  </fieldset>
+                ))}
+              </div>
+            )}
+
+            {!canEditLensOptions && (
+              <p className="mt-4 text-sm text-lunetty-muted">
+                Vous n’avez pas l’autorisation de modifier les tarifs de cette boutique.
+              </p>
+            )}
+            {lensOptionsError && (
+              <p role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
+                {lensOptionsError}
+              </p>
+            )}
+            {lensOptionsNotice && (
+              <p role="status" className="mt-4 text-sm font-medium text-emerald-800">
+                {lensOptionsNotice}
+              </p>
+            )}
+            {canEditLensOptions && (
+              <button
+                type="button"
+                disabled={lensOptionsLoading || lensOptionsSaving}
+                onClick={() => void saveLensOptions()}
+                className="mt-6 min-h-11 rounded-full bg-lunetty-ink px-6 text-sm font-bold text-white disabled:opacity-50 dark:bg-lunetty-gold dark:text-lunetty-ink"
+              >
+                {lensOptionsSaving ? "Enregistrement…" : "Enregistrer les tarifs"}
+              </button>
+            )}
+          </section>
+        )}
+
         <section className="mt-8 rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -342,6 +530,35 @@ export default function ProfilePage() {
             </p>
           )}
         </section>
+
+        {canCloseStore && store && (
+          <section className="mt-8 rounded-3xl border border-red-300 bg-lunetty-surface p-5 sm:p-8">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-red-800">
+              Zone sensible
+            </p>
+            <div className="mt-2 flex flex-wrap items-end justify-between gap-5">
+              <div>
+                <h2 className="font-sans text-2xl font-semibold">Fermer la boutique</h2>
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-lunetty-muted">
+                  La boutique sera retirée de votre espace actif. Ses données resteront conservées dans Lunetty.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={closingStore}
+                onClick={() => void closeStore()}
+                className="min-h-11 rounded-full border border-red-700 px-5 text-sm font-bold text-red-800 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {closingStore ? "Fermeture…" : "Fermer la boutique"}
+              </button>
+            </div>
+            {closeStoreError && (
+              <p role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
+                {closeStoreError}
+              </p>
+            )}
+          </section>
+        )}
       </div>
     </main>
   );

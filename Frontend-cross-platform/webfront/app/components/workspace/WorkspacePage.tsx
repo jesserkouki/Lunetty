@@ -1211,6 +1211,24 @@ export function WorkspacePage({
           </div>
         );
 
+      case "store":
+        return (
+          <OpticianStore
+            key={`${auth.storeId}-${version}-${JSON.stringify(data.store ?? null)}`}
+            storeData={data.store}
+            storeId={auth.storeId}
+            onUpdateStore={(values) => run(() => storesService.update(auth.storeId, values), "Informations de la boutique mises à jour.")}
+            onUploadImage={async (type, file) => {
+              const result = await storesService.uploadBrandingImage(auth.storeId, type, file);
+              const url = result.url;
+              if (typeof url !== "string") {
+                throw new Error("Le serveur n’a pas renvoyé l’URL de l’image.");
+              }
+              return url;
+            }}
+          />
+        );
+
       case "members":
         return (
           <OpticianMembers
@@ -1348,6 +1366,24 @@ export function WorkspacePage({
               setPending(true);
             }}
             onLoadDetails={(activityId) => backofficeService.activityDetails(auth.storeId, activityId)}
+          />
+        );
+
+      case "settings":
+        return (
+          <OpticianStore
+            key={`${auth.storeId}-${version}-${JSON.stringify(data.store ?? null)}`}
+            storeData={data.store}
+            storeId={auth.storeId}
+            onUpdateStore={(values) => run(() => storesService.update(auth.storeId, values), "Paramètres de la boutique enregistrés.")}
+            onUploadImage={async (type, file) => {
+              const result = await storesService.uploadBrandingImage(auth.storeId, type, file);
+              const url = result.url;
+              if (typeof url !== "string") {
+                throw new Error("Le serveur n’a pas renvoyé l’URL de l’image.");
+              }
+              return url;
+            }}
           />
         );
 
