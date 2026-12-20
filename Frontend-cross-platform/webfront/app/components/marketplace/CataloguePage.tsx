@@ -188,7 +188,7 @@ export function CatalogueExperience({
   reload,
   showIntro = true,
   showDemoNotice = true,
-  stickyFilters = true,
+  stickyFilters = false,
   onManageStorefrontProduct,
   onAddToCart,
 }: {
@@ -218,7 +218,7 @@ export function CatalogueExperience({
   const searchRef = useRef<HTMLInputElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
   const drawerTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const initialized = useRef(false);
+  const [filtersInitialized, setFiltersInitialized] = useState(false);
   const previousUrl = useRef("");
   const searchSectionRef = useRef<HTMLDivElement | null>(null);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -259,11 +259,12 @@ export function CatalogueExperience({
   }), [priceBounds]);
 
   useEffect(() => {
+    if (loading) return;
     const initial = window.requestAnimationFrame(() => {
       const next = readFiltersFromUrl(priceBounds.min, priceBounds.max, Boolean(storeId));
       setFilters(next);
       previousUrl.current = window.location.search;
-      initialized.current = true;
+      setFiltersInitialized(true);
     });
     const onPopState = () => {
       previousUrl.current = window.location.search;
@@ -274,10 +275,10 @@ export function CatalogueExperience({
       window.cancelAnimationFrame(initial);
       window.removeEventListener("popstate", onPopState);
     };
-  }, [priceBounds, storeId]);
+  }, [loading, priceBounds, storeId]);
 
   useEffect(() => {
-    if (!initialized.current) return;
+    if (!filtersInitialized) return;
     const query = filtersToSearchParams(filters, defaults);
     const nextSearch = query ? `?${query}` : "";
     if (window.location.search === nextSearch) {
@@ -291,7 +292,7 @@ export function CatalogueExperience({
     const searchOnly = changedKeys.length > 0 && changedKeys.every((key) => key === "q");
     window.history[searchOnly ? "replaceState" : "pushState"](null, "", `${window.location.pathname}${nextSearch}`);
     previousUrl.current = nextSearch;
-  }, [defaults, filters]);
+  }, [defaults, filters, filtersInitialized]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -408,7 +409,8 @@ export function CatalogueExperience({
     setSuggestionsOpen(false);
   };
   const selectedSort = SORT_OPTIONS.find(([value]) => value === filters.sort)?.[1] ?? "Pertinence";
-  const activeCount = countActiveFilters(filters, defaults);
+  const filtersReady = !loading && filtersInitialized;
+  const activeCount = filtersReady ? countActiveFilters(filters, defaults) : 0;
   const Root = showIntro ? "main" : "div";
   const rootClassName = storeId
     ? "text-lunetty-ink"
@@ -564,9 +566,9 @@ export function CatalogueExperience({
             <PricePopover
               min={priceBounds.min}
               max={priceBounds.max}
-              minValue={filters.minPrice}
-              maxValue={filters.maxPrice}
-              active={filters.minPrice !== defaults.minPrice || filters.maxPrice !== defaults.maxPrice}
+              minValue={filtersReady ? filters.minPrice : defaults.minPrice}
+              maxValue={filtersReady ? filters.maxPrice : defaults.maxPrice}
+              active={filtersReady && (filters.minPrice !== defaults.minPrice || filters.maxPrice !== defaults.maxPrice)}
               onChange={(minPrice, maxPrice) => setFilters((current) => ({ ...current, minPrice, maxPrice }))}
             />
             <button
@@ -584,7 +586,7 @@ export function CatalogueExperience({
         <div className="mb-6 flex items-baseline justify-between">
           <p className="text-sm text-stone-600 dark:text-stone-300">{visibleFrames.length} produit{visibleFrames.length === 1 ? "" : "s"}</p>
         </div>
-        {loading ? (
+        {loading || !filtersInitialized ? (
           <p role="status" className="border-y border-stone-300 py-12 text-center text-stone-600 dark:border-white/10 dark:text-stone-300">Chargement des produits publiés…</p>
         ) : visibleFrames.length ? (
           <div className="grid gap-x-5 gap-y-12 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

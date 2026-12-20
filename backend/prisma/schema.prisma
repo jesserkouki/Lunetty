@@ -658,6 +658,7 @@ model Magasin {
   statut                StatutMagasin              @default(BROUILLON) @map("status")
   fuseau_horaire        String                     @default("Africa/Tunis") @map("timezone") @db.VarChar(80)
   devise                String                     @default("TND") @map("currency") @db.Char(3)
+  options_verres         Json                       @default("[]") @map("lens_options")
   cree_le               DateTime                   @default(now()) @db.Timestamptz(6)
   modifie_le            DateTime                   @updatedAt @db.Timestamptz(6)
   supprime_le           DateTime?                  @db.Timestamptz(6)

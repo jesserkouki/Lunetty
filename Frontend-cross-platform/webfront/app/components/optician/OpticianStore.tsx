@@ -19,7 +19,6 @@ interface OpticianStoreProps {
   storeId?: string;
   onUpdateStore: (input: Record<string, unknown>) => Promise<void>;
   onUploadImage: (type: "logo" | "cover", file: File) => Promise<string>;
-  onArchiveStore: () => Promise<void>;
 }
 
 export function OpticianStore({
@@ -27,7 +26,6 @@ export function OpticianStore({
   storeId,
   onUpdateStore,
   onUploadImage,
-  onArchiveStore,
 }: OpticianStoreProps) {
   const store = (storeData ?? {}) as Record<string, unknown>;
 
@@ -409,26 +407,6 @@ export function OpticianStore({
             </button>
           </div>
 
-          <div className="opt-card danger-zone">
-            <div className="opt-card-header">
-              <div>
-                <h4 className="danger-title">Fermer la boutique</h4>
-                <p className="opt-card-sub">La boutique sera retirée de votre espace actif. Ses données resteront conservées dans Lunetty.</p>
-              </div>
-              <button
-                className="button danger"
-                onClick={async () => {
-                  if (hasUnsavedChanges && !window.confirm(UNSAVED_CHANGES_MESSAGE)) return;
-                  if (window.confirm("Fermer cette boutique ? Elle ne sera plus active ni visible dans votre espace de gestion. Ses données resteront conservées dans Lunetty.")) {
-                    await onArchiveStore();
-                  }
-                }}
-                type="button"
-              >
-                Fermer la boutique
-              </button>
-            </div>
-          </div>
         </div>
       </form>
       {imageEdit && (

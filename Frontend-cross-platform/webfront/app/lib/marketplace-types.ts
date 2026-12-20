@@ -1,3 +1,5 @@
+import type { LensOptionPrice } from "../../lib/lens-options";
+
 export type Frame = {
   id: string;
   productId: string;
@@ -64,6 +66,7 @@ export type OpticianStore = {
   reviewCount?: number;
   inStoreTryOn?: boolean;
   isNew?: boolean;
+  lensOptions?: LensOptionPrice[];
 };
 
 export type Optician = OpticianStore & {

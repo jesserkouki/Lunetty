@@ -1076,14 +1076,6 @@ export function WorkspacePage({
               }
               return url;
             }}
-            onArchiveStore={async () => {
-              await run(
-                () => storesService.archive(auth.storeId),
-                "La boutique a été fermée. Ses données sont conservées.",
-              );
-              auth.setStoreId("");
-              router.replace("/optician/setup");
-            }}
           />
         );
 
@@ -1202,14 +1194,6 @@ export function WorkspacePage({
                 throw new Error("Le serveur n’a pas renvoyé l’URL de l’image.");
               }
               return url;
-            }}
-            onArchiveStore={async () => {
-              await run(
-                () => storesService.archive(auth.storeId),
-                "La boutique a été fermée. Ses données sont conservées.",
-              );
-              auth.setStoreId("");
-              router.replace("/optician/setup");
             }}
           />
         );

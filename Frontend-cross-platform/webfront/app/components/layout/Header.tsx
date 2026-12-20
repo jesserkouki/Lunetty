@@ -16,6 +16,7 @@ import { employeeService } from "@/services/employee.service";
 import { useReducedMotion } from "@/lib/motion/useReducedMotion";
 import { useCart } from "@/contexts/CartContext";
 import { SellerOfferUpgradeDialog } from "./SellerOfferUpgradeDialog";
+import SiteSearchDialog from "./SiteSearchDialog";
 
 const LINKS = [
   { href: "/", label: "Accueil" },
@@ -25,7 +26,6 @@ const LINKS = [
 ];
 
 const SHOP_LINKS = [
-  { href: "/lunettes", label: "Rechercher des montures", Icon: Search },
   { href: "/client/favorites", label: "Mes favoris", Icon: Heart },
 ];
 
@@ -70,6 +70,7 @@ export default function Header() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [upgradeDialogOpen, setUpgradeDialogOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const userId = user?.id;
   const accountType = user?.accountType;
   const isVendorApplication = isVendorApplicationAccount(accountType);
@@ -175,6 +176,10 @@ export default function Header() {
     setAuthMode(mode);
     setAuthOpen(true);
     setOpen(false);
+  };
+  const openSearch = () => {
+    setOpen(false);
+    setSearchOpen(true);
   };
   const handleAuthSuccess = (authenticatedUser: AuthUser, accountType: AccountType) => {
     signIn(authenticatedUser, accountType);
@@ -513,6 +518,15 @@ export default function Header() {
 
           <div className="hidden items-center gap-3 lg:flex xl:gap-5">
             <nav aria-label="Actions boutique" className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={openSearch}
+                aria-label="Rechercher un produit ou une boutique"
+                title="Rechercher un produit ou une boutique"
+                className="grid h-10 w-10 place-items-center text-foreground transition-opacity hover:opacity-65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                <Search aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
+              </button>
               {SHOP_LINKS.map(({ href, label, Icon }) => (
                 <Link
                   key={href}
@@ -594,6 +608,14 @@ export default function Header() {
                 ))}
               </ul>
               <nav aria-label="Actions boutique" className="flex flex-col gap-5">
+                <button
+                  type="button"
+                  onClick={openSearch}
+                  className="inline-flex min-h-11 items-center gap-3 text-left text-sm font-semibold text-foreground"
+                >
+                  <Search aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
+                  Rechercher un produit ou une boutique
+                </button>
                 {SHOP_LINKS.map(({ href, label, Icon }) => (
                   <Link
                     key={href}
@@ -621,6 +643,7 @@ export default function Header() {
         onClose={() => setAuthOpen(false)}
         onSuccess={handleAuthSuccess}
       />
+      {searchOpen && <SiteSearchDialog onClose={() => setSearchOpen(false)} />}
       {upgradeDialogOpen && (
         <SellerOfferUpgradeDialog
           onClose={() => setUpgradeDialogOpen(false)}

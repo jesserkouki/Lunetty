@@ -32,6 +32,43 @@ describe('StoresService', () => {
     expect(errors).toHaveLength(0);
   });
 
+  it('accepts unique configured lens options with non-negative supplements', async () => {
+    const input = plainToInstance(UpdateStoreDto, {
+      options_verres: [
+        { id: 'design_unifocal', enabled: true, supplement: 25.5 },
+        { id: 'treatment_anti_reflective', enabled: false, supplement: 10 },
+      ],
+    });
+
+    const errors = await validate(input, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+
+    expect(errors).toHaveLength(0);
+  });
+
+  it('rejects duplicate, unknown, and negative-priced lens options', async () => {
+    const input = plainToInstance(UpdateStoreDto, {
+      options_verres: [
+        { id: 'design_unifocal', enabled: true, supplement: 25 },
+        { id: 'design_unifocal', enabled: false, supplement: 0 },
+        { id: 'custom_option', enabled: true, supplement: 5 },
+        { id: 'treatment_blue_light', enabled: true, supplement: -1 },
+      ],
+    });
+
+    const errors = await validate(input, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0].property).toBe('options_verres');
+    expect(errors[0].constraints).toHaveProperty('arrayUnique');
+    expect(errors[0].children?.length).toBeGreaterThan(0);
+  });
+
   it('updates public shop details and its registered address together', async () => {
     const before = {
       id: 'store-id',
