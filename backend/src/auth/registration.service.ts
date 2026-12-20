@@ -245,6 +245,33 @@ export class RegistrationService {
       return this.startedResponse(registration.id, registrationToken, 'DETAILS');
     } catch (error) {
       if (isUniqueConstraintError(error)) {
+        const pendingRegistration =
+          await this.prisma.inscriptionEnCours.findFirst({
+            where: { email: { equals: email, mode: 'insensitive' } },
+            select: { id: true },
+          });
+        if (pendingRegistration) {
+          const registration =
+            await this.prisma.inscriptionEnCours.update({
+              where: { id: pendingRegistration.id },
+              data: {
+                jeton_hash: hashToken(registrationToken),
+                role,
+                prenom: profile.firstName?.trim().slice(0, 100) ?? '',
+                nom: profile.lastName?.trim().slice(0, 100) ?? '',
+                clerk_user_id: clerkUserId,
+                mode_inscription: ModeInscription.GOOGLE,
+                email_verifie_le: new Date(),
+                etape: EtapeInscription.DETAILS,
+              },
+              select: { id: true },
+            });
+          return this.startedResponse(
+            registration.id,
+            registrationToken,
+            'DETAILS',
+          );
+        }
         throw new ConflictException(
           'Un compte ou une inscription existe déjà pour cette adresse e-mail.',
         );

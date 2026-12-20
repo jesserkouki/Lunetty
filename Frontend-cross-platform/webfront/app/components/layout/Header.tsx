@@ -432,16 +432,9 @@ export default function Header() {
           <button
             type="button"
             onClick={() => openAuth("login")}
-            className="px-4 py-2 text-left text-base font-bold tracking-[0.08em] uppercase transition-colors hover:text-accent lg:text-center"
-          >
-            Connexion
-          </button>
-          <button
-            type="button"
-            onClick={() => openAuth("signup")}
             className="border border-foreground/35 px-4 py-2 text-base font-bold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background lg:text-center"
           >
-            Inscription
+            Se connecter
           </button>
         </>
       )}
