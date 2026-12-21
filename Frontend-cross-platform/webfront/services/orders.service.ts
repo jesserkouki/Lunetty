@@ -17,6 +17,8 @@ export const ordersService = {
       `stores/${storeId}/orders/profile${queryString({ page, limit: 20 })}`,
     ),
   order: (id: string) => apiRequest<JsonRecord>(`orders/${id}`),
+  bankTransfer: (id: string) =>
+    apiRequest<JsonRecord>(`orders/${id}/bank-transfer`),
   cancel: (id: string) => apiRequest<JsonRecord>(`orders/${id}/cancel`, { method: "POST" }),
   payments: (id: string) => apiRequest<JsonRecord[]>(`orders/${id}/payments`),
   refunds: (id: string) => apiRequest<JsonRecord[]>(`orders/${id}/refunds`),

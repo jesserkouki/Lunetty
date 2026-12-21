@@ -96,6 +96,16 @@ export class OrdersController {
     return this.orders.getOrderHistory(user.id, orderId);
   }
 
+  @Get('orders/:orderId/bank-transfer')
+  @ApiOperation({ summary: 'Get server-calculated bank transfer instructions for an owned order' })
+  @ApiParam({ name: 'orderId', format: 'uuid' })
+  getBankTransfer(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+  ) {
+    return this.orders.getBankTransferInstructions(user.id, orderId);
+  }
+
   @Post('orders/:orderId/cancel')
   @ApiOperation({ summary: 'Cancel an unpaid order and release its stock reservations' })
   @ApiParam({ name: 'orderId', format: 'uuid' })

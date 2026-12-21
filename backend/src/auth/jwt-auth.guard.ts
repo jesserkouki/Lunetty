@@ -42,7 +42,7 @@ export class JwtAuthGuard implements CanActivate {
           statut: StatutUtilisateur.ACTIVE,
           supprime_le: null,
         },
-        select: { id: true, role: true, doit_changer_mot_de_passe: true },
+        select: { id: true, role: true, rib: true, doit_changer_mot_de_passe: true },
       });
     } catch (error) {
       if (!(error instanceof UnauthorizedException)) {
@@ -60,7 +60,7 @@ export class JwtAuthGuard implements CanActivate {
           statut: StatutUtilisateur.ACTIVE,
           supprime_le: null,
         },
-        select: { id: true, role: true, doit_changer_mot_de_passe: true },
+        select: { id: true, role: true, rib: true, doit_changer_mot_de_passe: true },
       });
     }
     if (!user) {
@@ -75,6 +75,23 @@ export class JwtAuthGuard implements CanActivate {
     if (user.doit_changer_mot_de_passe && !canChangeInitialPassword) {
       throw new ForbiddenException(
         'Vous devez d’abord modifier votre mot de passe temporaire.',
+      );
+    }
+
+    const method = String(request.method ?? '').toUpperCase();
+    const url = String(request.originalUrl ?? request.url ?? '').split('?')[0];
+    const isProfileRequest =
+      /^\/(?:api\/v1\/)?(?:users\/me(?:\/.*)?|auth\/me(?:\/.*)?|auth\/profile(?:\/.*)?)$/.test(
+        url,
+      );
+    if (
+      user.role === 'VENDEUR' &&
+      !user.rib &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
+      !isProfileRequest
+    ) {
+      throw new ForbiddenException(
+        'Vous devez renseigner votre RIB avant toute action dans l’espace vendeur.',
       );
     }
 

@@ -27,6 +27,7 @@ export default function ProfilePage() {
     nom: "",
     nom_utilisateur: "",
     telephone: "",
+    rib: "",
     url_image_profil: "",
     langue_preferee: "fr",
   });
@@ -66,6 +67,7 @@ export default function ProfilePage() {
         nom: valueOf(profile.nom),
         nom_utilisateur: valueOf(profile.nom_utilisateur),
         telephone: valueOf(profile.telephone),
+        rib: valueOf(profile.rib),
         url_image_profil: valueOf(profile.url_image_profil),
         langue_preferee: valueOf(profile.langue_preferee) || "fr",
       });
@@ -240,6 +242,10 @@ export default function ProfilePage() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isVendor && !/^[0-9]{20}$/.test(values.rib)) {
+      setError("Le RIB doit contenir exactement 20 chiffres.");
+      return;
+    }
     setSaving(true);
     setError("");
     setNotice("");
@@ -249,6 +255,7 @@ export default function ProfilePage() {
         nom: values.nom.trim(),
         nom_utilisateur: values.nom_utilisateur.trim() || null,
         telephone: values.telephone.trim() || null,
+        ...(isVendor ? { rib: values.rib.trim() } : {}),
         langue_preferee: values.langue_preferee.trim() || "fr",
       });
       setValues((current) => ({
@@ -260,6 +267,7 @@ export default function ProfilePage() {
         prenom: updated.prenom,
         nom: updated.nom,
         telephone: updated.telephone,
+        rib: isVendor ? updated.rib : user?.rib,
         url_image_profil: updated.url_image_profil,
         langue_preferee: updated.langue_preferee,
       });
@@ -315,6 +323,23 @@ export default function ProfilePage() {
               <span className="mb-2 block text-sm font-semibold">Téléphone</span>
               <input type="tel" maxLength={30} value={values.telephone} onChange={(event) => setField("telephone", event.target.value)} className={inputClass} />
             </label>
+            {isVendor && (
+              <label className="sm:col-span-2">
+                <span className="mb-2 block text-sm font-semibold">RIB (Relevé d&apos;Identité Bancaire)</span>
+                <input
+                  required
+                  inputMode="numeric"
+                  pattern="[0-9]{20}"
+                  minLength={20}
+                  maxLength={20}
+                  value={values.rib}
+                  onChange={(event) => setField("rib", event.target.value.replace(/\D/g, "").slice(0, 20))}
+                  className={inputClass}
+                  placeholder="20 chiffres"
+                />
+                <span className="mt-2 block text-xs text-lunetty-muted">20 chiffres requis avant toute action dans l’espace vendeur.</span>
+              </label>
+            )}
             <div className="sm:col-span-2 flex flex-col gap-4 rounded-2xl border border-lunetty-line bg-lunetty-cream p-4 sm:flex-row sm:items-center">
               <div className="relative grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-full border border-lunetty-line bg-lunetty-surface">
                 {avatarPreview || values.url_image_profil ? (

@@ -391,6 +391,7 @@ export class AuthController {
         nom: { type: 'string', maxLength: 100 },
         nom_utilisateur: { type: 'string', maxLength: 50, nullable: true },
         telephone: { type: 'string', maxLength: 30, nullable: true },
+        rib: { type: 'string', minLength: 20, maxLength: 20, pattern: '^[0-9]{20}$', nullable: true },
         url_image_profil: { type: 'string', maxLength: 2048, nullable: true },
         langue_preferee: { type: 'string', maxLength: 10 },
       },

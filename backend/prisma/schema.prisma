@@ -439,6 +439,13 @@ enum StatutCommande {
   @@map("OrderStatus")
 }
 
+enum StatutConversation {
+  OUVERT
+  FERME
+
+  @@map("ConversationStatus")
+}
+
 enum StatutPaiement {
   CREE                    @map("CREATED")
   ACTION_REQUISE          @map("REQUIRES_ACTION")
@@ -579,6 +586,7 @@ model Utilisateur {
   empreinte_mot_de_passe          String                     @db.VarChar(255)
   doit_changer_mot_de_passe       Boolean                    @default(false) @map("must_change_password")
   telephone                       String?                    @unique @map("phone") @db.VarChar(30)
+  rib                             String?                    @db.VarChar(20)
   telephone_verifie_le            DateTime?                  @map("phone_verified_at") @db.Timestamptz(6)
   email_verifie_le                DateTime?                  @map("email_verified_at") @db.Timestamptz(6)
   url_image_profil                String?                    @map("profile_image_url") @db.VarChar(2048)
@@ -631,6 +639,9 @@ model Utilisateur {
   images_catalogue_verifiees      CatalogueProductImage[]    @relation("CatalogueImageVerifier")
   frameImagesUploaded             FrameImageUpload[]         @relation("FrameImageUploader")
   frameImagesReviewed             FrameImageUpload[]         @relation("FrameImageReviewer")
+  conversations_client            Conversation[]             @relation("ConversationClient")
+  conversations_vendeur           Conversation[]             @relation("ConversationVendeur")
+  messages_auteur                 MessageConversation[]      @relation("MessageAuteur")
 
   @@index([statut, supprime_le])
   @@index([offre_vendeur_id])
@@ -700,6 +711,7 @@ model Magasin {
   clics                 ClicMagasin[]
   frameImageUploads     FrameImageUpload[]
   produits_vitrine      ProduitVitrine[]
+  conversations         Conversation[]
   demande_vendeur       DemandeVendeur?
   clients               ClientMagasin[]
 
@@ -1055,6 +1067,8 @@ model ProduitVitrine {
   cree_par     Utilisateur           @relation("CreateurProduitVitrine", fields: [cree_par_id], references: [id], onDelete: Restrict)
   medias       ProduitVitrineMedia[]
   signalements SignalementProduit[]
+  articles_panier  ArticlePanier[]
+  articles_commande ArticleCommande[]
 
   @@index([magasin_id, publie_le])
   @@map("produits_vitrine")
@@ -1159,13 +1173,16 @@ model Panier {
 model ArticlePanier {
   id                  String                 @id @default(uuid()) @db.Uuid
   panier_id           String                 @db.Uuid
-  variante_annonce_id String                 @map("listing_variant_id") @db.Uuid
+  variante_annonce_id String?                @map("listing_variant_id") @db.Uuid
+  produit_vitrine_id  String?                @map("storefront_product_id") @db.Uuid
   quantite            Int                    @default(1) @map("quantity")
   cree_le             DateTime               @default(now()) @db.Timestamptz(6)
   cart                Panier                 @relation(fields: [panier_id], references: [id], onDelete: Cascade)
-  variante_annonce    VarianteAnnonceMagasin @relation(fields: [variante_annonce_id], references: [id], onDelete: Restrict)
+  variante_annonce    VarianteAnnonceMagasin? @relation(fields: [variante_annonce_id], references: [id], onDelete: Restrict)
+  produit_vitrine     ProduitVitrine?        @relation(fields: [produit_vitrine_id], references: [id], onDelete: Restrict)
 
   @@unique([panier_id, variante_annonce_id])
+  @@unique([panier_id, produit_vitrine_id])
   @@map("articles_panier")
 }
 
@@ -1201,6 +1218,7 @@ model Commande {
   remboursements                 Remboursement[]
   appointment                    RendezVous?
   avis_magasin                   AvisMagasin?
+  conversation                   Conversation?
 
   @@index([utilisateur_id, cree_le])
   @@index([magasin_id, statut, cree_le])
@@ -1209,11 +1227,63 @@ model Commande {
   @@map("commandes")
 }
 
+model Conversation {
+  id             String                @id @default(uuid()) @db.Uuid
+  commande_id    String                @unique @db.Uuid
+  magasin_id     String                @db.Uuid
+  client_id      String                @db.Uuid
+  vendeur_id     String                @db.Uuid
+  statut         StatutConversation    @default(OUVERT)
+  client_lu_le   DateTime?             @db.Timestamptz(6)
+  vendeur_lu_le  DateTime?             @db.Timestamptz(6)
+  cree_le        DateTime              @default(now()) @db.Timestamptz(6)
+  modifie_le     DateTime              @updatedAt @db.Timestamptz(6)
+  commande       Commande              @relation(fields: [commande_id], references: [id], onDelete: Cascade)
+  magasin        Magasin               @relation(fields: [magasin_id], references: [id], onDelete: Cascade)
+  client         Utilisateur           @relation("ConversationClient", fields: [client_id], references: [id], onDelete: Cascade)
+  vendeur        Utilisateur           @relation("ConversationVendeur", fields: [vendeur_id], references: [id], onDelete: Cascade)
+  messages       MessageConversation[]
+
+  @@index([magasin_id, modifie_le])
+  @@index([client_id, modifie_le])
+  @@index([vendeur_id, modifie_le])
+  @@map("conversations")
+}
+
+model MessageConversation {
+  id              String                @id @default(uuid()) @db.Uuid
+  conversation_id String                @db.Uuid
+  auteur_id       String                @db.Uuid
+  contenu         String?               @db.Text
+  cree_le         DateTime              @default(now()) @db.Timestamptz(6)
+  conversation    Conversation          @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+  auteur          Utilisateur           @relation("MessageAuteur", fields: [auteur_id], references: [id], onDelete: Cascade)
+  pieces_jointes  PieceJointeConversation[]
+
+  @@index([conversation_id, cree_le])
+  @@map("messages_conversation")
+}
+
+model PieceJointeConversation {
+  id              String              @id @default(uuid()) @db.Uuid
+  message_id      String              @db.Uuid
+  nom_fichier     String              @db.VarChar(255)
+  type_mime       String              @db.VarChar(100)
+  taille          Int
+  chemin_stockage String              @db.VarChar(1024)
+  cree_le         DateTime            @default(now()) @db.Timestamptz(6)
+  message         MessageConversation @relation(fields: [message_id], references: [id], onDelete: Cascade)
+
+  @@index([message_id])
+  @@map("pieces_jointes_conversation")
+}
+
 model ArticleCommande {
   id                     String                     @id @default(uuid()) @db.Uuid
   commande_id            String                     @map("order_id") @db.Uuid
   stock_id               String?                    @db.Uuid
   variante_annonce_id    String?                    @map("listing_variant_id") @db.Uuid
+  produit_vitrine_id     String?                    @map("storefront_product_id") @db.Uuid
   instantane_nom_produit String                     @db.VarChar(200)
   instantane_variante    Json?                      @map("variant_snapshot")
   instantane_reference   String?                    @map("sku_snapshot") @db.VarChar(100)
@@ -1225,6 +1295,7 @@ model ArticleCommande {
   order                  Commande                   @relation(fields: [commande_id], references: [id], onDelete: Cascade)
   stock                  Stock?                     @relation(fields: [stock_id], references: [id], onDelete: SetNull)
   variante_annonce       VarianteAnnonceMagasin?    @relation(fields: [variante_annonce_id], references: [id], onDelete: SetNull)
+  produit_vitrine        ProduitVitrine?            @relation(fields: [produit_vitrine_id], references: [id], onDelete: SetNull)
   prescription           Ordonnance?                @relation(fields: [ordonnance_id], references: [id], onDelete: SetNull)
   retours_physiques      LigneRetourRemboursement[]
 

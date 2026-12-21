@@ -23,6 +23,7 @@ const userSelect = {
   nom_utilisateur: true,
   email: true,
   telephone: true,
+  rib: true,
   url_image_profil: true,
   statut: true,
   doit_changer_mot_de_passe: true,
@@ -176,6 +177,7 @@ export class AuthService {
       'nom',
       'nom_utilisateur',
       'telephone',
+      'rib',
       'url_image_profil',
       'langue_preferee',
     ] as const;
@@ -186,6 +188,11 @@ export class AuthService {
         const value = input[field];
         if (value !== null && typeof value !== 'string') {
           throw new BadRequestException(`${field} doit être une chaîne de caractères`);
+        }
+        if (field === 'rib' && value !== null && !/^[0-9]{20}$/.test(value)) {
+          throw new BadRequestException(
+            'Le RIB doit contenir exactement 20 chiffres.',
+          );
         }
         Object.assign(data, { [field]: value });
       }

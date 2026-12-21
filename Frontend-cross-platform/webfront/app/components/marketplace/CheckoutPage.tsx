@@ -2,10 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useCart } from "@/contexts/CartContext";
 import { getLensOptionPrices, type LensOptionPrice } from "@/lib/lens-options";
 import type { Frame } from "@/app/lib/marketplace-types";
+import { ordersService } from "@/services/orders.service";
+import { chatService } from "@/services/chat.service";
+import type { JsonRecord } from "@/services/api";
+import { useAuth } from "@/lib/auth-context";
 import { useMarketplaceData } from "./useMarketplaceData";
 
 type EyeValues = {
@@ -108,11 +112,20 @@ function PrescriptionFields({
 }
 
 export default function CheckoutPage() {
-  const { items } = useCart();
+  const { items, clearCart } = useCart();
+  const { user } = useAuth();
   const { stores, loading: storesLoading, error: storesError, reload } =
     useMarketplaceData();
   const [submitted, setSubmitted] = useState(false);
   const [prescriptionError, setPrescriptionError] = useState("");
+  const [creatingOrder, setCreatingOrder] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [transferDetails, setTransferDetails] = useState<JsonRecord | null>(null);
+  const [chatConversationId, setChatConversationId] = useState("");
+  const [transferSubmitted, setTransferSubmitted] = useState(false);
+  const [proofName, setProofName] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const checkoutFormRef = useRef<HTMLFormElement | null>(null);
   const [selections, setSelections] = useState<Record<string, ProductSelection>>(
     {},
   );
@@ -158,7 +171,7 @@ export default function CheckoutPage() {
   );
   const subtotal = lineTotals.reduce((total, item) => total + item.total, 0);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const incomplete = items.find(({ frame }) => {
       const prescription = getSelection(frame.id).prescription;
@@ -176,7 +189,62 @@ export default function CheckoutPage() {
       return;
     }
     setPrescriptionError("");
-    setSubmitted(true);
+    setCheckoutError("");
+    setCreatingOrder(true);
+    try {
+      const formElement = checkoutFormRef.current;
+      if (!formElement) {
+        throw new Error("Impossible de lire les informations du formulaire.");
+      }
+      const fieldValue = (name: string) => {
+        const field = formElement.elements.namedItem(name);
+        if (
+          field instanceof HTMLInputElement ||
+          field instanceof HTMLTextAreaElement
+        ) {
+          return field.value;
+        }
+        return "";
+      };
+      await ordersService.clearCart();
+      for (const { frame, quantity } of items) {
+        if (!frame.listingVariantId) {
+          throw new Error(`L’article « ${frame.name} » ne peut pas être transmis au serveur.`);
+        }
+        await ordersService.addCartItem(
+          frame.storefrontProduct
+            ? { produit_vitrine_id: frame.listingVariantId, quantite: quantity }
+            : { variante_annonce_id: frame.listingVariantId, quantite: quantity },
+        );
+      }
+      const order = await ordersService.checkout({
+        note_client: JSON.stringify({
+          contact: {
+              firstName: fieldValue("firstName"),
+              lastName: fieldValue("lastName"),
+              email: fieldValue("email"),
+              phone: fieldValue("phone"),
+          },
+          delivery: {
+              address: fieldValue("address"),
+              city: fieldValue("city"),
+              postalCode: fieldValue("postalCode"),
+              instructions: fieldValue("deliveryInstructions"),
+          },
+        }),
+      });
+      const orderId = typeof order.id === "string" ? order.id : "";
+      if (!orderId) throw new Error("La commande créée ne contient pas d’identifiant valide.");
+      setTransferDetails(await ordersService.bankTransfer(orderId));
+      const conversation = await chatService.forOrder(orderId);
+      if (typeof conversation.id === "string") setChatConversationId(conversation.id);
+      setSubmitted(true);
+    } catch (cause: unknown) {
+      setCheckoutError(cause instanceof Error ? cause.message : "Impossible de créer la commande.");
+      setSubmitted(false);
+    } finally {
+      setCreatingOrder(false);
+    }
   };
 
   const validatePrescriptionFile = (file?: File): file is File => {
@@ -192,7 +260,7 @@ export default function CheckoutPage() {
     return true;
   };
 
-  if (items.length === 0) {
+  if (items.length === 0 && !transferDetails) {
     return (
       <section className="grid min-h-[65vh] place-items-center bg-[#f7f4ed] px-4 py-24 text-center text-[#241f19]">
         <div>
@@ -201,6 +269,176 @@ export default function CheckoutPage() {
           <Link href="/panier" className="mt-6 inline-flex min-h-11 items-center rounded-full bg-[#241f19] px-5 text-sm font-semibold text-white">
             Retour au panier
           </Link>
+        </div>
+      </section>
+    );
+  }
+
+  if (transferDetails) {
+    const text = (value: unknown) => (typeof value === "string" ? value : "");
+    const copy = async (value: string) => {
+      await navigator.clipboard.writeText(value);
+    };
+    const orderNumber = text(transferDetails.orderNumber);
+    const readProofFile = (file: File) =>
+      new Promise<{ name: string; type: string; dataUrl: string }>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+          resolve({
+            name: file.name,
+            type: file.type,
+            dataUrl: typeof reader.result === "string" ? reader.result : "",
+          });
+        reader.onerror = () => reject(reader.error ?? new Error("Impossible de lire le justificatif."));
+        reader.readAsDataURL(file);
+      });
+
+    const confirmTransfer = async () => {
+      const key = user?.id
+        ? `lunetty:reservations:${user.id}`
+        : "lunetty:reservations";
+      let proofDocument:
+        | { name: string; type: string; dataUrl: string }
+        | undefined;
+      try {
+        if (proofFile) proofDocument = await readProofFile(proofFile);
+      } catch (cause) {
+        setCheckoutError(cause instanceof Error ? cause.message : "Impossible de lire le justificatif.");
+        return;
+      }
+      const reservation = {
+        id: orderNumber || `reservation-${Date.now()}`,
+        orderNumber,
+        createdAt: new Date().toISOString(),
+        status: "VIREMENT_EFFECTUE",
+        proofDocument,
+        items: items.map(({ frame, quantity }) => ({
+          id: frame.id,
+          name: frame.name,
+          image: frame.image,
+          price: frame.price,
+          quantity,
+        })),
+      };
+      try {
+        const stored = window.localStorage.getItem(key);
+        const parsed = stored ? JSON.parse(stored) : [];
+        const reservations = Array.isArray(parsed) ? parsed : [];
+        const next = [
+          ...reservations.filter(
+            (entry) =>
+              !entry ||
+              typeof entry !== "object" ||
+              entry.id !== reservation.id,
+          ),
+          reservation,
+        ];
+        window.localStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        window.localStorage.setItem(key, JSON.stringify([reservation]));
+      }
+      clearCart();
+      setTransferSubmitted(true);
+    };
+    return (
+      <section className="min-h-[65vh] bg-[#f7f4ed] px-4 pb-20 pt-32 text-[#241f19] sm:px-8 lg:px-12">
+        <div className="mx-auto max-w-3xl">
+          <header className="border-b border-black/10 pb-6">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#8b6a36]">Paiement par virement</p>
+            <h1 className="mt-2 font-serif text-4xl sm:text-5xl">Finalisez votre commande par virement bancaire</h1>
+            <p className="mt-4 text-sm leading-6 text-black/65">
+              Merci pour votre commande ! Pour la confirmer, effectuez le virement de l’acompte sur le compte ci-dessous.
+            </p>
+            <p className="mt-3 text-lg font-semibold">Commande n° {orderNumber}</p>
+          </header>
+
+          <div className="mt-7 grid gap-5 rounded-2xl border border-black/10 bg-white p-5 sm:p-7">
+            <h2 className="font-serif text-2xl">Récapitulatif du paiement</h2>
+            <dl className="grid gap-3 text-sm">
+              <div className="flex justify-between gap-4"><dt>Montant total de la commande</dt><dd className="font-semibold">{text(transferDetails.total)} DT</dd></div>
+              <div className="flex justify-between gap-4 rounded-xl bg-[#8b6a36]/10 p-3"><dt className="font-semibold">Acompte à payer maintenant (30 %)</dt><dd className="font-bold">{text(transferDetails.deposit)} DT</dd></div>
+              <div className="flex justify-between gap-4"><dt>Reste à payer (70 %)</dt><dd className="font-semibold">{text(transferDetails.remaining)} DT</dd></div>
+            </dl>
+            <p className="text-sm text-black/60">Le reste à payer est à régler avant l’expédition ou à la livraison selon les modalités de la boutique.</p>
+          </div>
+
+          <div className="mt-5 rounded-2xl border border-black/10 bg-white p-5 sm:p-7">
+            <h2 className="font-serif text-2xl">Coordonnées bancaires</h2>
+            <dl className="mt-5 space-y-4 text-sm">
+              <div><dt className="text-black/55">Bénéficiaire</dt><dd className="mt-1 font-semibold">{text(transferDetails.beneficiary)}</dd></div>
+              <div><dt className="text-black/55">Banque</dt><dd className="mt-1 font-semibold">{text(transferDetails.bankName)}</dd></div>
+              {[
+                ["RIB", text(transferDetails.rib)],
+                ["IBAN", text(transferDetails.iban)],
+                ["Motif du virement", orderNumber],
+              ].map(([label, value]) => (
+                <div key={label} className="flex items-center justify-between gap-3 rounded-xl bg-[#f7f4ed] p-3">
+                  <div className="min-w-0"><dt className="text-xs text-black/55">{label}</dt><dd className="mt-1 break-all font-semibold">{value}</dd></div>
+                  <button type="button" onClick={() => void copy(value)} className="shrink-0 rounded-full border border-black/15 px-3 py-2 text-xs font-semibold">Copier</button>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+              <strong>Important :</strong> indiquez impérativement votre numéro de commande dans le motif du virement. Sans cela, nous ne pourrons pas identifier votre paiement.
+            </p>
+          </div>
+
+          <div className="mt-5 rounded-2xl border border-[#8b6a36]/20 bg-[#8b6a36]/8 p-5 sm:p-7">
+            <h2 className="font-serif text-2xl">Une question sur votre commande ?</h2>
+            <p className="mt-2 text-sm leading-6 text-black/65">
+              Notre vendeur vous répond directement ici, en lien avec votre commande n° {orderNumber}.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("lunetty-open-chat", { detail: { conversationId: chatConversationId } }))}
+              disabled={!chatConversationId}
+              className="mt-4 inline-flex min-h-12 items-center justify-center rounded-full bg-[#241f19] px-5 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              Discuter avec le vendeur
+            </button>
+          </div>
+
+          <div className="mt-5 space-y-5 rounded-2xl border border-black/10 bg-white p-5 sm:p-7">
+            <h2 className="font-serif text-2xl">Délai de paiement</h2>
+            <p className="text-sm leading-6">Votre commande est réservée pendant <strong>48 heures</strong>. Si nous ne recevons pas l’acompte dans ce délai, elle sera automatiquement annulée.</p>
+            <h2 className="font-serif text-2xl">Étapes suivantes</h2>
+            <ol className="list-decimal space-y-2 pl-5 text-sm leading-6">
+              <li>Effectuez le virement depuis votre banque (application, agence ou virement en ligne).</li>
+              <li>Revenez sur cette page et cliquez sur « J’ai effectué le virement ».</li>
+              <li>Joignez la preuve de virement (capture d’écran ou photo du reçu) pour accélérer la vérification.</li>
+              <li>Dès réception de l’acompte, nous confirmons votre commande par e-mail et lançons sa préparation.</li>
+            </ol>
+            <label className="block text-sm font-semibold">
+              Joindre ma preuve de virement (facultatif, JPG, PNG ou PDF)
+              <input
+                type="file"
+                accept="image/jpeg,image/png,application/pdf"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0] ?? null;
+                  setProofFile(file);
+                  setProofName(file?.name ?? "");
+                }}
+                className="mt-2 block w-full text-sm file:mr-3 file:min-h-10 file:rounded-full file:border-0 file:bg-[#241f19] file:px-4 file:font-semibold file:text-white"
+              />
+            </label>
+            {proofName && <p className="text-xs text-black/60">Fichier choisi : {proofName}</p>}
+            <button type="button" onClick={() => void confirmTransfer()} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#241f19] px-6 text-sm font-semibold text-white">
+              J’ai effectué le virement
+            </button>
+            {transferSubmitted && (
+              <p role="status" className="rounded-xl border border-green-300 bg-green-50 p-4 text-sm text-green-800">
+                Merci ! Nous vérifions votre virement. Vous recevrez un e-mail de confirmation dès réception de l’acompte (délai habituel : 24 à 48 h ouvrables).
+              </p>
+            )}
+          </div>
+
+          <div className="mt-5 space-y-3 text-sm leading-6 text-black/65">
+            <p><strong>Conditions :</strong> L’acompte est remboursable jusqu’à la mise en production de vos verres. Les verres correctifs étant fabriqués sur mesure, toute annulation après le début de la fabrication est impossible.</p>
+            <p>
+              Une question ? Discutez avec le vendeur
+              {transferDetails.phone ? ` ou appelez-nous au ${text(transferDetails.phone)}` : ""}.
+            </p>
+          </div>
         </div>
       </section>
     );
@@ -239,7 +477,7 @@ export default function CheckoutPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-8 space-y-8">
+        <form ref={checkoutFormRef} onSubmit={handleSubmit} className="mt-8 space-y-8">
           <section aria-labelledby="order-products-title">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
               <div>
@@ -545,18 +783,23 @@ export default function CheckoutPage() {
               {prescriptionError}
             </p>
           )}
+          {checkoutError && (
+            <p role="alert" className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
+              {checkoutError}
+            </p>
+          )}
           {submitted && (
             <p role="status" className="text-sm font-medium text-[#426b39]">
-              Vos choix de produits, options et ordonnance sont complets. La commande n’a pas été créée.
+              Vos choix de produits, options et ordonnance sont complets.
             </p>
           )}
 
           <button
             type="submit"
-            disabled={storesLoading || Boolean(storesError)}
+            disabled={storesLoading || Boolean(storesError) || creatingOrder}
             className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#241f19] px-6 text-sm font-semibold text-white transition hover:bg-[#8b6a36] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
           >
-            Vérifier les informations
+            {creatingOrder ? "Création de la commande…" : "Vérifier les informations"}
           </button>
         </form>
       </div>

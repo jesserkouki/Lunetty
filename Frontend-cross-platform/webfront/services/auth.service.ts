@@ -8,6 +8,7 @@ export interface User {
   nom_utilisateur?: string | null;
   email: string;
   telephone?: string | null;
+  rib?: string | null;
   url_image_profil?: string | null;
   statut?: string;
   doit_changer_mot_de_passe: boolean;

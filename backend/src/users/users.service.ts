@@ -28,6 +28,7 @@ const privateUserSelect = {
   ...publicUserSelect,
   email: true,
   telephone: true,
+  rib: true,
   statut: true,
   langue_preferee: true,
   email_verifie_le: true,

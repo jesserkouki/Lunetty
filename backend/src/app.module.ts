@@ -27,6 +27,7 @@ import { VirtualTryOnModule } from './virtual-try-on/virtual-try-on.module';
 import { AuditModule } from './audit/audit.module';
 import { FrameAdvisorModule } from './frame-advisor/frame-advisor.module';
 import { OpticianAssistantModule } from './optician-assistant/optician-assistant.module';
+import { ChatModule } from './chat/chat.module';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -65,6 +66,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AuditModule,
     FrameAdvisorModule,
     OpticianAssistantModule,
+    ChatModule,
   ],
   controllers: [AppController],
   providers: [
