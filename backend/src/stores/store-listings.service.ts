@@ -12,7 +12,6 @@ import { StoreAuthorizationService } from '../common/guards/store-authorization.
 import { PaginationDto, paginated } from '../common/dto/pagination.dto';
 import { CreateStoreListingDto } from './dto/create-store-listing.dto';
 import { UpdateStoreListingDto } from './dto/update-store-listing.dto';
-import { CreateListingVariantDto } from './dto/create-listing-variant.dto';
 import { UpdateListingVariantDto } from './dto/update-listing-variant.dto';
 import { ProductsCacheService } from '../products/products-cache.service';
 
@@ -242,76 +241,6 @@ export class StoreListingsService {
     return listing;
   }
 
-  async addVariant(
-    userId: string,
-    storeId: string,
-    listingId: string,
-    input: CreateListingVariantDto,
-  ) {
-    await this.authorize(userId, storeId);
-    const listing = await this.prisma.annonceMagasin.findFirst({
-      where: { id: listingId, magasin_id: storeId, supprime_le: null },
-      select: { id: true, produit_id: true },
-    });
-    if (!listing) throw new NotFoundException('Annonce de boutique introuvable.');
-    const variant = await this.prisma.varianteProduit.findFirst({
-      where: { id: input.variante_id, produit_id: listing.produit_id, est_actif: true },
-      select: { id: true },
-    });
-    if (!variant) throw new BadRequestException('Cette variante n’appartient pas au produit de cette annonce.');
-    if (input.prix_compare !== undefined && input.prix_compare < input.prix) {
-      throw new BadRequestException('Le prix de référence doit être supérieur ou égal au prix de vente.');
-    }
-    try {
-      const created = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.varianteAnnonceMagasin.create({
-          data: {
-            annonce_id: listingId,
-            variante_id: input.variante_id,
-            prix: new Prisma.Decimal(input.prix),
-            prix_compare:
-              input.prix_compare !== undefined
-                ? new Prisma.Decimal(input.prix_compare)
-                : undefined,
-            devise: input.devise ?? 'TND',
-            reference_magasin: input.reference_magasin,
-            code_barres_magasin: input.code_barres_magasin,
-            est_disponible: input.est_disponible ?? true,
-          },
-          select: {
-            id: true,
-            variante_id: true,
-            prix: true,
-            prix_compare: true,
-            devise: true,
-            est_disponible: true,
-          },
-        });
-        await this.audit.record(tx, {
-          storeId,
-          actorId: userId,
-          action: 'listing.variant_created',
-          entityType: 'store_listing_variant',
-          entityId: created.id,
-          description: 'Prix et variante de l’annonce de la boutique créés',
-          after: {
-            price: created.prix.toString(),
-            currency: created.devise,
-            available: created.est_disponible,
-          },
-        });
-        return created;
-      });
-      await this.productsCache?.invalidateProduct(listing.produit_id);
-      return created;
-    } catch (error) {
-      if (isUniqueConflict(error)) {
-        throw new ConflictException('Cette variante ou cette référence SKU de boutique est déjà proposée.');
-      }
-      throw error;
-    }
-  }
-
   async updateVariant(
     userId: string,
     storeId: string,
@@ -322,6 +251,15 @@ export class StoreListingsService {
     await this.authorize(userId, storeId);
     if (Object.keys(input).length === 0) {
       throw new BadRequestException('Au moins un champ de la variante de l’annonce doit être renseigné.');
+    }
+    if (
+      (input.prix !== undefined && !isValidListingPrice(input.prix)) ||
+      (input.prix_compare !== undefined &&
+        !isValidListingPrice(input.prix_compare))
+    ) {
+      throw new BadRequestException(
+        'Les prix doivent être positifs et comporter au maximum trois décimales.',
+      );
     }
     const existing = await this.prisma.varianteAnnonceMagasin.findFirst({
       where: {
@@ -338,10 +276,15 @@ export class StoreListingsService {
       },
     });
     if (!existing) throw new NotFoundException('Variante de l’annonce introuvable.');
-    const price = input.prix ?? Number(existing.prix);
+    const price =
+      input.prix === undefined
+        ? existing.prix
+        : new Prisma.Decimal(input.prix);
     const comparePrice =
-      input.prix_compare === undefined ? undefined : input.prix_compare;
-    if (comparePrice !== undefined && comparePrice < price) {
+      input.prix_compare === undefined
+        ? undefined
+        : new Prisma.Decimal(input.prix_compare);
+    if (comparePrice !== undefined && comparePrice.lt(price)) {
       throw new BadRequestException('Le prix de référence doit être supérieur ou égal au prix de vente.');
     }
     try {
@@ -424,4 +367,12 @@ export class StoreListingsService {
 
 function isUniqueConflict(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
+function isValidListingPrice(value: string): boolean {
+  if (!/^(?=.*[1-9])\d{1,9}(?:\.\d{1,3})?$/.test(value)) {
+    return false;
+  }
+  const price = new Prisma.Decimal(value);
+  return price.gt(0) && price.lte('999999999.999');
 }

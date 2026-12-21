@@ -18,7 +18,7 @@ export default function AuthCompletePage() {
   const router = useRouter();
   const { user, status, authError, signIn } = useAuth();
   const { user: clerkUser, isLoaded: clerkLoaded } = useUser();
-  const [signupRole] = useState<SignupRole | null>(() => {
+  const [signupRole, setSignupRole] = useState<SignupRole | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
       const storedRole = window.sessionStorage.getItem(PENDING_SIGNUP_ROLE_KEY);
@@ -62,6 +62,21 @@ export default function AuthCompletePage() {
             (user.accountType === 'VENDEUR' ? '/profile' : '/'),
     );
   }, [router, signupRole, status, user]);
+
+  useEffect(() => {
+    if (
+      signupRole ||
+      status !== 'guest' ||
+      !clerkLoaded ||
+      !clerkUser ||
+      !authError?.includes('Aucun compte Lunetty')
+    ) {
+      return;
+    }
+
+    window.sessionStorage.setItem(PENDING_SIGNUP_ROLE_KEY, 'client');
+    setSignupRole('client');
+  }, [authError, clerkLoaded, clerkUser, signupRole, status]);
 
   const completeGoogleSignup = (authUser: AuthUser, accountType: AccountType) => {
     signIn(authUser, accountType);

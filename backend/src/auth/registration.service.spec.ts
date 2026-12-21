@@ -9,6 +9,7 @@ import {
   CanalCodeVerification,
   EtapeInscription,
   ModeInscription,
+  Prisma,
   RolePlateforme,
   StatutUtilisateur,
 } from '@prisma/client';
@@ -641,6 +642,53 @@ describe('RegistrationService', () => {
     );
     expect(delivery.sendEmailCode).not.toHaveBeenCalled();
     expect(delivery.sendSmsCode).not.toHaveBeenCalled();
+  });
+
+  it('replaces an existing pending Google registration instead of returning 409', async () => {
+    const clerkIdentity = {
+      verifySessionToken: jest.fn().mockResolvedValue('new-clerk-user-id'),
+      getVerifiedProfile: jest.fn().mockResolvedValue({
+        email: 'google.user@example.test',
+        firstName: 'Google',
+        lastName: 'User',
+      }),
+    };
+    const { service, prisma } = makeHarness({ clerkIdentity });
+    prisma.inscriptionEnCours.create.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { target: ['email'] },
+      }),
+    );
+    prisma.inscriptionEnCours.findFirst.mockResolvedValueOnce({
+      id: REGISTRATION_ID,
+    });
+    prisma.inscriptionEnCours.update.mockResolvedValueOnce({
+      id: REGISTRATION_ID,
+    });
+
+    const result = await service.startGoogleRegistration(
+      'verified-clerk-token',
+      { role: 'client' },
+      '127.0.0.1',
+    );
+
+    expect(result).toMatchObject({
+      registrationId: REGISTRATION_ID,
+      nextStep: 'DETAILS',
+    });
+    expect(prisma.inscriptionEnCours.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: REGISTRATION_ID },
+        data: expect.objectContaining({
+          clerk_user_id: 'new-clerk-user-id',
+          mode_inscription: ModeInscription.GOOGLE,
+          email_verifie_le: expect.any(Date),
+          etape: EtapeInscription.DETAILS,
+        }),
+      }),
+    );
   });
 
   it('rejects duplicate e-mail or phone before creating a registration', async () => {

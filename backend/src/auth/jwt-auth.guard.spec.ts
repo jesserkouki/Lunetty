@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { JwtTokenService } from './jwt-token.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { ClerkIdentityService } from './clerk-identity.service';
+import { AuthController } from './auth.controller';
 
 describe('JwtAuthGuard temporary password restriction', () => {
   function makeContext() {
@@ -69,6 +70,38 @@ describe('JwtAuthGuard temporary password restriction', () => {
       {
         getAllAndOverride: jest.fn().mockReturnValue(true),
       } as unknown as Reflector,
+      {
+        isConfigured: jest.fn().mockReturnValue(false),
+      } as unknown as ClerkIdentityService,
+    );
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request).toHaveProperty('user.id', 'employee-id');
+  });
+
+  it('allows a temporary-password user to resolve their account portal', async () => {
+    const request = {
+      headers: { authorization: 'Bearer access-token' },
+    };
+    const context = {
+      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => AuthController.prototype.getAccountType,
+      getClass: () => AuthController,
+    } as unknown as ExecutionContext;
+    const guard = new JwtAuthGuard(
+      {
+        verify: jest.fn().mockReturnValue({ id: 'employee-id' }),
+      } as unknown as JwtTokenService,
+      {
+        utilisateur: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 'employee-id',
+            role: RolePlateforme.CLIENT,
+            doit_changer_mot_de_passe: true,
+          }),
+        },
+      } as unknown as PrismaService,
+      new Reflector(),
       {
         isConfigured: jest.fn().mockReturnValue(false),
       } as unknown as ClerkIdentityService,

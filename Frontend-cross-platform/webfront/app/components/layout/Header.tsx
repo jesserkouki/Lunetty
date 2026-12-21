@@ -184,6 +184,10 @@ export default function Header() {
   const handleAuthSuccess = (authenticatedUser: AuthUser, accountType: AccountType) => {
     signIn(authenticatedUser, accountType);
     setAuthOpen(false);
+    if (authenticatedUser.doit_changer_mot_de_passe) {
+      router.push("/change-password");
+      return;
+    }
     router.push(
       authenticatedUser.role === "SUPER_ADMIN"
         ? "/admin"
@@ -437,16 +441,9 @@ export default function Header() {
           <button
             type="button"
             onClick={() => openAuth("login")}
-            className="px-4 py-2 text-left text-base font-bold tracking-[0.08em] uppercase transition-colors hover:text-accent lg:text-center"
-          >
-            Connexion
-          </button>
-          <button
-            type="button"
-            onClick={() => openAuth("signup")}
             className="border border-foreground/35 px-4 py-2 text-base font-bold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background lg:text-center"
           >
-            Inscription
+            Se connecter
           </button>
         </>
       )}

@@ -99,7 +99,7 @@ export function EmployeePortalPage({ section }: { section: string }) {
         if (active) {
           setCatalogResult({
             storeId: selectedStoreId,
-            catalog: { permissions: [], presets: [] },
+            catalog: { permissions: [], presets: [], assignableRoles: [] },
             error: errorMessage(reason),
           });
         }

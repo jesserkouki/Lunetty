@@ -1040,7 +1040,14 @@ function OrdersSection({ orders }: { orders: AdminOrder[] }) {
                 <tr key={order.id}>
                   <td><strong>#{order.numero_commande}</strong></td>
                   <td>{order.magasin.nom}</td>
-                  <td>{order.utilisateur.prenom} {order.utilisateur.nom}<small>{order.utilisateur.email}</small></td>
+                  <td>
+                    {order.client_magasin
+                      ? `${order.client_magasin.prenom} ${order.client_magasin.nom}`
+                      : order.utilisateur
+                        ? `${order.utilisateur.prenom} ${order.utilisateur.nom}`
+                        : "Client"}
+                    {order.utilisateur?.email && <small>{order.utilisateur.email}</small>}
+                  </td>
                   <td>{formatMoney(order.total_general, order.devise)}</td>
                   <td><StatusBadge value={order.statut} /></td>
                   <td>{formatDate(order.cree_le)}</td>

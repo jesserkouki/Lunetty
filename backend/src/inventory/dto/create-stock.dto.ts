@@ -15,6 +15,7 @@ import {
   IsString,
   IsUUID,
   Max,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -104,6 +105,63 @@ export class CreateStockDto {
   @MaxLength(160)
   marque_reference?: string;
 
+  @ApiPropertyOptional({ maxLength: 120 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  marque?: string;
+
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  modele?: string;
+
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  reference?: string;
+
+  @ApiPropertyOptional({ maxLength: 100 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  couleur?: string;
+
+  @ApiPropertyOptional({ maxLength: 60 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  code_couleur?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 200 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  calibre_mm?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pont_mm?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 250 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(250)
+  branche_mm?: number;
+
+  @ApiPropertyOptional({ maxLength: 14, pattern: '^\\d{8,14}$' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{8,14}$/)
+  code_barres?: string;
+
   @ApiPropertyOptional({ enum: AgeMontureStock })
   @IsOptional()
   @IsEnum(AgeMontureStock)
@@ -131,13 +189,21 @@ export class CreateStockDto {
   seuil_reapprovisionnement = 0;
 
   @ApiProperty({
-    minimum: 0.001,
-    maximum: 999999999.999,
+    type: String,
+    example: '120.000',
     description: 'Selling price per unit in the store currency',
   })
-  @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 3 })
-  @Min(0.001)
-  @Max(999999999.999)
-  prix_vente!: number;
+  @IsString()
+  @Matches(/^(?=.*[1-9])\d{1,9}(?:\.\d{1,3})?$/)
+  prix_vente!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    example: '70.000',
+    description: 'Purchase cost per unit in TND',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/)
+  prix_achat?: string;
 }

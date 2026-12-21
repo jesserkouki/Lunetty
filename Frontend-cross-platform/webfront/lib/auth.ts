@@ -103,6 +103,7 @@ export type GoogleSignupProfile = {
 export type AuthUser = {
   id: string;
   role: 'CLIENT' | 'VENDEUR' | 'ADMIN' | 'SUPER_ADMIN';
+  doit_changer_mot_de_passe?: boolean;
   prenom: string;
   nom: string;
   email: string;

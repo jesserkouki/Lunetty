@@ -41,6 +41,8 @@ describe('OrdersService', () => {
     const service = new OrdersService(
       prisma as unknown as PrismaService,
       {} as AuditService,
+      {} as never,
+      {} as never,
     );
 
     await expect(service.createOrder('owner-id', {}))

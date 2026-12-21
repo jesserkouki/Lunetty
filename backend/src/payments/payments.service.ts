@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   FournisseurPaiement,
   Prisma,
@@ -26,6 +31,7 @@ export class PaymentsService {
       status?: StatutPaiement;
       provider?: FournisseurPaiement;
       search?: string;
+      remboursements?: string;
     },
   ) {
     const membership = await this.storeAuthorization.requirePermission(
@@ -36,6 +42,9 @@ export class PaymentsService {
     const canViewRefunds = this.storeAuthorization
       .effectivePermissions(membership)
       .has('transactions.view_refunds');
+    if (filters.remboursements === '1' && !canViewRefunds) {
+      throw new ForbiddenException('Vous ne pouvez pas consulter les remboursements.');
+    }
     if (filters.from && filters.to && filters.from > filters.to) {
       throw new BadRequestException('La date de début doit précéder la date de fin.');
     }
@@ -44,6 +53,9 @@ export class PaymentsService {
       order: { magasin_id: storeId },
       ...(filters.status ? { statut: filters.status } : {}),
       ...(filters.provider ? { fournisseur: filters.provider } : {}),
+      ...(filters.remboursements === '1'
+        ? { remboursements: { some: { statut: StatutRemboursement.REUSSI } } }
+        : {}),
       ...(filters.from || filters.to
         ? {
             cree_le: {
@@ -58,6 +70,8 @@ export class PaymentsService {
               { order: { numero_commande: { contains: filters.search, mode: 'insensitive' } } },
               { order: { utilisateur: { nom: { contains: filters.search, mode: 'insensitive' } } } },
               { order: { utilisateur: { prenom: { contains: filters.search, mode: 'insensitive' } } } },
+              { order: { client_magasin: { nom: { contains: filters.search, mode: 'insensitive' } } } },
+              { order: { client_magasin: { prenom: { contains: filters.search, mode: 'insensitive' } } } },
             ],
           }
         : {}),
@@ -94,6 +108,9 @@ export class PaymentsService {
               utilisateur: {
                 select: { id: true, prenom: true, nom: true },
               },
+              client_magasin: {
+                select: { id: true, prenom: true, nom: true },
+              },
             },
           },
         },
@@ -109,7 +126,10 @@ export class PaymentsService {
         if (!canViewRefunds) return sanitized;
         const refundedAmount = remboursements
           .filter((refund) => refund.statut === StatutRemboursement.REUSSI)
-          .reduce((sum, refund) => sum + Number(refund.montant), 0);
+          .reduce(
+            (sum, refund) => sum.add(refund.montant),
+            new Prisma.Decimal(0),
+          );
         return {
           ...sanitized,
           remboursements,

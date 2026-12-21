@@ -145,8 +145,9 @@ describe('ExternalImageSearchService', () => {
     expect(braveSearch).not.toHaveBeenCalled();
     expect(openverseSearch).toHaveBeenCalledTimes(1);
     expect(response.warnings).toContain(
-      'BRAVE_API_KEY is not configured; searching Openverse only.',
+      'La recherche web est limitée pour le moment.',
     );
+    expect(response.warnings.join(' ')).not.toMatch(/BRAVE_API_KEY|Brave|Openverse/i);
   });
 
   it('returns a warning when a provider fails but the other provider succeeds', async () => {
@@ -154,9 +155,8 @@ describe('ExternalImageSearchService', () => {
 
     const response = await service.freeSuggestions('staff-1', query);
 
-    expect(response.warnings).toContain(
-      'Brave image search is currently unavailable.',
-    );
+    expect(response.warnings).toContain('La recherche web est limitée pour le moment.');
+    expect(response.warnings.join(' ')).not.toMatch(/Brave|Openverse|SerpApi/i);
     expect(response.providers).toEqual(['Openverse']);
   });
 

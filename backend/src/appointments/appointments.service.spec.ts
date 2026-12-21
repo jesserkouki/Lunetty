@@ -22,6 +22,7 @@ describe('AppointmentsService', () => {
     const service = new AppointmentsService(
       prisma as unknown as PrismaService,
       authorization as unknown as StoreAuthorizationService,
+      {} as never,
     );
 
     await expect(
@@ -50,6 +51,7 @@ describe('AppointmentsService', () => {
     const service = new AppointmentsService(
       prisma as unknown as PrismaService,
       authorization as unknown as StoreAuthorizationService,
+      {} as never,
     );
 
     await expect(

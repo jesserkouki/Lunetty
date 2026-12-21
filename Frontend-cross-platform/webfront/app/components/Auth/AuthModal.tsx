@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useClerk } from "@clerk/nextjs";
 import Image from "next/image";
-import { ArrowLeft, ArrowUpRight, Glasses, Store, X } from "lucide-react";
+import { ArrowLeft, Glasses, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -107,7 +107,7 @@ export default function AuthModal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const touchStartY = useRef<number | null>(null);
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [space, setSpace] = useState<AccountType>(initialSpace);
+  const [space] = useState<AccountType>(initialSpace);
   const [screen, setScreen] = useState<Screen>("form");
   const [resetEmail, setResetEmail] = useState("");
   const [error, setError] = useState(initialError);
@@ -121,7 +121,6 @@ export default function AuthModal({
   const [heroImageFailed, setHeroImageFailed] = useState(false);
   const [heroImageStyle, setHeroImageStyle] = useState(INITIAL_HERO_IMAGE_STYLE);
   const isDark = dark ?? resolvedTheme === "dark";
-  const isPro = space === "VENDEUR" || space === "OPTICIAN";
   const hasActiveSession =
     appAuthStatus === "authenticated" && appUser !== null;
 
@@ -515,47 +514,6 @@ export default function AuthModal({
                   <div className="mb-5">
                     <AuthTabs mode={mode} onChange={changeMode} />
                   </div>
-
-                  {mode === "login" && (
-                    <div className="mb-5">
-                      {isPro ? (
-                        <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-accent">
-                          <Store size={14} /> Mode espace vendeur activé
-                        </div>
-                      ) : null}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSpace(isPro ? "CLIENT" : "VENDEUR");
-                          setError("");
-                        }}
-                        className={`flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border-2 px-4 py-3 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                          isPro
-                            ? "border-accent bg-accent text-white shadow-md"
-                            : "border-accent/45 bg-accent/10 text-foreground hover:border-accent hover:bg-accent/15"
-                        }`}
-                      >
-                        <span className="flex items-center gap-3">
-                          <span className={`grid h-9 w-9 place-items-center rounded-full ${
-                            isPro ? "bg-white/15" : "bg-accent/15 text-accent"
-                          }`}>
-                            <Store size={18} />
-                          </span>
-                          <span>
-                            <span className="block text-xs font-bold uppercase tracking-[0.1em]">
-                              {isPro ? "Espace vendeur sélectionné" : "Vous vendez des lunettes ?"}
-                            </span>
-                            <span className={`mt-0.5 block text-xs ${
-                              isPro ? "text-white/85" : "text-muted"
-                            }`}>
-                              {isPro ? "Revenir à l’espace client" : "Accéder à votre espace professionnel"}
-                            </span>
-                          </span>
-                        </span>
-                        <ArrowUpRight size={17} aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
 
                   <div id="auth-panel" role="tabpanel" aria-labelledby={`auth-tab-${mode}`} className="space-y-4">
                     {mode === "login" ? (

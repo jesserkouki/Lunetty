@@ -53,7 +53,8 @@ export type AdminOrder = {
   total_general: string | number;
   cree_le: string;
   magasin: { id: string; nom: string };
-  utilisateur: { id: string; prenom: string; nom: string; email: string };
+  utilisateur: { id: string; prenom: string; nom: string; email: string } | null;
+  client_magasin: { id: string; prenom: string; nom: string } | null;
 };
 
 export type AdminClickSummary = {

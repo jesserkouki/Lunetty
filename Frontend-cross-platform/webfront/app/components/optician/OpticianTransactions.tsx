@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { formatCurrency, formatDate, getPaymentStatusBadge } from "./formatters";
+import { formatCurrency, formatDate, getNomClient, getPaymentStatusBadge } from "./formatters";
 import {
   IconTransactions,
   IconSearch,
@@ -17,6 +17,7 @@ interface OpticianTransactionsProps {
     provider: string;
     from: string;
     to: string;
+    refundsOnly: string;
   };
   onFilterChange: (filters: {
     search: string;
@@ -24,6 +25,7 @@ interface OpticianTransactionsProps {
     provider: string;
     from: string;
     to: string;
+    refundsOnly: string;
   }) => void;
 }
 
@@ -86,6 +88,21 @@ export function OpticianTransactions({
               ))}
             </select>
 
+            <select
+              aria-label="Filtrer par remboursements"
+              value={filters.refundsOnly}
+              onChange={(e) =>
+                onFilterChange({
+                  ...filters,
+                  refundsOnly: e.target.value,
+                  status: "",
+                })
+              }
+            >
+              <option value="">Tous les paiements</option>
+              <option value="1">Avec remboursement réussi</option>
+            </select>
+
             <button
               className="button primary"
               onClick={() => onFilterChange({ ...filters, search: localSearch })}
@@ -125,8 +142,8 @@ export function OpticianTransactions({
                   {rawTx.map((tx) => {
                     const badge = getPaymentStatusBadge(tx.statut as string);
                     const order = (tx.order ?? tx.commande ?? {}) as Record<string, unknown>;
-                    const client = (order.client ?? order.utilisateur ?? {}) as Record<string, unknown>;
-                    const clientName = `${client.prenom || ""} ${client.nom || ""}`.trim() || "Client";
+                    const client = (order.client_magasin ?? order.utilisateur ?? {}) as Record<string, unknown>;
+                    const clientName = getNomClient(order);
                     const orderId = String(order.id || tx.order_id || "");
 
                     return (

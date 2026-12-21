@@ -26,6 +26,7 @@ export const STORE_PERMISSION_CATALOG = [
     action: 'manage_locations',
   },
   { code: 'orders.view', module: 'orders', action: 'view' },
+  { code: 'orders.create', module: 'orders', action: 'create' },
   { code: 'orders.accept', module: 'orders', action: 'accept' },
   { code: 'orders.update_status', module: 'orders', action: 'update_status' },
   { code: 'orders.cancel', module: 'orders', action: 'cancel' },
@@ -45,6 +46,8 @@ export const STORE_PERMISSION_CATALOG = [
     module: 'customers',
     action: 'view_address',
   },
+  { code: 'clients.read', module: 'clients', action: 'read' },
+  { code: 'clients.write', module: 'clients', action: 'write' },
   { code: 'employees.view', module: 'employees', action: 'view' },
   { code: 'employees.create', module: 'employees', action: 'create' },
   { code: 'employees.update', module: 'employees', action: 'update' },
@@ -56,9 +59,19 @@ export const STORE_PERMISSION_CATALOG = [
   },
   { code: 'transactions.view', module: 'transactions', action: 'view' },
   {
+    code: 'transactions.record_payment',
+    module: 'transactions',
+    action: 'record_payment',
+  },
+  {
     code: 'transactions.view_refunds',
     module: 'transactions',
     action: 'view_refunds',
+  },
+  {
+    code: 'transactions.create_refund',
+    module: 'transactions',
+    action: 'create_refund',
   },
   { code: 'shop.view', module: 'shop', action: 'view' },
   { code: 'shop.update', module: 'shop', action: 'update' },
@@ -80,6 +93,7 @@ export const STORE_PERMISSION_PRESETS = {
     'inventory.view_history',
     'orders.view',
     'customers.view',
+    'clients.read',
     'shop.view',
     'activity.view_own',
   ],
@@ -91,17 +105,45 @@ export const STORE_PERMISSION_PRESETS = {
     'inventory.view_history',
     'inventory.manage_locations',
   ],
-  order_manager: ['orders.view', 'orders.accept', 'orders.update_status'],
+  order_manager: [
+    'orders.view',
+    'orders.create',
+    'orders.accept',
+    'orders.update_status',
+    'clients.read',
+    'clients.write',
+    'inventory.view',
+    'transactions.record_payment',
+    'transactions.create_refund',
+  ],
   customer_service: [
     'customers.view',
     'customers.view_contact',
     'customers.view_order_history',
+    'clients.read',
     'orders.view',
   ],
   custom: [],
 } as const satisfies Record<string, readonly StorePermissionCode[]>;
 
 export type StorePermissionPreset = keyof typeof STORE_PERMISSION_PRESETS;
+
+const STORE_ROLE_HIERARCHY: Record<RoleMembre, number> = {
+  [RoleMembre.PROPRIETAIRE]: 4,
+  [RoleMembre.GERANT]: 3,
+  [RoleMembre.OPTICIEN]: 2,
+  [RoleMembre.EMPLOYE]: 1,
+};
+
+export function canAssignStoreRole(
+  actorRole: RoleMembre,
+  candidateRole: RoleMembre,
+): boolean {
+  return (
+    candidateRole !== RoleMembre.PROPRIETAIRE &&
+    STORE_ROLE_HIERARCHY[candidateRole] < STORE_ROLE_HIERARCHY[actorRole]
+  );
+}
 
 export interface StorePermissionOverride {
   code: string;

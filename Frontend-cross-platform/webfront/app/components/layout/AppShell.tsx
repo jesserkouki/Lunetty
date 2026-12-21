@@ -32,6 +32,8 @@ import {
 } from "../ui/Icons";
 import { OpticianAssistantPanel } from "./OpticianAssistantPanel";
 import LogoWordmark from "../ui/LogoWordmark";
+import { StoreSettingsDialog } from "../optician/StoreSettingsDialog";
+import { SellerProfileDialog } from "../optician/SellerProfileDialog";
 
 const opticianNavGroups = [
   {
@@ -52,15 +54,12 @@ const opticianNavGroups = [
     links: [
       { href: "inventory", label: "Inventaire & Stocks", icon: IconInventory },
       { href: "locations", label: "Emplacements", icon: IconLocations },
-      { href: "products", label: "Catalogue & Tarifs", icon: IconCatalog },
     ],
   },
   {
-    title: "BOUTIQUE & ÉQUIPE",
+    title: "ÉQUIPE",
     links: [
-      { href: "store", label: "Ma Boutique", icon: IconStore },
       { href: "members", label: "Collaborateurs", icon: IconMembers },
-      { href: "profile", label: "Profil vendeur", icon: IconProfile },
     ],
   },
   {
@@ -120,6 +119,8 @@ export function AppShell({
   const router = useRouter();
   const [chatbotOpen, setChatbotOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [storeSettingsOpen, setStoreSettingsOpen] = useState(false);
+  const [sellerProfileOpen, setSellerProfileOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState("");
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const globalSearchRef = useRef<HTMLInputElement>(null);
@@ -219,6 +220,17 @@ export function AppShell({
   const hasStockManagement = hasEspacePro;
   const hasGlassesSales = true;
   const hasAiAssistant = sellerOffer?.features.ai_assistant === true;
+  const activeStorePermissions = activeStore?.permissions ?? [];
+  const isEmployeeRole = activeStore?.role === "EMPLOYE";
+  const canViewMembers =
+    !isEmployeeRole &&
+    (activeStore?.role === "PROPRIETAIRE" ||
+      activeStorePermissions.includes("employees.view"));
+  const canViewActivity =
+    !isEmployeeRole &&
+    (activeStore?.role === "PROPRIETAIRE" ||
+      activeStorePermissions.includes("activity.view_all") ||
+      activeStorePermissions.includes("activity.view_own"));
   const visibleOpticianNavGroups = opticianNavGroups
     .map((group) => ({
       ...group,
@@ -227,7 +239,8 @@ export function AppShell({
         if (link.href === "inventory" || link.href === "locations") {
           return hasStockManagement;
         }
-        if (link.href === "products") return hasGlassesSales;
+        if (link.href === "members") return canViewMembers;
+        if (link.href === "activity") return canViewActivity;
         return true;
       }),
     }))
@@ -341,7 +354,7 @@ export function AppShell({
         </div>
 
         {(portal === "optician" || portal === "employee") && (
-          <label className="field opt-store-widget">
+          <div className="field opt-store-widget">
             <span className="opt-store-widget-label">BOUTIQUE ACTIVE</span>
             <select
               aria-label="Boutique active"
@@ -351,6 +364,7 @@ export function AppShell({
                   onEmployeeStoreChange?.(event.target.value);
                 } else {
                   setStoreId(event.target.value);
+                  setStoreSettingsOpen(false);
                 }
               }}
               disabled={availableStores.length < 2}
@@ -378,8 +392,19 @@ export function AppShell({
                 <IconPlus aria-hidden="true" height={16} width={16} />
                 {availableStores.length === 0 ? "Créer une boutique" : "Ajouter une boutique"}
               </Link>
+            )}
+            {portal === "optician" &&
+              activeStore &&
+              ["PROPRIETAIRE", "GERANT"].includes(activeStore.role) && (
+                <button
+                  className="opt-store-create-link opt-store-settings-link"
+                  onClick={() => setStoreSettingsOpen(true)}
+                  type="button"
+                >
+                  Paramètres de la boutique
+                </button>
               )}
-          </label>
+          </div>
         )}
 
         {/* Navigation Links */}
@@ -487,17 +512,30 @@ export function AppShell({
         {/* Sidebar Footer User & Actions */}
         <div className="sidebar-actions opt-sidebar-footer">
           <div className="opt-user-profile-card">
-            <div className="opt-user-avatar">{userInitials.toUpperCase() || "ME"}</div>
-            <div className="opt-user-info">
-              <span className="opt-user-name">{user?.prenom} {user?.nom}</span>
-              <span className="opt-user-role">
-                {portal === "optician"
-                  ? "Vendeur / Gérant"
-                  : portal === "client"
-                    ? "Client"
-                    : "Employé"}
-              </span>
-            </div>
+            {portal === "optician" ? (
+              <button
+                className="opt-user-profile-trigger"
+                onClick={() => setSellerProfileOpen(true)}
+                type="button"
+                aria-haspopup="dialog"
+              >
+                <span className="opt-user-avatar">{userInitials.toUpperCase() || "ME"}</span>
+                <span className="opt-user-info">
+                  <span className="opt-user-name">{user?.prenom} {user?.nom}</span>
+                  <span className="opt-user-role">Vendeur / Gérant</span>
+                </span>
+              </button>
+            ) : (
+              <>
+                <div className="opt-user-avatar">{userInitials.toUpperCase() || "ME"}</div>
+                <div className="opt-user-info">
+                  <span className="opt-user-name">{user?.prenom} {user?.nom}</span>
+                  <span className="opt-user-role">
+                    {portal === "client" ? "Client" : "Employé"}
+                  </span>
+                </div>
+              </>
+            )}
             {portal === "optician" && hasEspacePro && (
               <section className="opt-plan-summary" aria-label="Votre offre vendeur">
                 <span className="opt-plan-summary-label">VOTRE OFFRE</span>
@@ -596,14 +634,16 @@ export function AppShell({
               </div>
             </div>
             <div className="opt-top-bar-actions">
-              <Link
-                aria-label="Notifications et activité récente"
-                className="opt-icon-button"
-                href="/optician/activity"
-                title="Notifications et activité"
-              >
-                <Bell aria-hidden="true" size={18} />
-              </Link>
+              {canViewActivity && (
+                <Link
+                  aria-label="Notifications et activité récente"
+                  className="opt-icon-button"
+                  href="/optician/activity"
+                  title="Notifications et activité"
+                >
+                  <Bell aria-hidden="true" size={18} />
+                </Link>
+              )}
               <Link className="button primary opt-new-order-button" href="/optician/orders">
                 <IconPlus aria-hidden="true" height={17} width={17} />
                 <span>Nouvelle commande</span>
@@ -644,6 +684,26 @@ export function AppShell({
             {chatbotOpen ? <IconX height={23} width={23} /> : <IconSparkles height={23} width={23} />}
           </button>
         </aside>
+      )}
+      {portal === "optician" && storeSettingsOpen && activeStore && (
+        <StoreSettingsDialog
+          key={activeStore.storeId}
+          storeId={activeStore.storeId}
+          canArchive={activeStore.role === "PROPRIETAIRE"}
+          onClose={() => setStoreSettingsOpen(false)}
+          onArchived={() => {
+            setStoreSettingsOpen(false);
+            setStoreId("");
+            router.replace("/optician/setup");
+          }}
+        />
+      )}
+      {portal === "optician" && sellerProfileOpen && (
+        <SellerProfileDialog
+          fullName={`${user?.prenom ?? ""} ${user?.nom ?? ""}`.trim()}
+          email={user?.email ?? ""}
+          onClose={() => setSellerProfileOpen(false)}
+        />
       )}
     </div>
   );

@@ -10,11 +10,14 @@ import {
   StatutCommande,
   StatutMagasin,
   StatutPanier,
+  SourceClientMagasin,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PaginationDto, paginated } from '../common/dto/pagination.dto';
+import { StockService } from '../inventory/stock.service';
+import { ClientsMagasinService } from '../clients-magasin/clients-magasin.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpsertCartItemDto } from './dto/upsert-cart-item.dto';
 
@@ -41,6 +44,7 @@ const orderSelect = {
       instantane_variante: true,
       instantane_reference: true,
       quantite: true,
+      stock_id: true,
       prix_unitaire: true,
       montant_remise: true,
       total_ligne: true,
@@ -87,6 +91,8 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly stockService: StockService,
+    private readonly clientsMagasin: ClientsMagasinService,
   ) {}
 
   async getCart(userId: string) {
@@ -267,11 +273,18 @@ export class OrdersService {
     const orderNumber = `LUN-${randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase()}`;
 
     return this.prisma.$transaction(async (tx) => {
+      const storeClient = await this.clientsMagasin.upsertDansTransaction(
+        tx,
+        storeId,
+        userId,
+        SourceClientMagasin.EN_LIGNE,
+      );
       const order = await tx.commande.create({
         data: {
           numero_commande: orderNumber,
           utilisateur_id: userId,
           magasin_id: storeId,
+          client_magasin_id: storeClient.id,
           devise: currency,
           sous_total: subtotal,
           total_general: subtotal,
@@ -313,7 +326,7 @@ export class OrdersService {
       });
 
       for (const item of cart.articles) {
-        await this.reserveStock(
+        const allocations = await this.stockService.reserverVarianteDansTransaction(
           tx,
           storeId,
           item.variante_annonce.id,
@@ -321,6 +334,23 @@ export class OrdersService {
           userId,
           orderNumber,
         );
+        if (allocations.length !== 1) {
+          throw new ConflictException(
+            'La ligne de commande doit être reliée à un seul stock.',
+          );
+        }
+        const linked = await tx.articleCommande.updateMany({
+          where: {
+            commande_id: order.id,
+            variante_annonce_id: item.variante_annonce.id,
+          },
+          data: { stock_id: allocations[0].stockId },
+        });
+        if (linked.count !== 1) {
+          throw new ConflictException(
+            'Impossible de relier la ligne de commande au stock réservé.',
+          );
+        }
       }
       await this.audit.record(tx, {
         storeId,
@@ -387,13 +417,23 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx) => {
       const order = await tx.commande.findFirst({
         where: { id: orderId, utilisateur_id: userId },
-        select: { id: true, statut: true, numero_commande: true },
+        select: {
+          id: true,
+          statut: true,
+          numero_commande: true,
+          magasin_id: true,
+        },
       });
       if (!order) throw new NotFoundException('Commande introuvable.');
       if (order.statut !== StatutCommande.EN_ATTENTE_PAIEMENT) {
         throw new ConflictException('Le client ne peut annuler que les commandes impayées.');
       }
-      await this.releaseOrderReservations(tx, order.numero_commande, userId);
+      await this.stockService.libererReservationsDansTransaction(
+        tx,
+        order.magasin_id,
+        order.numero_commande,
+        userId,
+      );
       const updated = await tx.commande.update({
         where: { id: order.id },
         data: {
@@ -455,110 +495,6 @@ export class OrdersService {
       ...(address.code_postal ? { postalCode: address.code_postal } : {}),
       country: address.code_pays,
     };
-  }
-
-  private async reserveStock(
-    tx: Prisma.TransactionClient,
-    storeId: string,
-    listingVariantId: string,
-    quantity: number,
-    userId: string,
-    orderNumber: string,
-  ) {
-    const stocks = await tx.stock.findMany({
-      where: {
-        storeListingVariantId: listingVariantId,
-        location: { magasin_id: storeId, est_actif: true },
-      },
-      orderBy: { id: 'asc' },
-      select: { id: true, quantite_disponible: true, quantite_reservee: true },
-    });
-    let remaining = quantity;
-    for (const stock of stocks) {
-      const free = stock.quantite_disponible - stock.quantite_reservee;
-      const reserve = Math.min(free, remaining);
-      if (reserve <= 0) continue;
-      const updated = await tx.stock.updateMany({
-        where: {
-          id: stock.id,
-          quantite_disponible: stock.quantite_disponible,
-          quantite_reservee: stock.quantite_reservee,
-        },
-        data: { quantite_reservee: { increment: reserve } },
-      });
-      if (updated.count !== 1) {
-        throw new ConflictException('Le stock a changé pendant la validation de la commande. Réessayez.');
-      }
-      await tx.mouvementStock.create({
-        data: {
-          stock_id: stock.id,
-          acteur_id: userId,
-          type: 'RESERVE',
-          quantite: reserve,
-          quantite_precedente: stock.quantite_disponible,
-          quantite_suivante: stock.quantite_disponible,
-          reserve_precedente: stock.quantite_reservee,
-          reserve_suivante: stock.quantite_reservee + reserve,
-          reference: orderNumber,
-          note: 'Order stock reservation',
-        },
-      });
-      remaining -= reserve;
-      if (remaining === 0) break;
-    }
-    if (remaining > 0) throw new ConflictException('Le stock est insuffisant pour passer la commande.');
-  }
-
-  private async releaseOrderReservations(
-    tx: Prisma.TransactionClient,
-    orderNumber: string,
-    userId: string,
-  ) {
-    const movements = await tx.mouvementStock.findMany({
-      where: {
-        reference: orderNumber,
-        type: 'RESERVE',
-      },
-      select: { stock_id: true, quantite: true },
-    });
-    for (const movement of movements) {
-      const stock = await tx.stock.findUnique({
-        where: { id: movement.stock_id },
-        select: {
-          id: true,
-          quantite_disponible: true,
-          quantite_reservee: true,
-        },
-      });
-      if (!stock || stock.quantite_reservee < movement.quantite) {
-        throw new ConflictException('La réservation de la commande est incohérente. Contactez l’assistance.');
-      }
-      const updated = await tx.stock.updateMany({
-        where: {
-          id: stock.id,
-          quantite_disponible: stock.quantite_disponible,
-          quantite_reservee: stock.quantite_reservee,
-        },
-        data: { quantite_reservee: { decrement: movement.quantite } },
-      });
-      if (updated.count !== 1) {
-        throw new ConflictException('La réservation de la commande a été modifiée entre-temps. Réessayez.');
-      }
-      await tx.mouvementStock.create({
-        data: {
-          stock_id: stock.id,
-          acteur_id: userId,
-          type: 'LIBERE',
-          quantite: movement.quantite,
-          quantite_precedente: stock.quantite_disponible,
-          quantite_suivante: stock.quantite_disponible,
-          reserve_precedente: stock.quantite_reservee,
-          reserve_suivante: stock.quantite_reservee - movement.quantite,
-          reference: orderNumber,
-          note: 'Order cancellation reservation release',
-        },
-      });
-    }
   }
 
   private async assertOwnedOrder(userId: string, orderId: string) {

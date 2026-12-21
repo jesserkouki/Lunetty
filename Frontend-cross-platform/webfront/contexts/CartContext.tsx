@@ -9,8 +9,8 @@ import {
   useState,
 } from "react";
 import type { Frame } from "@/app/lib/marketplace-types";
-
-const CART_STORAGE_KEY = "lunetty:storefront-cart";
+import { useAuth } from "@/lib/auth-context";
+import { getCartStorageKey } from "@/lib/cart";
 
 export type CartLine = {
   frame: Frame;
@@ -51,8 +51,8 @@ function isCartLine(value: unknown): value is CartLine {
   );
 }
 
-function readCart(): CartLine[] {
-  const stored = window.localStorage.getItem(CART_STORAGE_KEY);
+function readCart(storageKey: string): CartLine[] {
+  const stored = window.localStorage.getItem(storageKey);
   if (stored === null) return [];
 
   let parsed: unknown;
@@ -68,22 +68,34 @@ function readCart(): CartLine[] {
 }
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
-  const [items, setItems] = useState<CartLine[]>([]);
+  const { user, status } = useAuth();
+  const storageKey = getCartStorageKey(
+    status === "authenticated" ? user?.id : null,
+  );
+  const [cart, setCart] = useState<{
+    storageKey: string;
+    items: CartLine[];
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const items = useMemo(
+    () => (cart?.storageKey === storageKey ? cart.items : []),
+    [cart, storageKey],
+  );
 
   const persist = useCallback((nextItems: CartLine[]) => {
-    window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(nextItems));
-    setItems(nextItems);
+    window.localStorage.setItem(storageKey, JSON.stringify(nextItems));
+    setCart({ storageKey, items: nextItems });
     setError(null);
-  }, []);
+  }, [storageKey]);
 
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
       try {
-        const storedItems = readCart();
+        const storedItems = readCart(storageKey);
         if (!active) return;
-        setItems(storedItems);
+        setCart({ storageKey, items: storedItems });
+        setError(null);
       } catch (loadError) {
         if (!active) return;
         setError(
@@ -95,9 +107,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     });
 
     const syncCart = (event: StorageEvent) => {
-      if (event.key !== CART_STORAGE_KEY && event.key !== null) return;
+      if (event.key !== storageKey && event.key !== null) return;
       try {
-        setItems(readCart());
+        setCart({ storageKey, items: readCart(storageKey) });
         setError(null);
       } catch (loadError) {
         setError(
@@ -112,11 +124,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       active = false;
       window.removeEventListener("storage", syncCart);
     };
-  }, []);
+  }, [storageKey]);
 
   const addItem = useCallback(
     (frame: Frame) => {
-      const currentItems = readCart();
+      const currentItems = readCart(storageKey);
       const existing = currentItems.find((item) => item.frame.id === frame.id);
       const nextItems = existing
         ? currentItems.map((item) =>
@@ -127,12 +139,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         : [...currentItems, { frame, quantity: 1 }];
       persist(nextItems);
     },
-    [persist],
+    [persist, storageKey],
   );
 
   const setQuantity = useCallback(
     (frameId: string, quantity: number) => {
-      const currentItems = readCart();
+      const currentItems = readCart(storageKey);
       const nextItems =
         quantity < 1
           ? currentItems.filter((item) => item.frame.id !== frameId)
@@ -141,14 +153,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             );
       persist(nextItems);
     },
-    [persist],
+    [persist, storageKey],
   );
 
   const removeItem = useCallback(
     (frameId: string) => {
-      persist(items.filter((item) => item.frame.id !== frameId));
+      const currentItems = readCart(storageKey);
+      persist(currentItems.filter((item) => item.frame.id !== frameId));
     },
-    [items, persist],
+    [persist, storageKey],
   );
 
   const clearCart = useCallback(() => persist([]), [persist]);

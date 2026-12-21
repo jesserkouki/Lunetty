@@ -20,6 +20,26 @@ export function formatCurrency(
   })} ${currency}`;
 }
 
+export function getNomClient(order: Record<string, unknown>): string {
+  const storeClient =
+    typeof order.client_magasin === "object" &&
+    order.client_magasin !== null &&
+    !Array.isArray(order.client_magasin)
+      ? (order.client_magasin as Record<string, unknown>)
+      : null;
+  const accountClient =
+    typeof order.utilisateur === "object" &&
+    order.utilisateur !== null &&
+    !Array.isArray(order.utilisateur)
+      ? (order.utilisateur as Record<string, unknown>)
+      : null;
+  const client = storeClient ?? accountClient;
+  if (!client) return "Client";
+  return [client.prenom, client.nom]
+    .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+    .join(" ") || "Client";
+}
+
 export function formatDate(dateInput: unknown): string {
   if (!dateInput) return "—";
   const date = new Date(String(dateInput));
