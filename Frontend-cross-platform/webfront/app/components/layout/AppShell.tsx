@@ -47,6 +47,7 @@ const opticianNavGroups = [
     links: [
       { href: "orders", label: "Commandes", icon: IconOrders },
       { href: "customers", label: "Clients", icon: IconCustomers },
+      { href: "chats", label: "Messages clients", icon: IconCustomers },
     ],
   },
   {

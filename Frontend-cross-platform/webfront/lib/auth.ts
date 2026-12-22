@@ -109,6 +109,7 @@ export type AuthUser = {
   email: string;
   nom_utilisateur: string | null;
   telephone: string | null;
+  rib?: string | null;
   url_image_profil: string | null;
   langue_preferee: string;
   offre_vendeur_snapshot?: SellerOfferSnapshot | null;
@@ -150,7 +151,7 @@ export type EmailRegistrationResult =
 export type ProfilePatch = Partial<
   Pick<
     AuthUser,
-    'prenom' | 'nom' | 'nom_utilisateur' | 'telephone' | 'url_image_profil' | 'langue_preferee'
+    'prenom' | 'nom' | 'nom_utilisateur' | 'telephone' | 'rib' | 'url_image_profil' | 'langue_preferee'
   >
 >;
 

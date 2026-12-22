@@ -29,6 +29,7 @@ import { OpticianCustomers } from "../optician/OpticianCustomers";
 import { OpticianMembers } from "../optician/OpticianMembers";
 import { OpticianTransactions } from "../optician/OpticianTransactions";
 import { OpticianActivity } from "../optician/OpticianActivity";
+import { OpticianChats } from "../optician/OpticianChats";
 import { OpticianLocations } from "../optician/OpticianLocations";
 import { StoreSettingsForm } from "../optician/StoreSettingsForm";
 import { IconEyeglasses, IconPlus } from "../ui/Icons";
@@ -45,6 +46,7 @@ const opticianSectionTitles: Record<string, string> = {
   transactions: "Transactions et paiements",
   activity: "Journal d'audit & Traçabilité",
   setup: "Création d'une boutique",
+  chats: "Messages clients",
 };
 
 const sectionTitles: Record<string, string> = {
@@ -676,6 +678,27 @@ export function WorkspacePage({
   }
   if (requiresEspacePro) {
     return <main className="center-page"><p>Redirection vers l’accueil…</p></main>;
+  }
+  if (portal === "optician" && !auth.user.rib) {
+    return (
+      <main className="center-page">
+        <section className="panel narrow rib-required-notice" role="alert">
+          <span className="rib-required-badge" aria-hidden="true">RIB</span>
+          <h1>RIB requis</h1>
+          <p>
+            Renseignez votre RIB tunisien de 20 chiffres dans votre profil avant d’accéder aux actions de l’espace vendeur.
+          </p>
+          <div className="rib-required-actions">
+            <button type="button" className="button secondary" onClick={() => router.back()}>
+              Retour
+            </button>
+            <Link href="/profile" className="button primary">
+              Renseigner mon RIB
+            </Link>
+          </div>
+        </section>
+      </main>
+    );
   }
 
   return (
@@ -1369,6 +1392,9 @@ export function WorkspacePage({
             onLoadDetails={(activityId) => backofficeService.activityDetails(auth.storeId, activityId)}
           />
         );
+
+      case "chats":
+        return <OpticianChats />;
 
       case "settings":
         return (

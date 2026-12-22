@@ -12,6 +12,8 @@ import { FavoritesProvider } from "@/contexts/FavoritesContext";
 import { CartProvider } from "@/contexts/CartContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { ClerkProvider } from "@clerk/nextjs";
+import ClientChatDock from "./components/chat/ClientChatDock";
+import SellerChatDock from "./components/chat/SellerChatDock";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -74,6 +76,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                     <main id="contenu" className="flex-1">
                       {children}
                     </main>
+                    <ClientChatDock />
+                    <SellerChatDock />
                     <Suspense fallback={null}>
                       <Footer />
                     </Suspense>

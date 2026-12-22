@@ -61,6 +61,13 @@ export class UpdateUserProfileDto {
   @Matches(/^\+?[0-9][0-9\s().-]{5,24}$/)
   telephone?: string | null;
 
+  @ApiPropertyOptional({ minLength: 20, maxLength: 20, nullable: true })
+  @IsOptional()
+  @IsString()
+  @Length(20, 20)
+  @Matches(/^[0-9]{20}$/)
+  rib?: string | null;
+
   @ApiPropertyOptional({ maxLength: 2048, nullable: true })
   @IsOptional()
   @IsUrl({ require_tld: false })

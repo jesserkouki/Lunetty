@@ -70,6 +70,25 @@ function asRecord(value: unknown): JsonRecord | null {
     : null;
 }
 
+type ProductReservation = {
+  id: string;
+  orderNumber?: string;
+  createdAt?: string;
+  status?: string;
+  proofDocument?: {
+    name: string;
+    type: string;
+    dataUrl: string;
+  };
+  items?: Array<{
+    id: string;
+    name: string;
+    image: string;
+    price: number;
+    quantity: number;
+  }>;
+};
+
 export default function UserDashboard({ user, dark, onNavigate, onSettings }: Props) {
   const reducedMotion = useReducedMotion();
   const [profile, setProfile] = useState<ClientProfile | null>(null);
@@ -89,6 +108,9 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
   const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [now, setNow] = useState(0);
+  const [productReservations, setProductReservations] = useState<ProductReservation[]>([]);
+  const [expandedReservationId, setExpandedReservationId] = useState<string | null>(null);
+  const [reservationDocumentError, setReservationDocumentError] = useState<string | null>(null);
 
   const card = "rounded-[1.5rem] border border-lunetty-line bg-lunetty-surface p-5 shadow-[0_16px_44px_rgba(26,23,19,0.06)] sm:p-6";
   const inner = "rounded-2xl border border-lunetty-line bg-lunetty-cream p-4";
@@ -145,6 +167,69 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
     const timeout = window.setTimeout(() => setToast(null), 4000);
     return () => window.clearTimeout(timeout);
   }, [toast]);
+
+  useEffect(() => {
+    const loadReservations = () => {
+      const key = `lunetty:reservations:${user.id}`;
+      try {
+        const stored = window.localStorage.getItem(key);
+        const parsed = stored ? JSON.parse(stored) : [];
+        setProductReservations(Array.isArray(parsed) ? parsed as ProductReservation[] : []);
+      } catch {
+        setProductReservations([]);
+      }
+    };
+    loadReservations();
+    window.addEventListener("storage", loadReservations);
+    return () => window.removeEventListener("storage", loadReservations);
+  }, [user.id]);
+
+  const reservationStatusLabel = (status?: string) =>
+    status === "VIREMENT_EFFECTUE" ? "Virement effectué" : "En attente de virement";
+
+  const persistReservations = (next: ProductReservation[]) => {
+    const key = `lunetty:reservations:${user.id}`;
+    window.localStorage.setItem(key, JSON.stringify(next));
+    setProductReservations(next);
+  };
+
+  const sendReservationDocument = async (reservationId: string, file?: File) => {
+    if (!file) return;
+    setReservationDocumentError(null);
+    if (
+      !["image/jpeg", "image/png", "application/pdf"].includes(file.type) ||
+      file.size > 10 * 1024 * 1024
+    ) {
+      setReservationDocumentError("Choisissez un justificatif JPG, PNG ou PDF de 10 Mo maximum.");
+      return;
+    }
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+          resolve(typeof reader.result === "string" ? reader.result : "");
+        reader.onerror = () =>
+          reject(reader.error ?? new Error("Impossible de lire le justificatif."));
+        reader.readAsDataURL(file);
+      });
+      persistReservations(
+        productReservations.map((reservation) =>
+          reservation.id === reservationId
+            ? {
+                ...reservation,
+                status: "VIREMENT_EFFECTUE",
+                proofDocument: { name: file.name, type: file.type, dataUrl },
+              }
+            : reservation,
+        ),
+      );
+      setToast("Justificatif envoyé. Statut mis à jour.");
+    } catch (error) {
+      setReservationDocumentError(
+        error instanceof Error ? error.message : "Impossible d’envoyer le justificatif.",
+      );
+    }
+  };
 
   const upcomingAppointments = useMemo(
     () => appointments
@@ -378,11 +463,89 @@ export default function UserDashboard({ user, dark, onNavigate, onSettings }: Pr
               ))}
             </div>
 
+            {activeReservationTab === "upcoming" && productReservations.length > 0 && (
+              <div className="mb-5 space-y-3">
+                {reservationDocumentError && (
+                  <p role="alert" className="rounded-xl border border-lunetty-danger/30 bg-lunetty-danger/5 px-4 py-3 text-sm text-lunetty-danger">
+                    {reservationDocumentError}
+                  </p>
+                )}
+                {productReservations.map((reservation) => {
+                  const expanded = expandedReservationId === reservation.id;
+                  const completed = reservation.status === "VIREMENT_EFFECTUE";
+                  return (
+                    <article key={reservation.id} className="overflow-hidden rounded-2xl border border-lunetty-gold/30 bg-lunetty-surface">
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        onClick={() => setExpandedReservationId(expanded ? null : reservation.id)}
+                        className="flex w-full flex-wrap items-start justify-between gap-3 p-4 text-left sm:p-5"
+                      >
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-lunetty-gold-strong">Produit réservé</p>
+                          <h3 className="mt-1 font-sans text-xl font-semibold text-lunetty-ink">
+                            {reservation.orderNumber ? `Commande n° ${reservation.orderNumber}` : "Réservation"}
+                          </h3>
+                          <p className="mt-1 text-xs text-lunetty-muted">{expanded ? "Masquer les détails" : "Afficher les détails"}</p>
+                        </div>
+                        <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${completed ? "border-emerald-500/30 bg-emerald-900/20 text-emerald-600" : "border-lunetty-gold/40 bg-lunetty-gold/10 text-lunetty-gold-strong"}`}>
+                          {reservationStatusLabel(reservation.status)}
+                        </span>
+                      </button>
+                      {expanded && (
+                        <div className="border-t border-lunetty-line p-4 sm:p-5">
+                          {reservation.createdAt && (
+                            <p className="mb-3 text-sm text-lunetty-muted">
+                              Réservée le {new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(reservation.createdAt))}
+                            </p>
+                          )}
+                          <div className="space-y-2">
+                            {reservation.items?.map((item) => (
+                              <div key={`${reservation.id}-${item.id}`} className="flex items-center justify-between gap-4 rounded-xl bg-lunetty-cream px-3 py-2 text-sm">
+                                <span className="font-semibold text-lunetty-ink">{item.name}</span>
+                                <span className="shrink-0 text-lunetty-muted">Qté {item.quantity} · {item.price} DT</span>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="mt-5 rounded-xl border border-lunetty-line bg-lunetty-cream p-4">
+                            <p className="text-sm font-semibold text-lunetty-ink">Justificatif de virement</p>
+                            {reservation.proofDocument ? (
+                              <a
+                                href={reservation.proofDocument.dataUrl}
+                                download={reservation.proofDocument.name}
+                                className="mt-3 inline-flex min-h-11 items-center rounded-full border border-lunetty-line bg-lunetty-surface px-4 text-sm font-semibold text-lunetty-ink"
+                              >
+                                Télécharger {reservation.proofDocument.name}
+                              </a>
+                            ) : (
+                              <p className="mt-1 text-sm text-lunetty-muted">Aucun document envoyé.</p>
+                            )}
+                            <label className="mt-4 block text-sm font-semibold text-lunetty-ink">
+                              {reservation.proofDocument ? "Remplacer le document" : "Envoyer le document"}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,application/pdf"
+                                onChange={(event) => {
+                                  void sendReservationDocument(reservation.id, event.currentTarget.files?.[0]);
+                                  event.currentTarget.value = "";
+                                }}
+                                className="mt-2 block w-full text-sm file:mr-3 file:min-h-10 file:rounded-full file:border-0 file:bg-lunetty-ink file:px-4 file:font-semibold file:text-lunetty-cream"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
             {loading ? (
               <div className="space-y-3" role="status" aria-label="Chargement des réservations">
                 {[0, 1].map((item) => <div key={item} className="h-28 animate-pulse rounded-2xl bg-lunetty-cream" />)}
               </div>
-            ) : visibleAppointments.length === 0 ? (
+            ) : visibleAppointments.length === 0 && (activeReservationTab !== "upcoming" || productReservations.length === 0) ? (
               <div className={`${inner} flex min-h-64 flex-col items-center justify-center px-6 py-10 text-center`}>
                 <span className="grid h-16 w-16 place-items-center rounded-full bg-lunetty-gold/15 text-lunetty-gold-strong">
                   <Glasses aria-hidden="true" className="h-9 w-9" />

@@ -60,6 +60,15 @@ const cartSelect = {
     select: {
       id: true,
       quantite: true,
+      produit_vitrine: {
+        select: {
+          id: true,
+          titre: true,
+          prix: true,
+          devise: true,
+          supprime_le: true,
+        },
+      },
       variante_annonce: {
         select: {
           id: true,
@@ -105,16 +114,59 @@ export class OrdersService {
       ...result,
       articles: result.articles.map((item) => ({
         ...item,
-        stock_disponible: item.variante_annonce.stocks.reduce(
-          (sum, stock) =>
-            sum + stock.quantite_disponible - stock.quantite_reservee,
-          0,
-        ),
+        stock_disponible: item.variante_annonce
+          ? item.variante_annonce.stocks.reduce(
+              (sum, stock) =>
+                sum + stock.quantite_disponible - stock.quantite_reservee,
+              0,
+            )
+          : null,
       })),
     };
   }
 
   async upsertCartItem(userId: string, input: UpsertCartItemDto) {
+    if (Boolean(input.variante_annonce_id) === Boolean(input.produit_vitrine_id)) {
+      throw new BadRequestException(
+        'Un seul identifiant de variante d’annonce ou de produit vitrine doit être fourni.',
+      );
+    }
+    if (input.produit_vitrine_id) {
+      const storefrontProduct = await this.prisma.produitVitrine.findFirst({
+        where: {
+          id: input.produit_vitrine_id,
+          supprime_le: null,
+          magasin: { statut: StatutMagasin.ACTIVE, supprime_le: null },
+        },
+        select: { id: true, magasin_id: true },
+      });
+      if (!storefrontProduct) {
+        throw new NotFoundException('Produit vitrine actif introuvable.');
+      }
+      const cart = await this.getOrCreateActiveCart(userId);
+      const existing = await this.prisma.articlePanier.findFirst({
+        where: { panier_id: cart.id, produit_vitrine_id: storefrontProduct.id },
+        select: { id: true },
+      });
+      if (existing) {
+        return this.prisma.articlePanier.update({
+          where: { id: existing.id },
+          data: { quantite: input.quantite },
+          select: { id: true, quantite: true, produit_vitrine_id: true },
+        });
+      }
+      return this.prisma.articlePanier.create({
+        data: {
+          panier_id: cart.id,
+          produit_vitrine_id: storefrontProduct.id,
+          quantite: input.quantite,
+        },
+        select: { id: true, quantite: true, produit_vitrine_id: true },
+      });
+    }
+    if (!input.variante_annonce_id) {
+      throw new BadRequestException('La variante d’annonce est obligatoire.');
+    }
     const variant = await this.prisma.varianteAnnonceMagasin.findFirst({
       where: {
         id: input.variante_annonce_id,
@@ -201,6 +253,17 @@ export class OrdersService {
         articles: {
           select: {
             quantite: true,
+            produit_vitrine: {
+              select: {
+                id: true,
+                titre: true,
+                prix: true,
+                devise: true,
+                supprime_le: true,
+                magasin_id: true,
+                magasin: { select: { statut: true, supprime_le: true } },
+              },
+            },
             variante_annonce: {
               select: {
                 id: true,
@@ -236,11 +299,28 @@ export class OrdersService {
     if (!cart || cart.articles.length === 0) {
       throw new BadRequestException('Le panier actif est vide.');
     }
-    const storeId = cart.articles[0].variante_annonce.annonce.magasin_id;
-    if (cart.articles.some((item) => item.variante_annonce.annonce.magasin_id !== storeId)) {
+    const storeId = cart.articles[0].produit_vitrine?.magasin_id
+      ?? cart.articles[0].variante_annonce?.annonce.magasin_id;
+    if (!storeId) throw new BadRequestException('Article du panier invalide.');
+    if (cart.articles.some((item) =>
+      (item.produit_vitrine?.magasin_id ?? item.variante_annonce?.annonce.magasin_id) !== storeId,
+    )) {
       throw new BadRequestException('Une commande issue du panier ne peut contenir que des produits d’une seule boutique.');
     }
     for (const item of cart.articles) {
+      if (item.produit_vitrine) {
+        if (
+          item.produit_vitrine.supprime_le ||
+          item.produit_vitrine.magasin.statut !== StatutMagasin.ACTIVE ||
+          item.produit_vitrine.magasin.supprime_le
+        ) {
+          throw new ConflictException('Un article du panier n’est plus disponible.');
+        }
+        continue;
+      }
+      if (!item.variante_annonce) {
+        throw new BadRequestException('Article du panier invalide.');
+      }
       const listing = item.variante_annonce;
       if (
         !listing.est_disponible ||
@@ -255,8 +335,12 @@ export class OrdersService {
         throw new ConflictException('Un article du panier n’est plus disponible.');
       }
     }
-    const currency = cart.articles[0].variante_annonce.devise;
-    if (cart.articles.some((item) => item.variante_annonce.devise !== currency)) {
+    const currency = cart.articles[0].produit_vitrine?.devise
+      ?? cart.articles[0].variante_annonce?.devise;
+    if (!currency) throw new BadRequestException('Article du panier invalide.');
+    if (cart.articles.some((item) =>
+      (item.produit_vitrine?.devise ?? item.variante_annonce?.devise) !== currency,
+    )) {
       throw new ConflictException('Les articles du panier utilisent des devises différentes.');
     }
     const billingAddress = input.adresse_facturation_id
@@ -265,11 +349,11 @@ export class OrdersService {
     const shippingAddress = input.adresse_livraison_id
       ? await this.ownedAddress(userId, input.adresse_livraison_id)
       : null;
-    const subtotal = cart.articles.reduce(
-      (sum, item) =>
-        sum.add(item.variante_annonce.prix.mul(item.quantite)),
-      new Prisma.Decimal(0),
-    );
+    const subtotal = cart.articles.reduce((sum, item) => {
+      const price = item.produit_vitrine?.prix ?? item.variante_annonce?.prix;
+      if (!price) throw new BadRequestException('Article du panier invalide.');
+      return sum.add(price.mul(item.quantite));
+    }, new Prisma.Decimal(0));
     const orderNumber = `LUN-${randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase()}`;
 
     return this.prisma.$transaction(async (tx) => {
@@ -297,22 +381,36 @@ export class OrdersService {
             : Prisma.JsonNull,
           passee_le: new Date(),
           articles: {
-            create: cart.articles.map((item) => ({
-              variante_annonce_id: item.variante_annonce.id,
-              instantane_nom_produit: item.variante_annonce.annonce.produit.nom,
-              instantane_variante: {
-                id: item.variante_annonce.variante.id,
-                name: item.variante_annonce.variante.variantName,
-                color: item.variante_annonce.variante.couleur,
-                size: item.variante_annonce.variante.taille,
-              },
-              instantane_reference:
-                item.variante_annonce.reference_magasin ??
-                item.variante_annonce.variante.reference_globale,
-              quantite: item.quantite,
-              prix_unitaire: item.variante_annonce.prix,
-              total_ligne: item.variante_annonce.prix.mul(item.quantite),
-            })),
+            create: cart.articles.map((item) => {
+              if (item.produit_vitrine) {
+                return {
+                  produit_vitrine_id: item.produit_vitrine.id,
+                  instantane_nom_produit: item.produit_vitrine.titre,
+                  quantite: item.quantite,
+                  prix_unitaire: item.produit_vitrine.prix,
+                  total_ligne: item.produit_vitrine.prix.mul(item.quantite),
+                };
+              }
+              if (!item.variante_annonce) {
+                throw new BadRequestException('Article du panier invalide.');
+              }
+              return {
+                variante_annonce_id: item.variante_annonce.id,
+                instantane_nom_produit: item.variante_annonce.annonce.produit.nom,
+                instantane_variante: {
+                  id: item.variante_annonce.variante.id,
+                  name: item.variante_annonce.variante.variantName,
+                  color: item.variante_annonce.variante.couleur,
+                  size: item.variante_annonce.variante.taille,
+                },
+                instantane_reference:
+                  item.variante_annonce.reference_magasin ??
+                  item.variante_annonce.variante.reference_globale,
+                quantite: item.quantite,
+                prix_unitaire: item.variante_annonce.prix,
+                total_ligne: item.variante_annonce.prix.mul(item.quantite),
+              };
+            }),
           },
           historique_statuts: {
             create: {
@@ -326,6 +424,10 @@ export class OrdersService {
       });
 
       for (const item of cart.articles) {
+        if (item.produit_vitrine) continue;
+        if (!item.variante_annonce) {
+          throw new BadRequestException('Article du panier invalide.');
+        }
         const allocations = await this.stockService.reserverVarianteDansTransaction(
           tx,
           storeId,
@@ -411,6 +513,67 @@ export class OrdersService {
       },
       orderBy: { cree_le: 'asc' },
     });
+  }
+
+  async getBankTransferInstructions(userId: string, orderId: string) {
+    const order = await this.prisma.commande.findFirst({
+      where: { id: orderId, utilisateur_id: userId },
+      select: {
+        id: true,
+        numero_commande: true,
+        total_general: true,
+        devise: true,
+        magasin_id: true,
+        magasin: {
+          select: {
+            nom: true,
+            telephone: true,
+            adhesions: {
+              where: { role: 'PROPRIETAIRE', statut: 'ACTIVE' },
+              take: 1,
+              select: {
+                utilisateur: {
+                  select: {
+                    prenom: true,
+                    nom: true,
+                    rib: true,
+                    telephone: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!order) throw new NotFoundException('Commande introuvable.');
+
+    const owner = order.magasin.adhesions[0]?.utilisateur;
+    if (!owner?.rib) {
+      throw new ConflictException(
+        'Les coordonnées bancaires du vendeur ne sont pas configurées.',
+      );
+    }
+
+    const total = order.total_general;
+    const deposit = total.mul(new Prisma.Decimal('0.30'));
+    const remaining = total.minus(deposit);
+    return {
+      orderId: order.id,
+      orderNumber: order.numero_commande,
+      currency: order.devise,
+      total: total.toFixed(3),
+      deposit: deposit.toFixed(3),
+      remaining: remaining.toFixed(3),
+      beneficiary: `${owner.prenom} ${owner.nom}`.trim(),
+      bankName: process.env.BANK_NAME ?? 'À configurer',
+      rib: owner.rib,
+      iban: tunisianIban(owner.rib),
+      phone: owner.telephone ?? order.magasin.telephone ?? null,
+      whatsapp: process.env.WHATSAPP_NUMBER ?? null,
+      supportHours: process.env.SUPPORT_HOURS ?? null,
+      supportDays: process.env.SUPPORT_DAYS ?? null,
+    };
   }
 
   async cancelOrder(userId: string, orderId: string) {
@@ -504,4 +667,16 @@ export class OrdersService {
     });
     if (!order) throw new NotFoundException('Commande introuvable.');
   }
+}
+
+function tunisianIban(rib: string): string {
+  const rearranged = `${rib}TN00`.replace(/[A-Z]/g, (letter) =>
+    String(letter.charCodeAt(0) - 55),
+  );
+  let remainder = 0;
+  for (const digit of rearranged) {
+    remainder = (remainder * 10 + Number(digit)) % 97;
+  }
+  const checkDigits = String(98 - remainder).padStart(2, '0');
+  return `TN${checkDigits}${rib}`;
 }
