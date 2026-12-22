@@ -453,6 +453,31 @@ select {
   }
 }
 
+@keyframes lunetty-advisor-wave {
+  0%,
+  72%,
+  100% {
+    transform: rotate(0deg);
+  }
+  78% {
+    transform: rotate(-14deg);
+  }
+  84% {
+    transform: rotate(12deg);
+  }
+  90% {
+    transform: rotate(-9deg);
+  }
+  96% {
+    transform: rotate(5deg);
+  }
+}
+
+.lunetty-advisor-robot-wave {
+  transform-origin: 50% 20%;
+  animation: lunetty-advisor-wave 3.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .optician-carousel {
     scroll-behavior: auto;

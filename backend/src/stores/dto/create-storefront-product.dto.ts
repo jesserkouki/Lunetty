@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsIn,
+  IsBoolean,
   IsNumber,
   IsOptional,
   IsString,
@@ -19,6 +20,14 @@ export const STOREFRONT_PRODUCT_CONDITIONS = [
 ] as const;
 
 export class CreateStorefrontProductDto {
+  @ApiPropertyOptional({ default: false })
+  @IsOptional()
+  @Transform(({ value }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean({ message: 'Indiquez si le produit comprend des verres.' })
+  includesLenses?: boolean;
+
   @ApiProperty({ maxLength: 200 })
   @IsString({ message: 'Le nom du produit doit être du texte.' })
   @MinLength(2, {

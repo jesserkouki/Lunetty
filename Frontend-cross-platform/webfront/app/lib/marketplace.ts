@@ -259,6 +259,7 @@ function mapStorefrontProduct(
     sponsored: false,
     listingVariantId: id,
     storefrontProduct: true,
+    includesLenses: value.includesLenses === true,
     condition: conditionLabels[condition] ?? condition,
     originalPrice:
       value.originalPrice == null ? undefined : number(value.originalPrice),

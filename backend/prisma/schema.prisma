@@ -1055,6 +1055,7 @@ model ProduitVitrine {
   description  String                @db.Text
   categorie    String                @db.VarChar(100)
   couleur      String?               @db.VarChar(80)
+  comprend_verres Boolean              @default(false) @map("includes_lenses")
   etat         String                @db.VarChar(40)
   prix         Decimal               @db.Decimal(12, 3)
   prix_initial Decimal?              @db.Decimal(12, 3)

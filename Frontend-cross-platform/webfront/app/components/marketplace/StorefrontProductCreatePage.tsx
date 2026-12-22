@@ -47,6 +47,7 @@ export default function StorefrontProductCreatePage() {
   const [category, setCategory] = useState("");
   const [color, setColor] = useState("");
   const [condition, setCondition] = useState("NEUF");
+  const [includesLenses, setIncludesLenses] = useState(false);
   const [price, setPrice] = useState("");
   const [originalPrice, setOriginalPrice] = useState("");
   const accessKey = `${id}:${user?.id ?? ""}:${user?.accountType ?? ""}`;
@@ -161,6 +162,7 @@ export default function StorefrontProductCreatePage() {
       description: description.trim(),
       category: category.trim(),
       ...(color.trim() ? { color: color.trim() } : {}),
+      includesLenses,
       condition,
       price: salePrice,
       ...(comparePrice !== undefined ? { originalPrice: comparePrice } : {}),
@@ -303,6 +305,23 @@ export default function StorefrontProductCreatePage() {
                     <option key={option.value} value={option.value}>{option.label}</option>
                   ))}
                 </select>
+              </label>
+              <label className="sm:col-span-2 flex cursor-pointer items-start gap-3 rounded-2xl border border-lunetty-line bg-lunetty-cream p-4">
+                <input
+                  type="checkbox"
+                  checked={includesLenses}
+                  onChange={(event) => setIncludesLenses(event.target.checked)}
+                  className="mt-1 h-4 w-4 accent-lunetty-gold-dark"
+                />
+                <span>
+                  <span className="block text-sm font-semibold">
+                    Les verres sont inclus dans le prix
+                  </span>
+                  <span className="mt-1 block text-sm text-lunetty-muted">
+                    Cochez cette case si vous vendez la monture avec ses verres.
+                    Sinon, le produit sera indiqué comme monture seule.
+                  </span>
+                </span>
               </label>
               <label>
                 <span className="mb-2 block text-sm font-semibold">Prix de vente (TND) *</span>

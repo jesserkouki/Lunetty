@@ -7,6 +7,7 @@ describe("lens option prices", () => {
 
     expect(options).toHaveLength(LENS_OPTION_CATALOG.length);
     expect(options.every((option) => option.enabled && option.supplement === 0)).toBe(true);
+    expect(options.some((option) => option.id.endsWith("_other"))).toBe(false);
   });
 
   it("uses saved prices and activation state while ignoring invalid entries", () => {
@@ -28,6 +29,31 @@ describe("lens option prices", () => {
     expect(options.find((option) => option.id === "treatment_polarized")).toMatchObject({
       enabled: true,
       supplement: 0,
+    });
+  });
+
+  it("restores custom options with their category, label, and price", () => {
+    const options = getLensOptionPrices([
+      {
+        id: "custom-123e4567-e89b-42d3-a456-426614174000",
+        label: "Verre amincissant",
+        category: "design",
+        enabled: true,
+        supplement: 18.5,
+      },
+    ]);
+
+    expect(
+      options.find(
+        (option) =>
+          option.id === "custom-123e4567-e89b-42d3-a456-426614174000",
+      ),
+    ).toMatchObject({
+      id: "custom-123e4567-e89b-42d3-a456-426614174000",
+      label: "Verre amincissant",
+      category: "design",
+      enabled: true,
+      supplement: 18.5,
     });
   });
 });

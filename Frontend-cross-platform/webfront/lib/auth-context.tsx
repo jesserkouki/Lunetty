@@ -17,7 +17,7 @@ type AuthContextValue = {
   signIn: (user: AuthUser, accountType: AccountType) => void;
   signOut: () => Promise<boolean>;
   updateUserProfile: (patch: Partial<Pick<AuthUser,
-    'prenom' | 'nom' | 'telephone' | 'url_image_profil' | 'langue_preferee' | 'email'
+    'prenom' | 'nom' | 'telephone' | 'rib' | 'url_image_profil' | 'langue_preferee' | 'email'
   >>) => void;
   updateSellerOfferSnapshot: (snapshot: SellerOfferSnapshot) => void;
 };
@@ -80,7 +80,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateUserProfile = useCallback(
     (patch: Partial<Pick<AuthUser,
-      'prenom' | 'nom' | 'telephone' | 'url_image_profil' | 'langue_preferee' | 'email'
+      'prenom' | 'nom' | 'telephone' | 'rib' | 'url_image_profil' | 'langue_preferee' | 'email'
     >>) => {
       setUser((current) => {
         if (!current) return current;

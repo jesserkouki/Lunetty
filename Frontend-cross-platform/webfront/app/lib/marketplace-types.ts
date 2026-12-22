@@ -31,6 +31,7 @@ export type Frame = {
   listingVariantId?: string;
   reportTarget?: "CATALOG" | "STOCK" | "STOREFRONT";
   storefrontProduct?: boolean;
+  includesLenses?: boolean;
   condition?: string;
   originalPrice?: number;
   media?: { id: string; mimeType: string; url: string; order: number }[];

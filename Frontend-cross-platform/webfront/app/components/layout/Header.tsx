@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { Flag, Heart, LogOut, Plus, Search, Settings, ShieldCheck, ShoppingBag, Store, UserRound } from "lucide-react";
+import { Flag, Heart, LogOut, Plus, Settings, ShieldCheck, ShoppingBag, Store, UserRound } from "lucide-react";
 import AuthModal from "../Auth/AuthModal";
 import Logo from "../ui/Logo";
 import { useAuth as useAppAuth } from "@/lib/auth-context";
@@ -16,7 +16,7 @@ import { employeeService } from "@/services/employee.service";
 import { useReducedMotion } from "@/lib/motion/useReducedMotion";
 import { useCart } from "@/contexts/CartContext";
 import { SellerOfferUpgradeDialog } from "./SellerOfferUpgradeDialog";
-import SiteSearchDialog from "./SiteSearchDialog";
+import SiteSearch from "./SiteSearch";
 
 const LINKS = [
   { href: "/", label: "Accueil" },
@@ -70,7 +70,6 @@ export default function Header() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [upgradeDialogOpen, setUpgradeDialogOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const userId = user?.id;
   const accountType = user?.accountType;
   const isVendorApplication = isVendorApplicationAccount(accountType);
@@ -176,10 +175,6 @@ export default function Header() {
     setAuthMode(mode);
     setAuthOpen(true);
     setOpen(false);
-  };
-  const openSearch = () => {
-    setOpen(false);
-    setSearchOpen(true);
   };
   const handleAuthSuccess = (authenticatedUser: AuthUser, accountType: AccountType) => {
     signIn(authenticatedUser, accountType);
@@ -515,15 +510,7 @@ export default function Header() {
 
           <div className="hidden items-center gap-3 lg:flex xl:gap-5">
             <nav aria-label="Actions boutique" className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={openSearch}
-                aria-label="Rechercher un produit ou une boutique"
-                title="Rechercher un produit ou une boutique"
-                className="grid h-10 w-10 place-items-center text-foreground transition-opacity hover:opacity-65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              >
-                <Search aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
-              </button>
+              <SiteSearch />
               {SHOP_LINKS.map(({ href, label, Icon }) => (
                 <Link
                   key={href}
@@ -605,14 +592,10 @@ export default function Header() {
                 ))}
               </ul>
               <nav aria-label="Actions boutique" className="flex flex-col gap-5">
-                <button
-                  type="button"
-                  onClick={openSearch}
-                  className="inline-flex min-h-11 items-center gap-3 text-left text-sm font-semibold text-foreground"
-                >
-                  <Search aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
-                  Rechercher un produit ou une boutique
-                </button>
+                <SiteSearch
+                  compact
+                  onResultSelect={() => setOpen(false)}
+                />
                 {SHOP_LINKS.map(({ href, label, Icon }) => (
                   <Link
                     key={href}
@@ -640,7 +623,6 @@ export default function Header() {
         onClose={() => setAuthOpen(false)}
         onSuccess={handleAuthSuccess}
       />
-      {searchOpen && <SiteSearchDialog onClose={() => setSearchOpen(false)} />}
       {upgradeDialogOpen && (
         <SellerOfferUpgradeDialog
           onClose={() => setUpgradeDialogOpen(false)}

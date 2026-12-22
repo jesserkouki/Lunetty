@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Glasses } from 'lucide-react';
+import Link from 'next/link';
+import { Glasses, X } from 'lucide-react';
 import { ChatImage, ChatMessage, fileToImage, sendChat } from './api';
 import CameraCapture from './CameraCapture';
 import ProductCard from './ProductCard';
+import { getRecommendationCollectionUrl } from '@/lib/advisor-recommendations';
 
 const WELCOME: ChatMessage = {
   role: 'assistant',
@@ -79,7 +81,13 @@ const iconBtn =
 const chip =
   'border border-line bg-background px-4 py-2 text-sm text-foreground transition hover:-translate-y-px hover:border-accent hover:bg-accent/10';
 
-export default function FrameAdvisorChat() {
+export default function FrameAdvisorChat({
+  compact = false,
+  onClose,
+}: {
+  compact?: boolean;
+  onClose?: () => void;
+}) {
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -142,8 +150,18 @@ export default function FrameAdvisorChat() {
   const replies = !loading && last.role === 'assistant' && !isFirstTurn ? quickReplies(last.content) : [];
 
   return (
-    <div className="mx-auto w-full max-w-3xl text-foreground">
-      <div className="flex h-[min(720px,calc(100dvh-300px))] min-h-[420px] flex-col overflow-hidden border border-line bg-background shadow-[0_18px_55px_-28px_rgba(36,31,25,0.28)]">
+    <div
+      className={`w-full text-foreground ${
+        compact ? '' : 'mx-auto max-w-3xl'
+      }`}
+    >
+      <div
+        className={`flex ${
+          compact
+            ? 'h-[min(680px,calc(100dvh-9rem))] min-h-[360px]'
+            : 'h-[min(720px,calc(100dvh-300px))] min-h-[420px]'
+        } flex-col overflow-hidden bg-background`}
+      >
         {/* En-tête */}
         <header className="flex items-center gap-3 border-b border-line bg-background px-5 py-4">
           <Avatar size="lg" />
@@ -158,11 +176,21 @@ export default function FrameAdvisorChat() {
             type="button"
             onClick={() => setCameraOpen(true)}
             disabled={loading}
-            className="ml-auto hidden items-center gap-2 border border-line px-4 py-2 text-xs font-medium uppercase tracking-wider transition hover:border-accent hover:text-accent disabled:opacity-40 sm:flex"
+            className={`${onClose ? '' : 'ml-auto'} hidden items-center gap-2 border border-line px-4 py-2 text-xs font-medium uppercase tracking-wider transition hover:border-accent hover:text-accent disabled:opacity-40 sm:flex`}
           >
             <CameraIcon className="h-4 w-4" />
             Analyser mon visage
           </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fermer le conseiller"
+              className="ml-auto grid h-10 w-10 shrink-0 place-items-center text-muted transition hover:bg-accent/10 hover:text-foreground"
+            >
+              <X aria-hidden="true" className="h-5 w-5" />
+            </button>
+          )}
         </header>
 
         {/* Conversation */}
@@ -187,10 +215,22 @@ export default function FrameAdvisorChat() {
               </div>
 
               {m.products && m.products.length > 0 && (
-                <div className="grid w-full grid-cols-1 gap-3.5 sm:grid-cols-2 sm:pl-9 lg:grid-cols-3">
-                  {m.products.map((p) => (
-                    <ProductCard key={p.id} product={p} />
-                  ))}
+                <div className="flex w-full flex-col gap-3.5 sm:pl-9">
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {m.products.map((p) => (
+                      <ProductCard key={p.id} product={p} />
+                    ))}
+                  </div>
+                  {m.products.length > 1 && (
+                    <Link
+                      href={getRecommendationCollectionUrl(
+                        m.products.map((product) => product.id),
+                      )}
+                      className="inline-flex min-h-11 w-fit items-center justify-center border border-accent bg-accent/10 px-4 text-sm font-semibold text-foreground transition hover:bg-accent/20"
+                    >
+                      Voir ces montures dans la collection
+                    </Link>
+                  )}
                 </div>
               )}
             </div>

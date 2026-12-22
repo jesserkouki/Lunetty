@@ -36,6 +36,7 @@ const productSelect = {
   description: true,
   categorie: true,
   couleur: true,
+  comprend_verres: true,
   etat: true,
   prix: true,
   prix_initial: true,
@@ -174,6 +175,7 @@ export class StorefrontProductsService {
             description: input.description.trim(),
             categorie: input.category.trim(),
             couleur: input.color?.trim() || null,
+            comprend_verres: input.includesLenses ?? false,
             etat: input.condition,
             prix: new Prisma.Decimal(input.price),
             prix_initial:
@@ -259,6 +261,9 @@ export class StorefrontProductsService {
     }
     if (input.color !== undefined) {
       data.couleur = input.color?.trim() || null;
+    }
+    if (input.includesLenses !== undefined) {
+      data.comprend_verres = input.includesLenses;
     }
     if (input.condition !== undefined) data.etat = input.condition;
     if (input.price !== undefined) {
@@ -376,6 +381,7 @@ export class StorefrontProductsService {
       description: product.description,
       category: product.categorie,
       color: product.couleur,
+      includesLenses: product.comprend_verres,
       condition: product.etat,
       price: product.prix.toString(),
       originalPrice: product.prix_initial?.toString() ?? null,

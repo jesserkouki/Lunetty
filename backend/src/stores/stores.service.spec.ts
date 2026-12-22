@@ -42,6 +42,13 @@ describe('StoresService', () => {
       options_verres: [
         { id: 'design_unifocal', enabled: true, supplement: 25.5 },
         { id: 'treatment_anti_reflective', enabled: false, supplement: 10 },
+        {
+          id: 'custom-123e4567-e89b-42d3-a456-426614174000',
+          label: 'Verre amincissant',
+          category: 'design',
+          enabled: true,
+          supplement: 18.5,
+        },
       ],
     });
 
@@ -51,6 +58,29 @@ describe('StoresService', () => {
     });
 
     expect(errors).toHaveLength(0);
+  });
+
+  it('requires a label and category for custom lens options', async () => {
+    const input = plainToInstance(UpdateStoreDto, {
+      options_verres: [
+        {
+          id: 'custom-123e4567-e89b-42d3-a456-426614174000',
+          enabled: true,
+          supplement: 5,
+        },
+      ],
+    });
+
+    const errors = await validate(input, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0].property).toBe('options_verres');
+    expect(errors[0].children?.[0].children?.map((error) => error.property)).toEqual(
+      expect.arrayContaining(['label', 'category']),
+    );
   });
 
   it('rejects duplicate, unknown, and negative-priced lens options', async () => {
@@ -130,6 +160,15 @@ describe('StoresService', () => {
         nom: 'Optique du Centre',
         adresse_ligne_1: '12 avenue Habib Bourguiba',
         adresse_ville: 'Tunis',
+        options_verres: [
+          {
+            id: 'custom-123e4567-e89b-42d3-a456-426614174000',
+            label: 'Verre amincissant',
+            category: 'design',
+            enabled: true,
+            supplement: 18.5,
+          },
+        ],
       }),
     ).resolves.toEqual(after);
 
@@ -141,7 +180,18 @@ describe('StoresService', () => {
     expect(tx.magasin.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'store-id' },
-        data: { nom: 'Optique du Centre' },
+        data: expect.objectContaining({
+          nom: 'Optique du Centre',
+          options_verres: [
+            {
+              id: 'custom-123e4567-e89b-42d3-a456-426614174000',
+              label: 'Verre amincissant',
+              category: 'design',
+              enabled: true,
+              supplement: 18.5,
+            },
+          ],
+        }),
       }),
     );
     expect(tx.adresse.update).toHaveBeenCalledWith({

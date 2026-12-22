@@ -14,6 +14,7 @@ export type StorefrontProduct = {
   description: string;
   category: string;
   color: string | null;
+  includesLenses: boolean;
   condition: string;
   price: number;
   originalPrice: number | null;
@@ -26,6 +27,7 @@ export type CreateStorefrontProductInput = {
   title: string;
   description: string;
   category: string;
+  includesLenses: boolean;
   color?: string;
   condition: string;
   price: number;
@@ -38,6 +40,7 @@ export type UpdateStorefrontProductInput = {
   title?: string;
   description?: string;
   category?: string;
+  includesLenses?: boolean;
   color?: string | null;
   condition?: string;
   price?: number;
@@ -50,6 +53,7 @@ export const storefrontProductsService = {
     body.append("title", input.title);
     body.append("description", input.description);
     body.append("category", input.category);
+    body.append("includesLenses", String(input.includesLenses));
     if (input.color) body.append("color", input.color);
     body.append("condition", input.condition);
     body.append("price", String(input.price));

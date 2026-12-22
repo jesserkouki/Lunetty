@@ -91,6 +91,11 @@ export class StorefrontProductsController {
         title: { type: 'string' },
         description: { type: 'string' },
         category: { type: 'string' },
+        includesLenses: {
+          type: 'boolean',
+          default: false,
+          description: 'Le produit comprend-il ses verres ?',
+        },
         color: { type: 'string' },
         condition: { type: 'string' },
         price: { type: 'number' },

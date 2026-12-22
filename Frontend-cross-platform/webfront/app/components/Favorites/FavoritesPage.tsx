@@ -56,12 +56,9 @@ export default function FavoritesPage({
   const { stores, frames, loading: storesLoading, error: storesError, reload } =
     useMarketplaceData();
   const shopFavoritesKey =
-    status === "loading"
-      ? `${LOCAL_OPTICIAN_FAVORITES_KEY}:loading`
-      : getFavoriteStorageKey(
-          LOCAL_OPTICIAN_FAVORITES_KEY,
-          status === "authenticated" ? user?.id : null,
-        );
+    status === "authenticated" && user?.id
+      ? getFavoriteStorageKey(LOCAL_OPTICIAN_FAVORITES_KEY, user.id)
+      : `${LOCAL_OPTICIAN_FAVORITES_KEY}:inactive`;
   const shopFavoritesSnapshot = useSyncExternalStore(
     subscribeToShopFavorites,
     () => getShopFavoritesSnapshot(shopFavoritesKey),

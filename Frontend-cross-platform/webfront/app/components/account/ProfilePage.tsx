@@ -2,13 +2,30 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Camera, Trash2, Upload } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  Camera,
+  Glasses,
+  PackageCheck,
+  Plus,
+  ShieldAlert,
+  Trash2,
+  Upload,
+  UserRound,
+} from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { useAuth as usePortalAuth } from "@/contexts/AuthContext";
 import {
   getLensOptionPrices,
+  MAX_LENS_OPTIONS,
+  type LensOptionCategory,
   type LensOptionPrice,
 } from "@/lib/lens-options";
 import { employeeService, type EmployeeStore } from "@/services/employee.service";
@@ -18,6 +35,7 @@ import { usersService } from "@/services/users.service";
 import type { JsonRecord } from "@/services/api";
 
 type OrderPage = { data: JsonRecord[]; meta: { total: number } };
+type ProfileSection = "personal" | "lenses" | "orders" | "close-store";
 
 export default function ProfilePage() {
   const { status, user, updateUserProfile } = useAuth();
@@ -51,6 +69,15 @@ export default function ProfilePage() {
   const [lensOptionsSaving, setLensOptionsSaving] = useState(false);
   const [lensOptionsError, setLensOptionsError] = useState("");
   const [lensOptionsNotice, setLensOptionsNotice] = useState("");
+  const [addingLensOptionCategory, setAddingLensOptionCategory] =
+    useState<LensOptionCategory | null>(null);
+  const [newLensOptionLabel, setNewLensOptionLabel] = useState("");
+  const [newLensOptionSupplement, setNewLensOptionSupplement] = useState("0");
+  const [lensOptionFormError, setLensOptionFormError] = useState("");
+  const [lensOptionFocusRequest, setLensOptionFocusRequest] = useState(0);
+  const newLensOptionInput = useRef<HTMLInputElement | null>(null);
+  const [activeSection, setActiveSection] =
+    useState<ProfileSection>("personal");
 
   useEffect(() => {
     let active = true;
@@ -129,10 +156,53 @@ export default function ProfilePage() {
     return () => URL.revokeObjectURL(avatarPreview);
   }, [avatarPreview]);
 
+  useLayoutEffect(() => {
+    if (!addingLensOptionCategory) return;
+    const input = newLensOptionInput.current;
+    if (!input) return;
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+    input.focus({ preventScroll: true });
+  }, [addingLensOptionCategory, lensOptionFocusRequest]);
+
   const isVendor =
     user?.accountType === "VENDEUR" || user?.accountType === "OPTICIAN";
   const canCloseStore = isVendor && store?.role === "PROPRIETAIRE";
   const canEditLensOptions = store?.permissions.includes("shop.update") ?? false;
+  const profileSections = [
+    {
+      id: "personal" as const,
+      label: "Mes informations",
+      description: "Coordonnées et photo de profil",
+      Icon: UserRound,
+    },
+    ...(isVendor && store
+      ? [{
+          id: "lenses" as const,
+          label: "Options de verres",
+          description: "Tarifs et options de la boutique",
+          Icon: Glasses,
+        }]
+      : []),
+    {
+      id: "orders" as const,
+      label: "Mes commandes",
+      description: isVendor ? "Ventes de ma boutique" : "Suivi de mes achats",
+      Icon: PackageCheck,
+    },
+    ...(canCloseStore
+      ? [{
+          id: "close-store" as const,
+          label: "Fermer la boutique",
+          description: "Zone sensible",
+          Icon: ShieldAlert,
+        }]
+      : []),
+  ];
+  const profileSectionColumns = profileSections.length === 4
+    ? "sm:grid-cols-2 lg:grid-cols-4"
+    : profileSections.length === 3
+      ? "sm:grid-cols-2 lg:grid-cols-3"
+      : "sm:grid-cols-2";
   const setField = (field: keyof typeof values, value: string) =>
     setValues((current) => ({ ...current, [field]: value }));
 
@@ -148,6 +218,71 @@ export default function ProfilePage() {
     setLensOptionsNotice("");
   };
 
+  const addLensOption = (category: LensOptionCategory) => {
+    const label = newLensOptionLabel.trim();
+    const supplement = Number(newLensOptionSupplement);
+    if (!label) {
+      setLensOptionFormError("Saisissez un nom pour cette option.");
+      return;
+    }
+    if (!newLensOptionSupplement.trim()) {
+      setLensOptionFormError("Saisissez un supplément valide.");
+      return;
+    }
+    if (
+      !Number.isFinite(supplement) ||
+      supplement < 0 ||
+      supplement > 100000
+    ) {
+      setLensOptionFormError("Le supplément doit être compris entre 0 et 100 000.");
+      return;
+    }
+    const normalizedLabel = label
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase("fr");
+    if (
+      lensOptions.some(
+        (option) =>
+          option.category === category &&
+          option.label
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLocaleLowerCase("fr") === normalizedLabel,
+      )
+    ) {
+      setLensOptionFormError("Une option portant ce nom existe déjà dans cette catégorie.");
+      return;
+    }
+    if (lensOptions.length >= MAX_LENS_OPTIONS) {
+      setLensOptionFormError(`Vous ne pouvez pas dépasser ${MAX_LENS_OPTIONS} options.`);
+      return;
+    }
+
+    setLensOptions((current) => [
+      ...current,
+      {
+        id: `custom-${crypto.randomUUID()}`,
+        label,
+        category,
+        enabled: true,
+        supplement,
+      },
+    ]);
+    setAddingLensOptionCategory(null);
+    setNewLensOptionLabel("");
+    setNewLensOptionSupplement("0");
+    setLensOptionFormError("");
+    setLensOptionsNotice("");
+  };
+
+  const removeLensOption = (optionId: string) => {
+    setLensOptions((current) =>
+      current.filter((option) => option.id !== optionId),
+    );
+    setLensOptionsNotice("");
+  };
+
   const saveLensOptions = async () => {
     if (!store || !canEditLensOptions || lensOptionsSaving) return;
     setLensOptionsSaving(true);
@@ -155,11 +290,14 @@ export default function ProfilePage() {
     setLensOptionsNotice("");
     try {
       const updated = await storesService.update(store.storeId, {
-        options_verres: lensOptions.map(({ id, enabled, supplement }) => ({
-          id,
-          enabled,
-          supplement,
-        })),
+        options_verres: lensOptions.map(
+          ({ id, label, category, enabled, supplement }) => ({
+            id,
+            ...(id.startsWith("custom-") ? { label, category } : {}),
+            enabled,
+            supplement,
+          }),
+        ),
       });
       setLensOptions(getLensOptionPrices(updated.options_verres));
       setLensOptionsNotice("Les tarifs des verres ont été enregistrés.");
@@ -304,8 +442,69 @@ export default function ProfilePage() {
           <p className="mt-3 text-sm leading-6 text-lunetty-muted">Gérez vos informations personnelles et retrouvez vos commandes.</p>
         </header>
 
-        <section className="rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8">
-          <h2 className="font-sans text-2xl font-semibold">Mes informations</h2>
+        <nav
+          aria-label="Sections du profil"
+          className={`mb-6 grid gap-3 ${profileSectionColumns}`}
+        >
+          {profileSections.map(({ id, label, description, Icon }) => {
+            const isActive = activeSection === id;
+            const isDanger = id === "close-store";
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={isActive}
+                aria-controls={`profile-panel-${id}`}
+                onClick={() => setActiveSection(id)}
+                className={`flex min-h-[5.5rem] items-center gap-3 rounded-2xl border px-4 py-3 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lunetty-gold-dark ${
+                  isActive
+                    ? isDanger
+                      ? "border-red-800 bg-red-800 text-white shadow-sm"
+                      : "border-lunetty-ink bg-lunetty-ink text-white shadow-sm dark:border-lunetty-gold dark:bg-lunetty-gold dark:text-lunetty-ink"
+                    : isDanger
+                      ? "border-red-200 bg-lunetty-surface text-red-800 hover:border-red-400 hover:bg-red-50"
+                      : "border-lunetty-line bg-lunetty-surface text-lunetty-ink hover:border-lunetty-gold-dark hover:bg-lunetty-cream"
+                }`}
+              >
+                <span
+                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${
+                    isActive
+                      ? isDanger
+                        ? "bg-white/15"
+                        : "bg-white/10 dark:bg-lunetty-ink/10"
+                      : isDanger
+                        ? "bg-red-50"
+                        : "bg-lunetty-cream"
+                  }`}
+                >
+                  <Icon aria-hidden="true" className="h-5 w-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-bold">{label}</span>
+                  <span
+                    className={`mt-1 block truncate text-xs ${
+                      isActive
+                        ? isDanger
+                          ? "text-red-100"
+                          : "text-white/75 dark:text-lunetty-ink/70"
+                        : "text-lunetty-muted"
+                    }`}
+                  >
+                    {description}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <section
+          id="profile-panel-personal"
+          aria-labelledby="profile-heading-personal"
+          hidden={activeSection !== "personal"}
+          className="rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8"
+        >
+          <h2 id="profile-heading-personal" className="font-sans text-2xl font-semibold">Mes informations</h2>
           <form onSubmit={submit} className="mt-6 grid gap-5 sm:grid-cols-2">
             <label>
               <span className="mb-2 block text-sm font-semibold">Prénom</span>
@@ -417,11 +616,16 @@ export default function ProfilePage() {
         </section>
 
         {isVendor && store && (
-          <section className="mt-8 rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8">
+          <section
+            id="profile-panel-lenses"
+            aria-labelledby="profile-heading-lenses"
+            hidden={activeSection !== "lenses"}
+            className="rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8"
+          >
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-lunetty-gold-dark">
               Tarifs de la boutique
             </p>
-            <h2 className="mt-2 font-sans text-2xl font-semibold">Options de verres</h2>
+            <h2 id="profile-heading-lenses" className="mt-2 font-sans text-2xl font-semibold">Options de verres</h2>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-lunetty-muted">
               Activez les options proposées par votre boutique et définissez leur supplément, ajouté au prix de chaque monture.
             </p>
@@ -437,20 +641,50 @@ export default function ProfilePage() {
                   ["treatment", "Traitements"],
                 ] as const).map(([category, label]) => (
                   <fieldset key={category}>
-                    <legend className="mb-3 text-sm font-semibold">{label}</legend>
+                    <legend className="mb-3 w-full">
+                      <span className="flex items-center justify-between gap-3">
+                        <span className="text-sm font-semibold">{label}</span>
+                        <button
+                          type="button"
+                          disabled={
+                            !canEditLensOptions ||
+                            lensOptionsSaving ||
+                            lensOptions.length >= MAX_LENS_OPTIONS
+                          }
+                          onClick={() => {
+                            setAddingLensOptionCategory(category);
+                            setLensOptionFocusRequest((current) => current + 1);
+                            setNewLensOptionLabel("");
+                            setNewLensOptionSupplement("0");
+                            setLensOptionFormError("");
+                          }}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-lunetty-line px-3 text-xs font-semibold text-lunetty-ink transition hover:border-lunetty-gold-dark hover:bg-lunetty-cream disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Plus aria-hidden="true" className="h-4 w-4" />
+                          {lensOptions.length >= MAX_LENS_OPTIONS
+                            ? "Limite atteinte"
+                            : "Ajouter une option"}
+                        </button>
+                      </span>
+                    </legend>
                     <div className="divide-y divide-lunetty-line rounded-2xl border border-lunetty-line">
                       {lensOptions
                         .filter((option) => option.category === category)
                         .map((option) => (
                           <div
                             key={option.id}
-                            className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(140px,200px)] sm:items-center"
+                            className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(140px,200px)_auto] sm:items-center"
                           >
                             <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
                               <input
                                 type="checkbox"
                                 checked={option.enabled}
                                 disabled={!canEditLensOptions || lensOptionsSaving}
+                                aria-label={
+                                  option.enabled
+                                    ? `Masquer ${option.label} pour les clients`
+                                    : `Afficher ${option.label} aux clients`
+                                }
                                 onChange={(event) =>
                                   updateLensOption(option.id, {
                                     enabled: event.target.checked,
@@ -458,12 +692,26 @@ export default function ProfilePage() {
                                 }
                                 className="h-4 w-4 accent-lunetty-gold-dark"
                               />
-                              {option.label}
+                              <span className="min-w-0">
+                                <span className="block truncate">{option.label}</span>
+                                <span
+                                  className={`mt-1 block text-xs font-normal ${
+                                    option.enabled
+                                      ? "text-emerald-700"
+                                      : "text-lunetty-muted"
+                                  }`}
+                                >
+                                  {option.enabled
+                                    ? "Visible pour les clients"
+                                    : "Masquée aux clients"}
+                                </span>
+                              </span>
                             </label>
                             <label className="text-sm font-medium">
                               Supplément ({store.store.devise})
                               <input
                                 type="number"
+                                required
                                 min="0"
                                 max="100000"
                                 step="0.001"
@@ -478,9 +726,105 @@ export default function ProfilePage() {
                                 className={`${inputClass} mt-1`}
                               />
                             </label>
+                            <button
+                              type="button"
+                              disabled={
+                                !canEditLensOptions ||
+                                lensOptionsSaving ||
+                                (!option.id.startsWith("custom-") && !option.enabled)
+                              }
+                              onClick={() =>
+                                option.id.startsWith("custom-")
+                                  ? removeLensOption(option.id)
+                                  : updateLensOption(option.id, { enabled: false })
+                              }
+                              aria-label={
+                                option.id.startsWith("custom-")
+                                  ? `Supprimer l’option ${option.label}`
+                                  : `Masquer ${option.label} pour les clients`
+                              }
+                              title={
+                                option.id.startsWith("custom-")
+                                  ? `Supprimer ${option.label}`
+                                  : `Masquer ${option.label} pour les clients`
+                              }
+                              className="inline-flex min-h-10 items-center justify-center rounded-full border border-red-200 px-3 text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Trash2 aria-hidden="true" className="h-4 w-4" />
+                            </button>
                           </div>
                         ))}
                     </div>
+                    {addingLensOptionCategory === category && (
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          addLensOption(category);
+                        }}
+                        className="mt-4 rounded-2xl border border-lunetty-line bg-lunetty-cream p-4"
+                      >
+                        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(140px,200px)]">
+                          <label className="text-sm font-medium">
+                            Nom de l’option
+                            <input
+                              ref={newLensOptionInput}
+                              required
+                              maxLength={80}
+                              value={newLensOptionLabel}
+                              onChange={(event) =>
+                                setNewLensOptionLabel(event.target.value)
+                              }
+                              placeholder={
+                                category === "design"
+                                  ? "Ex. Verre amincissant"
+                                  : "Ex. Revêtement hydrophobe"
+                              }
+                              className={`${inputClass} mt-1`}
+                            />
+                          </label>
+                          <label className="text-sm font-medium">
+                            Supplément ({store.store.devise})
+                            <input
+                              type="number"
+                              min="0"
+                              max="100000"
+                              step="0.001"
+                              inputMode="decimal"
+                              value={newLensOptionSupplement}
+                              onChange={(event) =>
+                                setNewLensOptionSupplement(event.target.value)
+                              }
+                              className={`${inputClass} mt-1`}
+                            />
+                          </label>
+                        </div>
+                        {lensOptionFormError && (
+                          <p role="alert" className="mt-3 text-sm text-red-800">
+                            {lensOptionFormError}
+                          </p>
+                        )}
+                        <div className="mt-4 flex flex-wrap justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingLensOptionCategory(null);
+                              setLensOptionFormError("");
+                            }}
+                            className="min-h-10 rounded-full border border-lunetty-line px-4 text-sm font-semibold"
+                          >
+                            Annuler
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={!canEditLensOptions || lensOptionsSaving}
+                            className="inline-flex min-h-10 items-center gap-2 rounded-full bg-lunetty-ink px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50 dark:bg-lunetty-gold dark:text-lunetty-ink"
+                          >
+                            <Plus aria-hidden="true" className="h-4 w-4" />
+                            Ajouter
+                          </button>
+                        </div>
+                      </form>
+                    )}
                   </fieldset>
                 ))}
               </div>
@@ -514,13 +858,18 @@ export default function ProfilePage() {
           </section>
         )}
 
-        <section className="mt-8 rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8">
+        <section
+          id="profile-panel-orders"
+          aria-labelledby="profile-heading-orders"
+          hidden={activeSection !== "orders"}
+          className="rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8"
+        >
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-lunetty-gold-dark">
                 {isVendor ? "Ventes de ma boutique" : "Achats"}
               </p>
-              <h2 className="mt-2 font-sans text-2xl font-semibold">Mes commandes</h2>
+              <h2 id="profile-heading-orders" className="mt-2 font-sans text-2xl font-semibold">Mes commandes</h2>
             </div>
             {store && (
               <Link href={`/opticiens/${encodeURIComponent(store.storeId)}`} className="text-sm font-semibold underline underline-offset-4">
@@ -557,13 +906,18 @@ export default function ProfilePage() {
         </section>
 
         {canCloseStore && store && (
-          <section className="mt-8 rounded-3xl border border-red-300 bg-lunetty-surface p-5 sm:p-8">
+          <section
+            id="profile-panel-close-store"
+            aria-labelledby="profile-heading-close-store"
+            hidden={activeSection !== "close-store"}
+            className="rounded-3xl border border-red-300 bg-lunetty-surface p-5 sm:p-8"
+          >
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-red-800">
               Zone sensible
             </p>
             <div className="mt-2 flex flex-wrap items-end justify-between gap-5">
               <div>
-                <h2 className="font-sans text-2xl font-semibold">Fermer la boutique</h2>
+                <h2 id="profile-heading-close-store" className="font-sans text-2xl font-semibold">Fermer la boutique</h2>
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-lunetty-muted">
                   La boutique sera retirée de votre espace actif. Ses données resteront conservées dans Lunetty.
                 </p>

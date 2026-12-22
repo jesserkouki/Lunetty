@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -33,6 +33,7 @@ import {
   getFavoriteStorageKey,
   LOCAL_OPTICIAN_FAVORITES_KEY,
 } from "../../../lib/favorites";
+import { getSignInRedirectUrl } from "../../../lib/auth-navigation";
 import { employeeService } from "../../../services/employee.service";
 import { isOpenDay, parseSchedule } from "./OpenStatusBadge";
 import OpenStatusBadge from "./OpenStatusBadge";
@@ -350,15 +351,13 @@ function readPendingBooking(storeId: string) {
 
 export default function OpticianShowcasePage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const { frames, stores, isDemo, notice, error, loading, reload } = useMarketplaceData();
   const { status, user } = useAuth();
   const favoritesKey =
-    status === "loading"
-      ? `${LOCAL_OPTICIAN_FAVORITES_KEY}:loading`
-      : getFavoriteStorageKey(
-          LOCAL_OPTICIAN_FAVORITES_KEY,
-          status === "authenticated" ? user?.id : null,
-        );
+    status === "authenticated" && user?.id
+      ? getFavoriteStorageKey(LOCAL_OPTICIAN_FAVORITES_KEY, user.id)
+      : `${LOCAL_OPTICIAN_FAVORITES_KEY}:inactive`;
   const [bookingOpen, setBookingOpen] = useState(false);
   const [initialBooking, setInitialBooking] = useState<{ frameIds: string[]; date: string; time: string } | null>(null);
   const [activeSection, setActiveSection] = useState("produits");
@@ -510,6 +509,15 @@ export default function OpticianShowcasePage() {
 
   const toggleFavorite = () => {
     if (!store) return;
+    if (status === "loading") return;
+    if (status !== "authenticated" || !user?.id) {
+      router.push(
+        getSignInRedirectUrl(
+          `${window.location.pathname}${window.location.search}`,
+        ),
+      );
+      return;
+    }
     try {
       const raw: unknown = JSON.parse(window.localStorage.getItem(favoritesKey) ?? "[]");
       const favorites = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];

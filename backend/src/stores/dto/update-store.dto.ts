@@ -18,7 +18,7 @@ export class UpdateStoreDto extends PartialType(
   @ApiPropertyOptional({ type: [StoreLensOptionDto] })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(12)
+  @ArrayMaxSize(30)
   @ArrayUnique((option: StoreLensOptionDto) => option.id)
   @ValidateNested({ each: true })
   @Type(() => StoreLensOptionDto)

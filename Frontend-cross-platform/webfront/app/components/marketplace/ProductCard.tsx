@@ -263,6 +263,11 @@ export default function ProductCard({
             {frame.storefrontProduct && frame.condition && (
               <p className="mt-2 text-[10px] font-semibold text-white/65">{frame.category} · {frame.condition}</p>
             )}
+            <p className="mt-1 text-[10px] font-semibold text-white/65">
+              {frame.includesLenses
+                ? "Verres inclus"
+                : "Monture seule"}
+            </p>
             <div className="pointer-events-auto">
               <ColorSwatches
                 options={frame.colorOptions ?? []}

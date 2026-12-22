@@ -296,6 +296,12 @@ export class StoresService {
                 options_verres: options_verres.map(
                   (option): Prisma.InputJsonObject => ({
                     id: option.id,
+                    ...(option.label !== undefined
+                      ? { label: option.label }
+                      : {}),
+                    ...(option.category !== undefined
+                      ? { category: option.category }
+                      : {}),
                     enabled: option.enabled,
                     supplement: option.supplement,
                   }),

@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowUpRight, Glasses, Heart, MapPin, Navigation, Star } from "lucide-react";
 import type { Frame, Optician } from "../../lib/marketplace-types";
 import { getFrameHref, getStoreHref } from "../../lib/marketplace";
@@ -11,6 +12,7 @@ import {
   getFavoriteStorageKey,
   LOCAL_OPTICIAN_FAVORITES_KEY,
 } from "../../../lib/favorites";
+import { getSignInRedirectUrl } from "../../../lib/auth-navigation";
 import TiltCard from "./TiltCard";
 import OpenStatusBadge from "./OpenStatusBadge";
 
@@ -166,14 +168,12 @@ export default function OpticianCard({
   optician: Optician;
   distanceKm?: number;
 }) {
+  const router = useRouter();
   const { status, user } = useAuth();
   const favoritesKey =
-    status === "loading"
-      ? `${LOCAL_OPTICIAN_FAVORITES_KEY}:loading`
-      : getFavoriteStorageKey(
-          LOCAL_OPTICIAN_FAVORITES_KEY,
-          status === "authenticated" ? user?.id : null,
-        );
+    status === "authenticated" && user?.id
+      ? getFavoriteStorageKey(LOCAL_OPTICIAN_FAVORITES_KEY, user.id)
+      : `${LOCAL_OPTICIAN_FAVORITES_KEY}:inactive`;
   const favoriteSnapshot = useSyncExternalStore(
     subscribeToFavorites,
     () => getFavoriteSnapshot(favoritesKey),
@@ -188,6 +188,16 @@ export default function OpticianCard({
   const specialties = getSpecialties(optician);
 
   const toggleFavorite = () => {
+    if (status === "loading") return;
+    if (status !== "authenticated" || !user?.id) {
+      router.push(
+        getSignInRedirectUrl(
+          `${window.location.pathname}${window.location.search}`,
+        ),
+      );
+      return;
+    }
+
     try {
       const favorites = parseFavoriteIds(getFavoriteSnapshot(favoritesKey));
       const updated = favorite

@@ -93,7 +93,7 @@ export default function FrameDetailPage() {
   const handleAddToCart = () => {
     if (!frame) return;
     try {
-      addItem(frame);
+      if (!addItem(frame)) return;
       setActionStatus(`${frame.name} a été ajouté au panier.`);
     } catch (addError) {
       setActionStatus(
@@ -106,7 +106,7 @@ export default function FrameDetailPage() {
   const handleBuyNow = () => {
     if (!frame) return;
     try {
-      addItem(frame);
+      if (!addItem(frame)) return;
       router.push("/panier");
     } catch (buyError) {
       setActionStatus(
@@ -280,6 +280,15 @@ export default function FrameDetailPage() {
               </p>
             )}
             <p className="mt-5 max-w-xl text-base leading-7 text-stone-700 dark:text-stone-200">{frame.description}</p>
+            <p className={`mt-4 inline-flex w-fit items-center rounded-full px-3 py-1.5 text-sm font-semibold ${
+              frame.includesLenses
+                ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/30 dark:text-emerald-200"
+                : "bg-stone-100 text-stone-700 dark:bg-white/10 dark:text-stone-200"
+            }`}>
+              {frame.includesLenses
+                ? "Verres inclus dans le prix"
+                : "Monture seule · verres disponibles en option"}
+            </p>
             <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-4 border-y border-stone-300 py-5 text-sm dark:border-white/10">
               {frame.storefrontProduct ? (
                 <>

@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,8 +10,37 @@ import { AuditService } from '../audit/audit.service';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorefrontProductsService } from './storefront-products.service';
+import { CreateStorefrontProductDto } from './dto/create-storefront-product.dto';
+import { UpdateStorefrontProductDto } from './dto/update-storefront-product.dto';
 
 describe('StorefrontProductsService', () => {
+  it('validates the included-lenses choice from multipart and JSON inputs', async () => {
+    const createInput = plainToInstance(CreateStorefrontProductDto, {
+      includesLenses: 'true',
+      title: 'Lunettes Riviera',
+      description: 'Monture de qualité',
+      category: 'Lunettes',
+      condition: 'NEUF',
+      price: '120',
+    });
+    const updateInput = plainToInstance(UpdateStorefrontProductDto, {
+      includesLenses: false,
+    });
+    const invalidInput = plainToInstance(UpdateStorefrontProductDto, {
+      includesLenses: 'yes',
+    });
+
+    await expect(validate(createInput)).resolves.toHaveLength(0);
+    expect(createInput.includesLenses).toBe(true);
+    await expect(validate(updateInput)).resolves.toHaveLength(0);
+    expect(updateInput.includesLenses).toBe(false);
+    expect(await validate(invalidInput)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ property: 'includesLenses' }),
+      ]),
+    );
+  });
+
   const authorization = {
     requireStorefrontProductPermission: jest.fn().mockResolvedValue({}),
   };
@@ -53,6 +84,7 @@ describe('StorefrontProductsService', () => {
       description: 'Monture neuve',
       categorie: 'Lunettes',
       couleur: 'Noir',
+      comprend_verres: true,
       etat: 'NEUF',
       prix: new Prisma.Decimal('120.000'),
       prix_initial: new Prisma.Decimal('150.000'),
@@ -67,6 +99,7 @@ describe('StorefrontProductsService', () => {
       description: 'Monture neuve',
       categorie: 'Lunettes',
       couleur: 'Noir',
+      comprend_verres: true,
       etat: 'NEUF',
       prix: new Prisma.Decimal('120.000'),
       prix_initial: new Prisma.Decimal('150.000'),
@@ -101,6 +134,7 @@ describe('StorefrontProductsService', () => {
         description: 'Monture neuve',
         category: 'Lunettes',
         color: 'Noir',
+        includesLenses: true,
         condition: 'NEUF',
         price: 120,
         originalPrice: 150,
@@ -117,6 +151,7 @@ describe('StorefrontProductsService', () => {
       magasin_id: 'store-id',
       cree_par_id: 'owner-id',
       titre: 'Lunettes Riviera',
+      comprend_verres: true,
       etat: 'NEUF',
       devise: 'TND',
     });
@@ -134,6 +169,7 @@ describe('StorefrontProductsService', () => {
       title: 'Lunettes Riviera',
       price: '120',
       originalPrice: '150',
+      includesLenses: true,
       media: [
         {
           id: 'media-id',
@@ -170,6 +206,7 @@ describe('StorefrontProductsService', () => {
       description: 'Monture neuve',
       categorie: 'Lunettes',
       couleur: 'Noir',
+      comprend_verres: false,
       etat: 'NEUF',
       prix: new Prisma.Decimal('120.000'),
       prix_initial: new Prisma.Decimal('150.000'),
@@ -181,6 +218,7 @@ describe('StorefrontProductsService', () => {
     await service.update('owner-id', 'store-id', 'product-id', {
       title: 'Riviera édition',
       price: 125,
+      includesLenses: true,
     });
 
     expect(authorization.requireStorefrontProductPermission).toHaveBeenCalledWith(
@@ -192,6 +230,7 @@ describe('StorefrontProductsService', () => {
         where: { id: 'product-id' },
         data: {
           titre: 'Riviera édition',
+          comprend_verres: true,
           prix: new Prisma.Decimal(125),
         },
       }),
@@ -210,6 +249,7 @@ describe('StorefrontProductsService', () => {
       description: 'Monture neuve',
       categorie: 'Lunettes',
       couleur: 'Noir',
+      comprend_verres: false,
       etat: 'NEUF',
       prix: new Prisma.Decimal('120.000'),
       prix_initial: new Prisma.Decimal('150.000'),

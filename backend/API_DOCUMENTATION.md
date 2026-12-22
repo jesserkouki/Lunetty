@@ -57,12 +57,14 @@ invalid UUIDs at route boundaries.
   details and the store address. The optional `options_verres` array configures
   the shared lens catalog per shop with `{ id, enabled, supplement }` entries;
   supported designs are `design_unifocal`, `design_bifocal`,
-  `design_progressive`, `design_reading`, and `design_other`. Supported
+  `design_progressive`, and `design_reading`. Supported
   treatments are `treatment_blue_light`, `treatment_photochromic`,
   `treatment_polarized`, `treatment_anti_reflective`,
-  `treatment_scratch_resistant`, `treatment_uv_protection`, and
-  `treatment_other`. Supplements must be non-negative and duplicate or unknown
-  option IDs are rejected. Public shop responses include the configured list.
+  `treatment_scratch_resistant`, and `treatment_uv_protection`. Custom options
+  use a UUID-based `custom-...` ID and require a `label` and `category`
+  (`design` or `treatment`). Up to 30 unique options can be configured.
+  Supplements must be non-negative and unknown option IDs are rejected.
+  Public shop responses include the configured list.
 - `DELETE /api/v1/stores/:storeId` — owner-only soft archive.
 - `GET|POST /api/v1/stores/:storeId/members` — authorized listing/invitation.
 - `PATCH|DELETE /api/v1/stores/:storeId/members/:memberId` — own invite
@@ -313,9 +315,10 @@ database, never from client input.
 - `GET /api/v1/stores/:storeId/showcase-products` — list products published
   directly to the public shop.
 - `POST /api/v1/stores/:storeId/showcase-products` — publish a product with
-  images and an optional video.
+  images and an optional video. `includesLenses` indicates whether the sale
+  price includes lenses; it defaults to `false` (frame only).
 - `PATCH|DELETE /api/v1/stores/:storeId/showcase-products/:productId` — edit or
-  remove a published product.
+  remove a published product. The `includesLenses` field can be updated.
 
 These front-office operations require the store's `shop.manage_products`
 permission but do not require a paid Espace Pro feature. Back-office listing

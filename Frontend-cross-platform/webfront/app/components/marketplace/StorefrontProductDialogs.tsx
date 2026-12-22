@@ -54,7 +54,16 @@ export function StorefrontProductEditDialog({
   const [description, setDescription] = useState(frame.description);
   const [category, setCategory] = useState(frame.category);
   const [color, setColor] = useState(frame.color);
-  const [condition, setCondition] = useState(frame.condition ?? "NEUF");
+  const [condition, setCondition] = useState(
+    () =>
+      CONDITION_OPTIONS.find(
+        (option) =>
+          option.value === frame.condition || option.label === frame.condition,
+      )?.value ?? "NEUF",
+  );
+  const [includesLenses, setIncludesLenses] = useState(
+    frame.includesLenses ?? false,
+  );
   const [price, setPrice] = useState(String(frame.price));
   const [originalPrice, setOriginalPrice] = useState(
     frame.originalPrice === undefined ? "" : String(frame.originalPrice),
@@ -88,6 +97,7 @@ export function StorefrontProductEditDialog({
         title: title.trim(),
         description: description.trim(),
         category: category.trim(),
+        includesLenses,
         color: color.trim() || null,
         condition,
         price: salePrice,
@@ -164,6 +174,20 @@ export function StorefrontProductEditDialog({
                 </option>
               ))}
             </select>
+          </label>
+          <label className={`${labelClass} flex cursor-pointer items-start gap-3 rounded-2xl border border-lunetty-line bg-lunetty-cream p-4 sm:col-span-2`}>
+            <input
+              type="checkbox"
+              checked={includesLenses}
+              onChange={(event) => setIncludesLenses(event.target.checked)}
+              className="mt-1 h-4 w-4 accent-lunetty-gold-dark"
+            />
+            <span>
+              <span className="block">Les verres sont inclus dans le prix</span>
+              <span className="mt-1 block text-xs font-normal text-lunetty-muted">
+                Sinon, le produit sera indiqué comme monture seule.
+              </span>
+            </span>
           </label>
           <label className={labelClass}>
             Prix de vente

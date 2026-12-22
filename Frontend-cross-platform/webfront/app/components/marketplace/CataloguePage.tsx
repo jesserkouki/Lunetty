@@ -14,12 +14,18 @@ import PageHero from "./PageHero";
 import { useMarketplaceData } from "./useMarketplaceData";
 import type { Frame } from "../../lib/marketplace-types";
 import { getFrameHref } from "../../lib/marketplace";
+import { parseRecommendationIds } from "@/lib/advisor-recommendations";
+import {
+  matchesLensAvailability,
+  type LensAvailabilityFilter,
+} from "@/lib/lens-availability";
 import { useReducedMotion } from "../../../lib/motion/useReducedMotion";
 import { useCart } from "@/contexts/CartContext";
 
 type Filters = {
   query: string;
   shape: string;
+  lensAvailability: LensAvailabilityFilter;
   category: string[];
   condition: string[];
   style: string[];
@@ -31,11 +37,13 @@ type Filters = {
   maxPrice: number;
   sort: string;
   sponsored: boolean;
+  recommendationIds: string[];
 };
 
 const EMPTY_FILTERS: Filters = {
   query: "",
   shape: "",
+  lensAvailability: "",
   category: [],
   condition: [],
   style: [],
@@ -47,7 +55,13 @@ const EMPTY_FILTERS: Filters = {
   maxPrice: 0,
   sort: "pertinence",
   sponsored: false,
+  recommendationIds: [],
 };
+
+const LENS_FILTER_OPTIONS = [
+  { value: "with-lenses", label: "Avec verres" },
+  { value: "frame-only", label: "Monture seule" },
+] as const;
 
 const SORT_OPTIONS = [
   ["pertinence", "Pertinence"],
@@ -64,6 +78,12 @@ function readFiltersFromUrl(minPrice: number, maxPrice: number, shopScoped: bool
   return {
     query: params.get("q") ?? "",
     shape: params.get("forme") ?? "",
+    lensAvailability:
+      params.get("verres") === "avec"
+        ? "with-lenses"
+        : params.get("verres") === "monture-seule"
+          ? "frame-only"
+          : "",
     category: params.getAll("categorie").flatMap((value) => value.split(",")).filter(Boolean),
     condition: params.getAll("etat").flatMap((value) => value.split(",")).filter(Boolean),
     style: params.getAll("style").flatMap((value) => value.split(",")).filter(Boolean),
@@ -77,6 +97,7 @@ function readFiltersFromUrl(minPrice: number, maxPrice: number, shopScoped: bool
       ? params.get("tri")!
       : "pertinence",
     sponsored: params.get("filtre") === "sponsorise",
+    recommendationIds: parseRecommendationIds(params.get("recommendations")),
   };
 }
 
@@ -84,6 +105,12 @@ function filtersToSearchParams(filters: Filters, defaults: Filters) {
   const params = new URLSearchParams();
   if (filters.query.trim()) params.set("q", filters.query.trim());
   if (filters.shape) params.set("forme", filters.shape);
+  if (filters.lensAvailability) {
+    params.set(
+      "verres",
+      filters.lensAvailability === "with-lenses" ? "avec" : "monture-seule",
+    );
+  }
   if (filters.category.length) params.set("categorie", filters.category.join(","));
   if (filters.condition.length) params.set("etat", filters.condition.join(","));
   if (filters.style.length) params.set("style", filters.style.join(","));
@@ -96,13 +123,25 @@ function filtersToSearchParams(filters: Filters, defaults: Filters) {
   }
   if (filters.sort !== "pertinence") params.set("tri", filters.sort);
   if (filters.sponsored) params.set("filtre", "sponsorise");
+  if (filters.recommendationIds.length) {
+    params.set("recommendations", filters.recommendationIds.join(","));
+  }
   return params.toString();
 }
 
 function matches(frame: Frame, filters: Filters) {
+  if (
+    filters.recommendationIds.length &&
+    !filters.recommendationIds.includes(frame.id)
+  ) {
+    return false;
+  }
   const search = filters.query.trim().toLocaleLowerCase("fr");
   const searchable = `${frame.name} ${frame.brand} ${frame.category} ${frame.condition ?? ""} ${frame.storeName} ${frame.city}`.toLocaleLowerCase("fr");
   if (search && !searchable.includes(search)) return false;
+  if (!matchesLensAvailability(frame.includesLenses, filters.lensAvailability)) {
+    return false;
+  }
   if (filters.sponsored && !frame.sponsored) return false;
   if (filters.shape && !frame.faceShapes.includes(filters.shape)) return false;
   if (filters.category.length && !filters.category.includes(frame.category)) return false;
@@ -154,11 +193,13 @@ function colorValue(name: string) {
 
 function countActiveFilters(filters: Filters, defaults: Filters) {
   return Number(Boolean(filters.shape)) +
+    Number(Boolean(filters.lensAvailability)) +
     filters.category.length + filters.condition.length +
     filters.style.length + filters.color.length + filters.material.length +
     Number(Boolean(filters.brand)) + Number(Boolean(filters.store)) +
     Number(filters.minPrice !== defaults.minPrice || filters.maxPrice !== defaults.maxPrice) +
-    Number(filters.sponsored);
+    Number(filters.sponsored) +
+    Number(filters.recommendationIds.length > 0);
 }
 
 function ShapeGlyph({ name }: { name: string }) {
@@ -206,7 +247,7 @@ export function CatalogueExperience({
     frame: Frame,
     action: StorefrontProductAction,
   ) => void;
-  onAddToCart?: (frame: Frame) => void;
+  onAddToCart?: (frame: Frame) => boolean;
 }) {
   const frames = useMemo(
     () => storeId
@@ -236,7 +277,7 @@ export function CatalogueExperience({
   const addFrameToCart = (frame: Frame) => {
     if (!onAddToCart) return;
     try {
-      onAddToCart(frame);
+      if (!onAddToCart(frame)) return;
       setCartError(null);
       setAddedFrame(frame);
     } catch (addError) {
@@ -410,6 +451,7 @@ export function CatalogueExperience({
   };
   const selectedSort = SORT_OPTIONS.find(([value]) => value === filters.sort)?.[1] ?? "Pertinence";
   const filtersReady = !loading && filtersInitialized;
+  const hasRecommendations = filters.recommendationIds.length > 0;
   const activeCount = filtersReady ? countActiveFilters(filters, defaults) : 0;
   const Root = showIntro ? "main" : "div";
   const rootClassName = storeId
@@ -422,8 +464,14 @@ export function CatalogueExperience({
           image="/images/lunetty-optician-campaign.jpg"
           alt="Une cliente découvre les produits d’un vendeur Lunetty"
           surtitre="La sélection Lunetty"
-          titre="Tous les produits"
-          sousTitre="Explorez la sélection de nos vendeurs partenaires et trouvez le produit qui vous correspond."
+          titre={
+            hasRecommendations ? "Vos montures recommandées" : "Tous les produits"
+          }
+          sousTitre={
+            hasRecommendations
+              ? "Une sélection de montures recommandées pour vous par le conseiller IA."
+              : "Explorez la sélection de nos vendeurs partenaires et trouvez le produit qui vous correspond."
+          }
           imagePosition={{ desktop: "center 40%", mobile: "center 42%" }}
           statistic={`${frames.length} produit${frames.length === 1 ? "" : "s"}`}
           badge={isDemo && process.env.NODE_ENV !== "production" ? "Démo" : undefined}
@@ -437,8 +485,8 @@ export function CatalogueExperience({
           {!showIntro && !storeId && (
             <div>
               <p className="mb-3 text-xs font-semibold uppercase tracking-[0.22em] text-accent">La sélection Lunetty</p>
-              <h1 className="font-serif text-5xl sm:text-6xl">Tous les produits</h1>
-              <p className="mt-4 max-w-2xl text-sm leading-6 text-stone-600 dark:text-stone-300">Explorez la sélection de nos vendeurs partenaires et trouvez le produit qui vous correspond.</p>
+              <h1 className="font-serif text-5xl sm:text-6xl">{hasRecommendations ? "Vos montures recommandées" : "Tous les produits"}</h1>
+              <p className="mt-4 max-w-2xl text-sm leading-6 text-stone-600 dark:text-stone-300">{hasRecommendations ? "Une sélection de montures recommandées pour vous par le conseiller IA." : "Explorez la sélection de nos vendeurs partenaires et trouvez le produit qui vous correspond."}</p>
             </div>
           )}
           <label className="flex items-center gap-3 text-sm font-medium">
@@ -534,6 +582,30 @@ export function CatalogueExperience({
                 </button>
               ))}
             </div>
+            <MultiFilterPopover
+              label="Verres"
+              values={LENS_FILTER_OPTIONS.map((option) => option.label)}
+              selected={
+                filters.lensAvailability
+                  ? [
+                      LENS_FILTER_OPTIONS.find(
+                        (option) =>
+                          option.value === filters.lensAvailability,
+                      )?.label ?? "",
+                    ]
+                  : []
+              }
+              onToggle={(label) => {
+                const option = LENS_FILTER_OPTIONS.find(
+                  (item) => item.label === label,
+                );
+                if (!option) return;
+                setFilter(
+                  "lensAvailability",
+                  filters.lensAvailability === option.value ? "" : option.value,
+                );
+              }}
+            />
             <MultiFilterPopover
               label="Catégorie"
               values={options.categories}
@@ -631,6 +703,33 @@ export function CatalogueExperience({
                   <div className="flex flex-wrap gap-2">
                     {options.shapes.map((shape) => <button key={shape} type="button" aria-pressed={filters.shape === shape} onClick={() => setFilter("shape", filters.shape === shape ? "" : shape)} className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm ${filters.shape === shape ? "border-lunetty-gold bg-lunetty-gold/15 text-lunetty-gold-strong" : "border-lunetty-line"}`}><ShapeGlyph name={shape} />{shape}</button>)}
                   </div>
+                </FilterSection>
+                <FilterSection title="Verres inclus">
+                  <ChoiceList
+                    values={LENS_FILTER_OPTIONS.map((option) => option.label)}
+                    selected={
+                      filters.lensAvailability
+                        ? [
+                            LENS_FILTER_OPTIONS.find(
+                              (option) =>
+                                option.value === filters.lensAvailability,
+                            )?.label ?? "",
+                          ]
+                        : []
+                    }
+                    onToggle={(label) => {
+                      const option = LENS_FILTER_OPTIONS.find(
+                        (item) => item.label === label,
+                      );
+                      if (!option) return;
+                      setFilter(
+                        "lensAvailability",
+                        filters.lensAvailability === option.value
+                          ? ""
+                          : option.value,
+                      );
+                    }}
+                  />
                 </FilterSection>
                 <FilterSection title="Catégorie">
                   <ChoiceList values={options.categories} selected={filters.category} onToggle={(value) => toggleMulti("category", value)} />
