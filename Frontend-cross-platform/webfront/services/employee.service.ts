@@ -9,6 +9,11 @@ export interface EmployeeStore {
     slug: string;
     devise: string;
   };
+  features: {
+    stock_management: boolean;
+    ai_assistant: boolean;
+  };
+  assistantEnabled: boolean;
   role: string;
   preset: string | null;
   permissions: string[];
@@ -35,6 +40,7 @@ export interface PermissionCatalog {
 export interface MemberPermissions {
   member: JsonRecord;
   preset: string | null;
+  assistantEnabled: boolean;
   overrides: { code: string; allowed: boolean }[];
   effectivePermissions: string[];
   updatedAt: string | null;
@@ -51,7 +57,11 @@ export const employeeService = {
   updateMemberPermissions: (
     storeId: string,
     memberId: string,
-    input: { preset: string; overrides: { code: string; allowed: boolean }[] },
+    input: {
+      preset: string;
+      assistantEnabled?: boolean;
+      overrides: { code: string; allowed: boolean }[];
+    },
   ) =>
     apiRequest<MemberPermissions>(`stores/${storeId}/members/${memberId}/permissions`, {
       method: "PUT",

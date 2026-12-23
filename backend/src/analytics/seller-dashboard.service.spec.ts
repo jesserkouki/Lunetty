@@ -96,19 +96,23 @@ describe('SellerDashboardService', () => {
     const result = await service.getDashboard('manager-a', 'store-a', '30j');
 
     expect(result.indicateurs).toMatchObject({
-      chiffre_affaires_paye: '1234.567',
-      remboursements: '100.111',
-      flux_net: '1134.456',
-      ventes: 2,
-      commandes: 4,
-      commandes_a_preparer: 2,
-      quantite_disponible: 10,
-      quantite_reservee: 2,
-      marge: '250.500',
-      lignes_sans_cout: 1,
-      clients_total: 8,
-      nouveaux_clients: 3,
-      solde_du_total: '14.345',
+      revenue: {
+        chiffre_affaires_paye: '1234.567',
+        ventes: 2,
+      },
+      finance: {
+        remboursements: '100.111',
+        flux_net: '1134.456',
+        marge: '250.500',
+        lignes_sans_cout: 1,
+      },
+      orders: { commandes: 4, commandes_a_preparer: 2 },
+      stock: { quantite_disponible: 10, quantite_reservee: 2 },
+      customers: {
+        clients_total: 8,
+        nouveaux_clients: 3,
+        solde_du_total: '14.345',
+      },
     });
     expect(result.comparaison).toMatchObject({
       chiffre_affaires_paye: { precedent: '1000', variation_pct: '23.5' },
@@ -171,5 +175,57 @@ describe('SellerDashboardService', () => {
     );
     expect(prisma.magasin.findFirst).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not expose monetary dashboard fields to the default order and stock profile', async () => {
+    const rawResults: unknown[] = [
+      [{ current_start: new Date(), current_end: new Date(), previous_start: new Date(), previous_end: new Date(), current_start_day: '2026-12-01', current_end_day: '2026-12-31' }],
+      [
+        { periode: 'current', chiffre_affaires: '999999', remboursements: '999', ventes: 2, commandes: 4, commandes_a_preparer: 2, marge: '250', lignes_sans_cout: 1, nouveaux_clients: 3 },
+        { periode: 'previous', chiffre_affaires: '900000', remboursements: '100', ventes: 1, commandes: 2, commandes_a_preparer: 1, marge: '200', lignes_sans_cout: 0, nouveaux_clients: 1 },
+      ],
+      [{ jour: '2026-12-30', chiffre_affaires: '999999', remboursements: '999' }],
+      [{ id: 'low-id', nom: 'Monture', disponible: 2, montant: '999999' }],
+      [{ total: 1 }],
+      [{ id: 'out-id', nom: 'Lentilles', disponible: 0, montant: '999999' }],
+      [{ total: 1 }],
+      [{ id: 'dormant-id', nom: 'Monture dormante' }],
+      [{ id: 'stock-id', nom: 'Monture', quantite_vendue: 3, montant: '450.000' }],
+      [{ id: 'order-id', nom: 'Client', montant: '150.000', devise: 'TND' }],
+      [],
+      [{ total: 2 }],
+    ];
+    const tx = {
+      $queryRaw: jest.fn().mockImplementation(() => Promise.resolve(rawResults.shift())),
+      stock: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantite_disponible: 10, quantite_reservee: 2 } }) },
+      commande: { count: jest.fn().mockResolvedValue(2) },
+      clientMagasin: { count: jest.fn().mockResolvedValue(8) },
+    };
+    const prisma = {
+      magasin: { findFirst: jest.fn().mockResolvedValue({ fuseau_horaire: 'Africa/Tunis', devise: 'TND' }) },
+      $transaction: jest.fn((operation: (transaction: typeof tx) => Promise<unknown>) => operation(tx)),
+    };
+    const authorization = {
+      requirePermission: jest.fn().mockResolvedValue({ role: RoleMembre.EMPLOYE }),
+      effectivePermissions: jest.fn().mockReturnValue(new Set([
+        'dashboard.view',
+        'dashboard.view_orders',
+        'dashboard.view_stock',
+      ])),
+    };
+    const service = new SellerDashboardService(prisma as unknown as PrismaService, authorization as unknown as StoreAuthorizationService);
+
+    const result = await service.getDashboard('employee-id', 'store-a', '30j');
+    const serialized = JSON.stringify(result);
+    const forbiddenKeys = [
+      'montant', 'devise', 'chiffre_affaires', 'chiffre_affaires_paye',
+      'remboursements', 'flux_net', 'marge', 'prix', 'prix_achat',
+      'solde_du', 'solde_du_total', 'valeur', 'valeur_achat', 'valeur_vente',
+    ];
+    for (const key of forbiddenKeys) {
+      expect(serialized).not.toMatch(new RegExp(`"${key}"\\s*:`));
+    }
+    expect(serialized).not.toContain('999999');
+    expect(serialized).not.toContain('450.000');
   });
 });

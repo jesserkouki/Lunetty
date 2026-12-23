@@ -52,6 +52,7 @@ import {
   safeImageSearchError,
   stepLensPower,
 } from "./stock-creation-utils";
+import { stockUnitLabelForType, type StockArticleType } from "./stock-units";
 import {
   IconInventory,
   IconPlus,
@@ -241,6 +242,32 @@ export function OpticianInventory({
   canCreateStock = true,
   readOnly = false,
 }: OpticianInventoryProps) {
+  const stockUnitLabelForStockId = (stockId: string, plural = false) => {
+    const source =
+      remoteInventoryData && typeof remoteInventoryData === "object"
+        ? remoteInventoryData
+        : inventoryData;
+    const records =
+      source && typeof source === "object"
+        ? (source as Record<string, unknown>).data
+        : null;
+    const items = Array.isArray(records)
+      ? records
+      : source && typeof source === "object" && Array.isArray((source as Record<string, unknown>).items)
+        ? (source as Record<string, unknown>).items as unknown[]
+        : [];
+    const stock = items.find(
+      (item) =>
+        item &&
+        typeof item === "object" &&
+        String((item as Record<string, unknown>).id) === stockId,
+    ) as Record<string, unknown> | undefined;
+    const type = stock?.type_article;
+    return stockUnitLabelForType(
+      (typeof type === "string" ? type : "MONTURE") as StockArticleType,
+      plural,
+    );
+  };
   const [searchTerm, setSearchTerm] = useState("");
   const [inventoryPage, setInventoryPage] = useState(1);
   const [inventoryBrandFilter, setInventoryBrandFilter] = useState("");
@@ -338,6 +365,7 @@ export function OpticianInventory({
     brand: "",
     model: "",
     color: "",
+    supplyDays: "",
   });
   const [identityEditError, setIdentityEditError] = useState("");
   const [identityEditSaving, setIdentityEditSaving] = useState(false);
@@ -508,6 +536,9 @@ export function OpticianInventory({
   const [rightPower, setRightPower] = useState("");
   const [leftPower, setLeftPower] = useState("");
   const [frameBrandReference, setFrameBrandReference] = useState("");
+  const [boxContent, setBoxContent] = useState("");
+  const [lensWearType, setLensWearType] = useState("");
+  const [lensSupplyDays, setLensSupplyDays] = useState("");
   const [referenceScanError, setReferenceScanError] = useState("");
   const [scanningReference, setScanningReference] = useState(false);
   const referenceImageInput = useRef<HTMLInputElement>(null);
@@ -1789,6 +1820,7 @@ export function OpticianInventory({
         frameBridge ||
         frameTemple ||
         frameSize ||
+        lensSupplyDays ||
         rightPower ||
         leftPower ||
         frameImageFile ||
@@ -1854,6 +1886,21 @@ export function OpticianInventory({
       const created = await onCreateStock({
         emplacement_id: selectedLocationId,
         type_article: articleType,
+        unite_stock:
+          articleType === "VERRE_VUE"
+            ? "PAIRE"
+            : articleType === "LENTILLE"
+              ? "BOITE"
+              : "PIECE",
+        ...(articleType === "LENTILLE" && boxContent
+          ? { contenance_boite: Number(boxContent) }
+          : {}),
+        ...(articleType === "LENTILLE" && lensWearType
+          ? { port_lentilles: lensWearType }
+          : {}),
+        ...(articleType === "LENTILLE" && lensSupplyDays
+          ? { duree_approvisionnement_lentilles_jours: Number(lensSupplyDays) }
+          : {}),
         ...(isLensItem
           ? {
               conception_verre: lensDesign,
@@ -1934,6 +1981,7 @@ export function OpticianInventory({
       setCatalogueError("");
       setSellingPrice("");
       setPurchasePrice("");
+      setLensSupplyDays("");
       setStockSubmitError("");
       creationRequestId.current = null;
       if (createAnother) {
@@ -2407,6 +2455,7 @@ export function OpticianInventory({
       brand: String(item.marque ?? catalogueProduct.brand ?? ""),
       model: String(item.modele ?? catalogueProduct.model ?? ""),
       color: String(item.couleur ?? ""),
+      supplyDays: String(item.duree_approvisionnement_lentilles_jours ?? ""),
     });
     setIdentityEditError("");
     setIdentityEditStock(item);
@@ -2418,9 +2467,16 @@ export function OpticianInventory({
     setIdentityEditError("");
     try {
       await onUpdateStock(String(identityEditStock.id), {
-        marque: identityDraft.brand.trim() || null,
-        modele: identityDraft.model.trim() || null,
-        couleur: identityDraft.color.trim() || null,
+        ...(identityEditStock.type_article === "LENTILLE"
+          ? {
+              duree_approvisionnement_lentilles_jours:
+                identityDraft.supplyDays === "" ? null : Number(identityDraft.supplyDays),
+            }
+          : {
+              marque: identityDraft.brand.trim() || null,
+              modele: identityDraft.model.trim() || null,
+              couleur: identityDraft.color.trim() || null,
+            }),
       });
       flashStockRow(String(identityEditStock.id));
       setIdentityEditStock(null);
@@ -2591,15 +2647,15 @@ export function OpticianInventory({
         >
           <span>Références</span>
           <strong>{summaryReferences || "Aucun article"}</strong>
-          <small>{summaryUnits} unités · {summaryReserved} réservées</small>
+          <small>{summaryUnits} articles · {summaryReserved} réservés</small>
         </button>
         <button
           className="inventory-kpi-card"
           type="button"
           onClick={resetInventoryFilters}
-          aria-label="Afficher les unités en stock"
+          aria-label="Afficher les articles en stock"
         >
-          <span>Unités en stock</span>
+          <span>Articles en stock</span>
           <strong>{summaryUnits || "—"}</strong>
           <small>Stock physique toutes lignes confondues</small>
         </button>
@@ -3223,7 +3279,7 @@ export function OpticianInventory({
                         {groupChanged && (
                           <tr className="inventory-group-heading">
                             <th colSpan={inventoryColumnSpan} scope="rowgroup">
-                              {groupLabel}<span>{groupTotal} unités</span>
+                              {groupLabel}<span>{groupTotal} articles</span>
                             </th>
                           </tr>
                         )}
@@ -3319,6 +3375,19 @@ export function OpticianInventory({
                                 <>
                                   <span className="inventory-brand">{title}</span>
                                   <strong className="inventory-model">{reference}</strong>
+                                  {item.type_article === "LENTILLE" && (
+                                    <button
+                                      className="inventory-complete-link"
+                                      type="button"
+                                      disabled={readOnly}
+                                      onClick={() => startIdentityEdit(item)}
+                                    >
+                                      Durée d’approvisionnement :{" "}
+                                      {item.duree_approvisionnement_lentilles_jours
+                                        ? `${String(item.duree_approvisionnement_lentilles_jours)} jours`
+                                        : "non renseignée"}
+                                    </button>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -3371,7 +3440,7 @@ export function OpticianInventory({
                               <strong className="inventory-available">{available}</strong>
                               <span>Disponible</span>
                               <small>En stock {physicalQty} · Réservé {reserved}</small>
-                              <div className={`inventory-stock-meter ${isOut ? "out" : isLow ? "low" : "ok"}`} role="img" aria-label={`${available} unités disponibles par rapport au seuil ${threshold}`}>
+                              <div className={`inventory-stock-meter ${isOut ? "out" : isLow ? "low" : "ok"}`} role="img" aria-label={`${available} unités de gestion disponibles par rapport au seuil ${threshold}`}>
                                 <span style={{ width: `${threshold > 0 ? Math.max(0, Math.min(100, available / threshold * 100)) : available > 0 ? 100 : 0}%` }} />
                               </div>
                             </div>
@@ -3459,13 +3528,13 @@ export function OpticianInventory({
                                         return (
                                           <li key={String(order?.id ?? reservationIndex)}>
                                             <span>Commande {String(order?.numero_commande ?? "—")}</span>
-                                            <span>{String(line.quantite ?? 0)} unité(s) · {statusLabels[String(order?.statut ?? "")] ?? "Active"}</span>
+                                            <span>{String(line.quantite ?? 0)} {stockUnitLabelForStockId(id, Number(line.quantite ?? 0) !== 1)} · {statusLabels[String(order?.statut ?? "")] ?? "Active"}</span>
                                           </li>
                                         );
                                       })}
                                     </ul>
                                   ) : (
-                                    <p>{reserved} unité(s) réservée(s), sans commande active associée.</p>
+                                    <p>{reserved} {stockUnitLabelForStockId(id, reserved !== 1)} réservée(s), sans commande active associée.</p>
                                   )}
                                 </div>
                               </div>
@@ -3779,7 +3848,7 @@ export function OpticianInventory({
                         receivedQuantity: movQty,
                       });
                       setReceiptUndoError("");
-                      setReceiptToast(`Réception de ${movQty} unité(s) enregistrée.`);
+                      setReceiptToast(`Réception de ${movQty} ${stockUnitLabelForStockId(movementModal.stockId, movQty !== 1)} enregistrée.`);
                       receiptUndoTimer.current = window.setTimeout(() => {
                         setReceiptUndo(null);
                         setReceiptToast("");
@@ -3842,7 +3911,7 @@ export function OpticianInventory({
               <div className="opt-stock-current-bar">
                 <span>Disponible / réservé :</span>
                 <strong>
-                  {historyModal.available} / {historyModal.reserved} unités
+                  {historyModal.available} / {historyModal.reserved} {stockUnitLabelForStockId(historyModal.stockId, (historyModal.available + historyModal.reserved) !== 1)}
                 </strong>
               </div>
               <div className="opt-history-list">
@@ -4935,22 +5004,58 @@ export function OpticianInventory({
               </div>
 
               {articleType === "LENTILLE" && (
-                <div className="field">
-                  <span>Marque ou référence de lentille</span>
-                  <input
-                    ref={firstStockFormInput}
-                    id="stock-contact-reference"
-                    aria-label="Marque ou référence de lentille"
-                    value={frameBrandReference}
-                    onChange={(event) => setFrameBrandReference(event.target.value)}
-                    maxLength={160}
-                    required
-                    aria-required="true"
-                    aria-describedby={!frameBrandReference.trim() ? "stock-frame-reference-error" : undefined}
-                    placeholder="Marque ou référence"
-                  />
-                  {!frameBrandReference.trim() && <small id="stock-frame-reference-error" className="error-message" role="status">La marque ou référence est obligatoire.</small>}
-                </div>
+                <>
+                  <div className="field">
+                    <span>Marque ou référence de lentille</span>
+                    <input
+                      ref={firstStockFormInput}
+                      id="stock-contact-reference"
+                      aria-label="Marque ou référence de lentille"
+                      value={frameBrandReference}
+                      onChange={(event) => setFrameBrandReference(event.target.value)}
+                      maxLength={160}
+                      required
+                      aria-required="true"
+                      aria-describedby={!frameBrandReference.trim() ? "stock-frame-reference-error" : undefined}
+                      placeholder="Marque ou référence"
+                    />
+                    {!frameBrandReference.trim() && <small id="stock-frame-reference-error" className="error-message" role="status">La marque ou référence est obligatoire.</small>}
+                  </div>
+                  <div className="field">
+                    <span>Contenance de la boîte (facultatif)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={boxContent}
+                      onChange={(event) => setBoxContent(event.target.value)}
+                      placeholder="Nombre de lentilles"
+                    />
+                  </div>
+                  <div className="field">
+                    <span>Type de port (facultatif)</span>
+                    <select value={lensWearType} onChange={(event) => setLensWearType(event.target.value)}>
+                      <option value="">Non renseigné</option>
+                      <option value="JOURNALIER">Journalier</option>
+                      <option value="MENSUEL">Mensuel</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <span>Durée d’approvisionnement (jours)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={730}
+                      step={1}
+                      value={lensSupplyDays}
+                      onChange={(event) => setLensSupplyDays(event.target.value)}
+                      placeholder="Durée du produit acheté"
+                    />
+                    <small>
+                      Utilisée pour planifier les rappels, sans déduction médicale.
+                    </small>
+                  </div>
+                </>
               )}
 
               {articleType === "VERRE_VUE" || articleType === "VERRE_SOLEIL" ? (
@@ -4985,7 +5090,7 @@ export function OpticianInventory({
                       aria-required="true"
                       aria-invalid={!rightPower.trim() || !isValidLensPower(rightPower)}
                       aria-describedby={!isValidLensPower(rightPower) ? "stock-power-right-error" : undefined}
-                      value={rightPower ? formatInventoryPower(rightPower) : ""}
+                      value={rightPower}
                       onChange={(event) => setRightPower(event.target.value.replace(/[−]/g, "-").replace(",", ".").replace(/[^0-9+.-]/g, ""))}
                       placeholder="+0,50"
                     />
@@ -5006,7 +5111,7 @@ export function OpticianInventory({
                       aria-required="true"
                       aria-invalid={!leftPower.trim() || !isValidLensPower(leftPower)}
                       aria-describedby={!isValidLensPower(leftPower) ? "stock-power-left-error" : undefined}
-                      value={leftPower ? formatInventoryPower(leftPower) : ""}
+                      value={leftPower}
                       onChange={(event) => setLeftPower(event.target.value.replace(/[−]/g, "-").replace(",", ".").replace(/[^0-9+.-]/g, ""))}
                       placeholder="−1,25"
                     />
@@ -5347,10 +5452,12 @@ export function OpticianInventory({
               ) : null}
 
               <div className="field">
-                <span>Prix de vente unitaire (TND) *</span>
+                <span>
+                  Prix de vente ({stockUnitLabelForType(articleType as StockArticleType)}) (TND) * — affiché au client
+                </span>
                 <input
                   id="stock-selling-price"
-                  aria-label="Prix de vente unitaire en TND"
+                  aria-label={`Prix de vente par ${stockUnitLabelForType(articleType as StockArticleType)} en TND`}
                   type="text"
                   inputMode="decimal"
                   value={sellingPrice}
@@ -5360,7 +5467,9 @@ export function OpticianInventory({
                   aria-invalid={!isSellingPriceValid}
                   aria-describedby={!isSellingPriceValid ? "stock-selling-price-error" : undefined}
                 />
-                <small>Prix d’une unité, dans la devise de la boutique.</small>
+                <small>
+                  Prix d’une {stockUnitLabelForType(articleType as StockArticleType)}, en TND.
+                </small>
                 {!sellingPrice && (
                   <small id="stock-selling-price-error" className="error-message" role="status">
                     Le prix de vente est obligatoire.
@@ -5374,9 +5483,11 @@ export function OpticianInventory({
               </div>
 
               <div className="field">
-                <span>Prix d’achat unitaire (TND)</span>
+                <span>
+                  Prix d’achat ({stockUnitLabelForType(articleType as StockArticleType)}) (TND) — visible par vous seulement
+                </span>
                 <input
-                  aria-label="Prix d’achat unitaire en TND"
+                  aria-label={`Prix d’achat par ${stockUnitLabelForType(articleType as StockArticleType)} en TND`}
                   type="text"
                   inputMode="decimal"
                   value={purchasePrice}
@@ -5391,10 +5502,13 @@ export function OpticianInventory({
               </div>
               {marginPreview && (
                 <div className="inventory-live-margin" aria-live="polite">
-                  <span>Marge estimée</span>
+                  <span>Marge par {stockUnitLabelForType(articleType as StockArticleType)}</span>
                   <strong>{marginPreview.amount}</strong>
                   <small>{marginPreview.percent} du prix de vente</small>
                 </div>
+              )}
+              {!marginPreview && (
+                <p className="muted">Marge non calculable : renseignez le prix d’achat.</p>
               )}
 
               <div className="field">
@@ -5797,7 +5911,9 @@ export function OpticianInventory({
               </div>
 
               <div className="field">
-                <span>Quantité de départ</span>
+                <span>
+                  Quantité de départ ({stockUnitLabelForType(articleType as StockArticleType, true)})
+                </span>
                 <div className="inventory-number-stepper">
                   <button type="button" aria-label="Diminuer la quantité" onClick={() => setInitialQty((value) => Math.max(0, value - 1))}>−</button>
                   <input
@@ -5815,7 +5931,9 @@ export function OpticianInventory({
               </div>
 
               <div className="field">
-                <span>Seuil de réapprovisionnement (alerte)</span>
+                <span>
+                  Seuil de réapprovisionnement ({stockUnitLabelForType(articleType as StockArticleType, true)})
+                </span>
                 <div className="inventory-number-stepper">
                   <button type="button" aria-label="Diminuer le seuil" onClick={() => setInitialThreshold((value) => Math.max(0, value - 1))}>−</button>
                   <input
@@ -6461,8 +6579,16 @@ export function OpticianInventory({
               <div className="opt-modal-title-wrap">
                 <div className="opt-icon-bubble"><Pencil size={18} /></div>
                 <div>
-                  <h3 id="inventory-identity-edit-title">Compléter l’article</h3>
-                  <p className="opt-modal-sub">Renseignez les informations manquantes de cette monture.</p>
+                  <h3 id="inventory-identity-edit-title">
+                    {identityEditStock.type_article === "LENTILLE"
+                      ? "Durée d’approvisionnement"
+                      : "Compléter l’article"}
+                  </h3>
+                  <p className="opt-modal-sub">
+                    {identityEditStock.type_article === "LENTILLE"
+                      ? "Renseignez la durée d’approvisionnement de cet article."
+                      : "Renseignez les informations manquantes de cette monture."}
+                  </p>
                 </div>
               </div>
               <button
@@ -6475,6 +6601,26 @@ export function OpticianInventory({
               </button>
             </div>
             <div className="opt-modal-body">
+              {identityEditStock.type_article === "LENTILLE" ? (
+                <label className="field">
+                  <span>Durée d’approvisionnement (jours)</span>
+                  <input
+                    autoFocus
+                    type="number"
+                    min={1}
+                    max={730}
+                    step={1}
+                    value={identityDraft.supplyDays}
+                    onChange={(event) =>
+                      setIdentityDraft((current) => ({
+                        ...current,
+                        supplyDays: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+              ) : (
+                <>
               <label className="field">
                 <span>Marque</span>
                 <input
@@ -6492,6 +6638,8 @@ export function OpticianInventory({
                   onChange={(event) => setIdentityDraft((current) => ({ ...current, model: event.target.value }))}
                 />
               </label>
+                </>
+              )}
               <label className="field">
                 <span>Couleur</span>
                 <input

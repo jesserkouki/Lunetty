@@ -47,6 +47,14 @@ export class StoresController {
     return this.stores.list(pagination);
   }
 
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Get('owned')
+  @ApiOperation({ summary: 'List all stores owned by the authenticated user' })
+  owned(@CurrentUser() user: AuthenticatedRequest['user']) {
+    return this.stores.owned(user.id);
+  }
+
   @Get(':storeId')
   @ApiOperation({ summary: 'Get an active public store' })
   @ApiParam({ name: 'storeId', format: 'uuid' })
@@ -170,6 +178,18 @@ export class StoresController {
 
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
+  @Post(':storeId/reactivate')
+  @ApiOperation({ summary: 'Reactivate a closed store as its owner' })
+  @ApiParam({ name: 'storeId', format: 'uuid' })
+  reactivate(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+  ) {
+    return this.stores.reactivate(user.id, storeId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @Get(':storeId/members')
   @ApiOperation({ summary: 'List members of a store you manage' })
   @ApiParam({ name: 'storeId', format: 'uuid' })
@@ -210,6 +230,21 @@ export class StoresController {
     @Body() input: UpdateStoreMemberDto,
   ) {
     return this.stores.updateMember(user.id, storeId, memberId, input);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Post(':storeId/members/:memberId/reset-access')
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Reset a collaborator login as store owner' })
+  @ApiParam({ name: 'storeId', format: 'uuid' })
+  @ApiParam({ name: 'memberId', format: 'uuid' })
+  resetMemberAccess(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+  ) {
+    return this.stores.resetMemberAccess(user.id, storeId, memberId);
   }
 
   @UseGuards(JwtAuthGuard)

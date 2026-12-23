@@ -141,6 +141,23 @@ describe('StorefrontProductsService', () => {
         },
       ],
     });
+    expect(Object.keys(result)).toEqual([
+      'id',
+      'storeId',
+      'title',
+      'description',
+      'category',
+      'color',
+      'condition',
+      'price',
+      'originalPrice',
+      'currency',
+      'publishedAt',
+      'media',
+    ]);
+    expect(result).not.toHaveProperty('quantite_disponible');
+    expect(result).not.toHaveProperty('prix_achat');
+    expect(result).not.toHaveProperty('emplacement_id');
   });
 
   it('rejects an original price that is not greater than the sale price', async () => {

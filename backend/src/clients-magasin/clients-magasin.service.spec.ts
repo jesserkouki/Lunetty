@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { SourceClientMagasin } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
@@ -7,6 +7,42 @@ import { ClientsMagasinService } from './clients-magasin.service';
 import { ClientsMagasinQueryDto } from './dto/clients-magasin-query.dto';
 
 describe('ClientsMagasinService', () => {
+  it('requires the dedicated health-data permission before reading prescriptions', async () => {
+    const authorization = {
+      requirePermission: jest
+        .fn()
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new ForbiddenException()),
+    };
+    const prisma = {
+      $transaction: jest.fn(),
+      ordonnance: { findMany: jest.fn() },
+    };
+    const service = new ClientsMagasinService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      {} as AuditService,
+    );
+
+    await expect(
+      service.listPrescriptions('staff-id', 'store-id', 'client-id'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(authorization.requirePermission).toHaveBeenNthCalledWith(
+      1,
+      'staff-id',
+      'store-id',
+      'clients.read',
+    );
+    expect(authorization.requirePermission).toHaveBeenNthCalledWith(
+      2,
+      'staff-id',
+      'store-id',
+      'inventory.view_prescription_data',
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.ordonnance.findMany).not.toHaveBeenCalled();
+  });
+
   it('scopes the client list to the authorized store', async () => {
     const tx = {
       clientMagasin: {

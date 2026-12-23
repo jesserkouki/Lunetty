@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  Prisma,
   RoleMembre,
   StatutAdhesion,
   StatutDemandeVendeur,
@@ -14,6 +15,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
 import { createStoreSlug } from '../stores/store-slug';
+import { assertCanCreateOwnedStore } from '../stores/store-owner-create.guard';
 
 const DOCUMENT_KEY_PATTERN = /^[a-f0-9]{32}\.(?:pdf|jpg|png)$/;
 
@@ -119,6 +121,12 @@ export class VendorApplicationsService {
           adresse_region: true,
           adresse_code_postal: true,
           utilisateur_id: true,
+          utilisateur: {
+            select: {
+              offre_vendeur_id: true,
+              offre_vendeur_snapshot: true,
+            },
+          },
         },
       });
       if (!application) {
@@ -130,12 +138,24 @@ export class VendorApplicationsService {
 
       let magasinId: string | null = null;
       if (input.status === 'APPROVED') {
+        await assertCanCreateOwnedStore(
+          transaction,
+          application.utilisateur_id,
+        );
         const slug = createStoreSlug(application.nom_magasin);
         const store = await transaction.magasin.create({
           data: {
             nom: application.nom_magasin,
             slug,
             statut: StatutMagasin.ACTIVE,
+            offre_vendeur_id: application.utilisateur.offre_vendeur_id,
+            offre_vendeur_snapshot:
+              application.utilisateur.offre_vendeur_snapshot &&
+              typeof application.utilisateur.offre_vendeur_snapshot === 'object' &&
+              !Array.isArray(application.utilisateur.offre_vendeur_snapshot)
+                ? (application.utilisateur
+                    .offre_vendeur_snapshot as Prisma.InputJsonValue)
+                : Prisma.JsonNull,
           },
           select: { id: true },
         });

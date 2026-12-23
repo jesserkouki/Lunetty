@@ -33,7 +33,9 @@ export type NewClient = {
   telephone: string;
   email: string;
   date_naissance: string;
+  adresse_ligne: string;
   adresse_ville: string;
+  identifiant_fiscal: string;
   numero_cnam: string;
   mutuelle: string;
   notes: string;
@@ -53,7 +55,9 @@ const EMPTY_NEW_CLIENT: NewClient = {
   telephone: "",
   email: "",
   date_naissance: "",
+  adresse_ligne: "",
   adresse_ville: "",
+  identifiant_fiscal: "",
   numero_cnam: "",
   mutuelle: "",
   notes: "",
@@ -138,6 +142,13 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
   const [internalNotes, setInternalNotes] = useState<string | null>(null);
   const [detailError, setDetailError] = useState("");
   const [linkNotice, setLinkNotice] = useState("");
+  const [billingDraft, setBillingDraft] = useState<{
+    clientId: string;
+    addressLine: string;
+    city: string;
+    fiscalId: string;
+  } | null>(null);
+  const [billingDetailsPending, setBillingDetailsPending] = useState(false);
 
   const data = isRecord(props.customersData) ? props.customersData : {};
   const customers = Array.isArray(data.data)
@@ -148,6 +159,15 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
   const clientId = props.resourceId ?? "";
   const liveClientErrors = validateNewClient(newClient);
   const clientFormValid = Object.keys(liveClientErrors).length === 0;
+  const currentBillingDraft =
+    billingDraft?.clientId === clientId
+      ? billingDraft
+      : {
+          clientId,
+          addressLine: stringValue(data.adresse_ligne),
+          city: stringValue(data.adresse_ville),
+          fiscalId: stringValue(data.identifiant_fiscal),
+        };
 
   useEffect(() => {
     if (!createOpen) return;
@@ -264,7 +284,9 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
         telephone: `+216 ${formatPhoneDigits(newClient.telephone)}`,
         email: newClient.email.trim() || undefined,
         date_naissance: newClient.date_naissance || undefined,
+        adresse_ligne: newClient.adresse_ligne.trim() || undefined,
         adresse_ville: newClient.adresse_ville.trim() || undefined,
+        identifiant_fiscal: newClient.identifiant_fiscal.trim() || undefined,
         numero_cnam: newClient.numero_cnam.trim() || undefined,
         mutuelle: newClient.mutuelle.trim() || undefined,
         notes: newClient.notes.trim() || undefined,
@@ -496,7 +518,69 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
                 <p>{stringValue(data.email) || "E-mail non renseigné"}</p>
                 <p>{phone || "Téléphone non renseigné"}</p>
                 <p>{[data.adresse_ligne, data.adresse_ville].filter(Boolean).join(", ") || "Adresse non renseignée"}</p>
+                <p>Matricule fiscal : {stringValue(data.identifiant_fiscal) || "Non renseigné (facultatif, selon confirmation comptable)"}</p>
                 <p>Date de naissance : {formatDateOnly(data.date_naissance)}</p>
+                <div className="opt-client-billing-details">
+                  <label className="field">
+                    Adresse de facturation
+                    <input
+                      value={currentBillingDraft.addressLine}
+                      onChange={(event) =>
+                        setBillingDraft({
+                          ...currentBillingDraft,
+                          addressLine: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    Ville
+                    <input
+                      value={currentBillingDraft.city}
+                      onChange={(event) =>
+                        setBillingDraft({
+                          ...currentBillingDraft,
+                          city: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    Matricule fiscal client (facultatif)
+                    <input
+                      value={currentBillingDraft.fiscalId}
+                      onChange={(event) =>
+                        setBillingDraft({
+                          ...currentBillingDraft,
+                          fiscalId: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <button
+                    className="button secondary small"
+                    disabled={billingDetailsPending}
+                    onClick={async () => {
+                      setBillingDetailsPending(true);
+                      setDetailError("");
+                      try {
+                        await props.onUpdateClient(clientId, {
+                          adresse_ligne: currentBillingDraft.addressLine,
+                          adresse_ville: currentBillingDraft.city,
+                          identifiant_fiscal: currentBillingDraft.fiscalId,
+                        });
+                        setLinkNotice("Informations de facturation enregistrées.");
+                      } catch (reason) {
+                        setDetailError(errorMessage(reason));
+                      } finally {
+                        setBillingDetailsPending(false);
+                      }
+                    }}
+                    type="button"
+                  >
+                    {billingDetailsPending ? "Enregistrement…" : "Enregistrer les informations de facturation"}
+                  </button>
+                </div>
                 {phone && <a className="button secondary small" href={`tel:${encodeURIComponent(phone)}`}>Appeler</a>}
                         {phone && hasCommunicationConsent ? (
                   <a
@@ -1003,6 +1087,18 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
                     </span>
                   </label>
                   <label className="opt-client-field">
+                    <span>Adresse</span>
+                    <span className="opt-client-input-with-icon">
+                      <MapPin aria-hidden="true" className="opt-client-input-icon" size={18} />
+                      <input
+                        autoComplete="street-address"
+                        maxLength={255}
+                        onChange={(event) => updateNewClientField("adresse_ligne", event.target.value)}
+                        value={newClient.adresse_ligne}
+                      />
+                    </span>
+                  </label>
+                  <label className="opt-client-field">
                     <span>Ville</span>
                     <span className="opt-client-input-with-icon">
                       <MapPin aria-hidden="true" className="opt-client-input-icon" size={18} />
@@ -1013,6 +1109,14 @@ export function OpticianCustomers(props: OpticianCustomersProps) {
                         value={newClient.adresse_ville}
                       />
                     </span>
+                  </label>
+                  <label className="opt-client-field">
+                    <span>Matricule fiscal client (facultatif)</span>
+                    <input
+                      maxLength={100}
+                      onChange={(event) => updateNewClientField("identifiant_fiscal", event.target.value)}
+                      value={newClient.identifiant_fiscal}
+                    />
                   </label>
                   <div className="opt-client-name-fields">
                     <label className="opt-client-field">

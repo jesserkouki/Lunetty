@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -17,10 +18,198 @@ import {
   IconArrowRight,
 } from "../ui/Icons";
 import { getOrderStatusTransitions } from "./order-status-transitions";
+import {
+  isValidPositiveTndPrice,
+  normalizeTndPrice,
+} from "./tnd-price";
+
+type DraftCounterOrderLine = {
+  stock: Record<string, unknown>;
+  quantity: number;
+  clientFrame?: {
+    nom: string;
+    marque: string;
+    modele: string;
+    reference: string;
+    prix_vente: string;
+  };
+};
+
+type CounterLensEye = "DROIT" | "GAUCHE";
+
+type CounterLensTechnicalOptions = {
+  conception_verre: string;
+  traitement_verre: string;
+  materiau: string;
+  indice_refraction: string;
+};
+
+type CounterLensSelection = {
+  stock: Record<string, unknown>;
+  options: CounterLensTechnicalOptions;
+};
+
+const EMPTY_LENS_OPTIONS: CounterLensTechnicalOptions = {
+  conception_verre: "",
+  traitement_verre: "",
+  materiau: "",
+  indice_refraction: "",
+};
+
+function lensOptionsFromStock(
+  stock: Record<string, unknown>,
+): CounterLensTechnicalOptions {
+  return {
+    conception_verre:
+      typeof stock.conception_verre === "string"
+        ? stock.conception_verre
+        : EMPTY_LENS_OPTIONS.conception_verre,
+    traitement_verre:
+      typeof stock.traitement_verre === "string"
+        ? stock.traitement_verre
+        : EMPTY_LENS_OPTIONS.traitement_verre,
+    materiau:
+      typeof stock.materiau === "string"
+        ? stock.materiau
+        : EMPTY_LENS_OPTIONS.materiau,
+    indice_refraction:
+      stock.indice_refraction !== null &&
+      stock.indice_refraction !== undefined
+        ? String(stock.indice_refraction)
+        : EMPTY_LENS_OPTIONS.indice_refraction,
+  };
+}
+
+export function buildCounterOrderItems(
+  orderLines: DraftCounterOrderLine[],
+  rightLens: CounterLensSelection | null,
+  leftLens: CounterLensSelection | null,
+) {
+  const nonLensItems = orderLines
+    .filter((line) => line.stock.type_article !== "VERRE_VUE")
+    .map(({ stock, quantity, clientFrame }) =>
+      clientFrame
+        ? {
+            quantite: 1,
+            monture_apportee: {
+              nom: clientFrame.nom,
+              prix_vente: clientFrame.prix_vente,
+              ...(clientFrame.marque.trim()
+                ? { marque: clientFrame.marque.trim() }
+                : {}),
+              ...(clientFrame.modele.trim()
+                ? { modele: clientFrame.modele.trim() }
+                : {}),
+              ...(clientFrame.reference.trim()
+                ? { reference: clientFrame.reference.trim() }
+                : {}),
+            },
+          }
+        : {
+            stock_id: typeof stock.id === "string" ? stock.id : "",
+            quantite: quantity,
+          },
+    );
+  const groupedLenses = new Map<
+    string,
+    {
+      stock_id: string;
+      quantite: number;
+      cotes: CounterLensEye[];
+      options_techniques_verre: {
+        yeux: Array<Record<string, string | number>>;
+      };
+    }
+  >();
+  for (const [cote, selection] of [
+    ["DROIT", rightLens],
+    ["GAUCHE", leftLens],
+  ] as const) {
+    if (!selection || typeof selection.stock.id !== "string") continue;
+    const stockId = selection.stock.id;
+    const item = groupedLenses.get(stockId) ?? {
+      stock_id: stockId,
+      quantite: 0,
+      cotes: [],
+      options_techniques_verre: { yeux: [] },
+    };
+    item.quantite += 1;
+    item.cotes.push(cote);
+    item.options_techniques_verre.yeux.push({
+      cote,
+      ...(selection.options.conception_verre
+        ? { conception_verre: selection.options.conception_verre }
+        : {}),
+      ...(selection.options.traitement_verre
+        ? { traitement_verre: selection.options.traitement_verre }
+        : {}),
+      ...(selection.options.materiau
+        ? { materiau: selection.options.materiau }
+        : {}),
+      ...(selection.options.indice_refraction
+        ? { indice_refraction: Number(selection.options.indice_refraction) }
+        : {}),
+    });
+    groupedLenses.set(stockId, item);
+  }
+  return [
+    ...nonLensItems,
+    ...[...groupedLenses.values()].map((item) => ({
+      ...item,
+      options_techniques_verre: {
+        yeux: item.options_techniques_verre.yeux,
+      },
+    })),
+  ];
+}
+
+export function getPrescriptionWarnings(
+  prescription: Record<string, unknown>,
+  warningMonths: number,
+  now = new Date(),
+) {
+  const warnings: string[] = [];
+  const prescribedAt =
+    typeof prescription.prescrit_le === "string" &&
+    /^\d{4}-\d{2}-\d{2}/.test(prescription.prescrit_le)
+      ? new Date(`${prescription.prescrit_le.slice(0, 10)}T00:00:00.000Z`)
+      : null;
+  if (!prescribedAt || Number.isNaN(prescribedAt.getTime())) {
+    warnings.push("DATE_MANQUANTE");
+  } else {
+    const cutoff = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    const day = cutoff.getUTCDate();
+    cutoff.setUTCDate(1);
+    cutoff.setUTCMonth(cutoff.getUTCMonth() - warningMonths);
+    const lastDay = new Date(
+      Date.UTC(cutoff.getUTCFullYear(), cutoff.getUTCMonth() + 1, 0),
+    ).getUTCDate();
+    cutoff.setUTCDate(Math.min(day, lastDay));
+    if (prescribedAt < cutoff) warnings.push("ANCIENNE");
+  }
+  const expiresAt =
+    typeof prescription.expire_le === "string" &&
+    /^\d{4}-\d{2}-\d{2}/.test(prescription.expire_le)
+      ? new Date(`${prescription.expire_le.slice(0, 10)}T00:00:00.000Z`)
+      : null;
+  const today = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  if (expiresAt && !Number.isNaN(expiresAt.getTime()) && expiresAt < today) {
+    warnings.push("EXPIREE");
+  }
+  return warnings;
+}
 
 interface OpticianOrdersProps {
   ordersData: unknown;
   orderDetailData?: unknown;
+  invoiceData?: unknown;
+  canIssueInvoices?: boolean;
+  onIssueInvoice?: (orderId: string) => Promise<unknown>;
+  onDownloadInvoice?: (invoiceId: string) => Promise<Blob>;
   resourceId?: string;
   storeId?: string;
   isLoading: boolean;
@@ -51,6 +240,43 @@ interface OpticianOrdersProps {
   onLoadClient: (clientId: string) => Promise<unknown>;
   onSearchInventory: (query: string, signal?: AbortSignal) => Promise<unknown>;
   onCreateQuickClient: (input: Record<string, unknown>) => Promise<unknown>;
+  canCreateStock: boolean;
+  onLoadInventoryLocations: () => Promise<unknown>;
+  onCreateQuickStock: (input: Record<string, unknown>) => Promise<unknown>;
+  canViewPrescriptionData?: boolean;
+  canConfigurePrescriptionWarning?: boolean;
+  onLoadClientPrescriptions?: (clientId: string) => Promise<unknown>;
+  onLoadPrescriptionWarningMonths?: () => Promise<unknown>;
+  onSavePrescriptionWarningMonths?: (months: number) => Promise<unknown>;
+}
+
+export function buildQuickStockInput(
+  stock: {
+    type_article: string;
+    emplacement_id: string;
+    marque: string;
+    modele: string;
+    reference: string;
+    prix_vente: string;
+  },
+  creationRequestId: string,
+): Record<string, unknown> {
+  return {
+    creationRequestId,
+    emplacement_id: stock.emplacement_id,
+    type_article: stock.type_article,
+    quantite_disponible: 0,
+    seuil_reapprovisionnement: 0,
+    prix_vente: stock.prix_vente,
+    ...(stock.marque.trim() ? { marque: stock.marque.trim() } : {}),
+    ...(stock.modele.trim() ? { modele: stock.modele.trim() } : {}),
+    ...(stock.reference.trim()
+      ? {
+          reference: stock.reference.trim(),
+          marque_reference: stock.reference.trim(),
+        }
+      : {}),
+  };
 }
 
 export function highlightOrderSearch(value: string, query: string): ReactNode {
@@ -209,6 +435,10 @@ function orderItemTypeLabel(value: unknown): string {
 export function OpticianOrders({
   ordersData,
   orderDetailData,
+  invoiceData,
+  canIssueInvoices = false,
+  onIssueInvoice,
+  onDownloadInvoice,
   resourceId,
   isLoading,
   filters,
@@ -221,6 +451,14 @@ export function OpticianOrders({
   onLoadClient,
   onSearchInventory,
   onCreateQuickClient,
+  canCreateStock,
+  onLoadInventoryLocations,
+  onCreateQuickStock,
+  canViewPrescriptionData = false,
+  canConfigurePrescriptionWarning = false,
+  onLoadClientPrescriptions,
+  onLoadPrescriptionWarningMonths,
+  onSavePrescriptionWarningMonths,
 }: OpticianOrdersProps) {
   const [modalOrderId, setModalOrderId] = useState<string | null>(null);
   const [targetOrderRef, setTargetOrderRef] = useState<string>("");
@@ -228,6 +466,11 @@ export function OpticianOrders({
   const [targetStatus, setTargetStatus] = useState<string>("");
   const [targetNote, setTargetNote] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
+  const [issuedInvoice, setIssuedInvoice] = useState<{
+    orderId: string;
+    invoice: Record<string, unknown>;
+  } | null>(null);
+  const [invoiceActionError, setInvoiceActionError] = useState("");
   const [searchInput, setSearchInput] = useState({
     source: filters.search,
     value: filters.search,
@@ -248,9 +491,44 @@ export function OpticianOrders({
   const [inventorySearchError, setInventorySearchError] = useState("");
   const [inventorySearchRetry, setInventorySearchRetry] = useState(0);
   const inventorySearchGenerationRef = useRef(0);
-  const [orderLines, setOrderLines] = useState<Array<{ stock: Record<string, unknown>; quantity: number }>>([]);
+  const [orderLines, setOrderLines] = useState<DraftCounterOrderLine[]>([]);
+  const [rightLens, setRightLens] = useState<CounterLensSelection | null>(null);
+  const [leftLens, setLeftLens] = useState<CounterLensSelection | null>(null);
+  const [clientFrame, setClientFrame] = useState({
+    nom: "",
+    marque: "",
+    modele: "",
+    reference: "",
+    prix_vente: "",
+  });
+  const [clientPrescriptions, setClientPrescriptions] = useState<
+    Array<Record<string, unknown>>
+  >([]);
+  const [selectedPrescriptionId, setSelectedPrescriptionId] = useState("");
+  const [prescriptionsLoading, setPrescriptionsLoading] = useState(false);
+  const [prescriptionsError, setPrescriptionsError] = useState("");
+  const [prescriptionWarningConfirmed, setPrescriptionWarningConfirmed] =
+    useState(false);
+  const [prescriptionWarningMonths, setPrescriptionWarningMonths] = useState(12);
+  const [activePrescriptionWarningMonths, setActivePrescriptionWarningMonths] =
+    useState(12);
+  const [prescriptionWarningSaving, setPrescriptionWarningSaving] = useState(false);
+  const [prescriptionSettingsError, setPrescriptionSettingsError] = useState("");
   const [quickClientOpen, setQuickClientOpen] = useState(false);
   const [quickClient, setQuickClient] = useState({ prenom: "", nom: "", telephone: "" });
+  const [quickStockOpen, setQuickStockOpen] = useState(false);
+  const [quickStockLocations, setQuickStockLocations] = useState<
+    Array<Record<string, unknown>>
+  >([]);
+  const [quickStockSaving, setQuickStockSaving] = useState(false);
+  const [quickStock, setQuickStock] = useState({
+    type_article: "MONTURE",
+    emplacement_id: "",
+    marque: "",
+    modele: "",
+    reference: "",
+    prix_vente: "",
+  });
   const [createError, setCreateError] = useState("");
   const [creatingOrder, setCreatingOrder] = useState(false);
   const [createStep, setCreateStep] = useState(1);
@@ -332,6 +610,121 @@ export function OpticianOrders({
     setSearchInput({ source: filters.search, value });
   }
 
+  const chooseOrderClient = useCallback((client: Record<string, unknown> | null) => {
+    setSelectedClient(client);
+    setSelectedPrescriptionId("");
+    setPrescriptionWarningConfirmed(false);
+    setClientPrescriptions([]);
+    setPrescriptionsError("");
+    setPrescriptionsLoading(Boolean(client && canViewPrescriptionData));
+    setOrderLines([]);
+    setRightLens(null);
+    setLeftLens(null);
+  }, [canViewPrescriptionData]);
+
+  function openCounterOrder() {
+    setCreateOrderOpen(true);
+    setPrescriptionSettingsError("");
+  }
+
+    function selectCounterLens(stock: Record<string, unknown>, cote: CounterLensEye) {
+      const options = lensOptionsFromStock(stock);
+      const selection = { stock, options };
+      if (!rightLens && !leftLens) {
+        setRightLens({ stock, options: { ...options } });
+        setLeftLens({ stock, options: { ...options } });
+      } else if (cote === "DROIT") {
+        setRightLens(selection);
+      } else {
+        setLeftLens(selection);
+      }
+    }
+
+    function updateLensOption(
+      cote: CounterLensEye,
+      key: keyof CounterLensTechnicalOptions,
+      value: string,
+    ) {
+      const setter = cote === "DROIT" ? setRightLens : setLeftLens;
+      setter((selection) =>
+        selection
+          ? { ...selection, options: { ...selection.options, [key]: value } }
+          : selection,
+      );
+    }
+
+    function renderLensSelection(cote: CounterLensEye, selection: CounterLensSelection | null) {
+      if (!selection) return null;
+      const sideName = cote === "DROIT" ? "OD" : "OG";
+      const update = (
+        key: keyof CounterLensTechnicalOptions,
+        value: string,
+      ) => updateLensOption(cote, key, value);
+      return (
+        <div className="opt-col-stack" key={cote}>
+          <div className="order-line-row">
+            <strong>Verre {sideName}</strong>
+            <span>{formatOrderStockIdentity(selection.stock).title}</span>
+            <span>{formatCurrency(selection.stock.prix_vente, "TND")}</span>
+            <button
+              className="button secondary small"
+              onClick={() =>
+                cote === "DROIT" ? setRightLens(null) : setLeftLens(null)
+              }
+              type="button"
+            >
+              Retirer
+            </button>
+          </div>
+          <div className="opt-form-grid">
+            <label>
+              Conception {sideName}
+              <select
+                onChange={(event) => update("conception_verre", event.target.value)}
+                value={selection.options.conception_verre}
+              >
+                <option value="">Par défaut</option>
+                <option value="SIMPLE">Simple</option>
+                <option value="PROGRESSIF">Progressif</option>
+              </select>
+            </label>
+            <label>
+              Traitement {sideName}
+              <select
+                onChange={(event) => update("traitement_verre", event.target.value)}
+                value={selection.options.traitement_verre}
+              >
+                <option value="">Par défaut</option>
+                <option value="BLEU">Filtre lumière bleue</option>
+                <option value="PHOTO">Photochromique</option>
+                <option value="PHOTO_HYBRIDE">Photochromique hybride</option>
+              </select>
+            </label>
+            <label>
+              Matière {sideName}
+              <input
+                maxLength={100}
+                onChange={(event) => update("materiau", event.target.value)}
+                value={selection.options.materiau}
+              />
+            </label>
+            <label>
+              Indice {sideName}
+              <select
+                onChange={(event) => update("indice_refraction", event.target.value)}
+                value={selection.options.indice_refraction}
+              >
+                <option value="">Par défaut</option>
+                {["1.5", "1.56", "1.6", "1.67", "1.74"].map((index) => (
+                  <option key={index} value={index}>{index}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      );
+    }
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("create") !== "1") return;
@@ -345,13 +738,13 @@ export function OpticianOrders({
       `${window.location.pathname}${remainingQuery ? `?${remainingQuery}` : ""}`,
     );
     const timer = window.setTimeout(() => {
-      setCreateOrderOpen(true);
+      openCounterOrder();
       if (clientId) {
         void onLoadClient(clientId)
           .then((value) => {
             const client = asRecord(value);
             if (client) {
-              setSelectedClient(client);
+              chooseOrderClient(client);
               setClientResults((current) => [client, ...current]);
             }
           })
@@ -359,7 +752,7 @@ export function OpticianOrders({
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [onLoadClient]);
+  }, [onLoadClient, chooseOrderClient]);
 
   useEffect(() => {
     if (!createOrderOpen) return;
@@ -370,6 +763,72 @@ export function OpticianOrders({
     }, 250);
     return () => window.clearTimeout(timer);
   }, [clientQuery, createOrderOpen, onSearchClients]);
+
+  useEffect(() => {
+    if (
+      !createOrderOpen ||
+      !selectedClient ||
+      !canViewPrescriptionData ||
+      !onLoadClientPrescriptions ||
+      typeof selectedClient.id !== "string"
+    ) {
+      return;
+    }
+    let active = true;
+    void onLoadClientPrescriptions(selectedClient.id)
+      .then((value) => {
+        if (active) setClientPrescriptions(dataArray(value));
+      })
+      .catch((reason: unknown) => {
+        if (active) {
+          setClientPrescriptions([]);
+          setPrescriptionsError(errorMessage(reason));
+        }
+      })
+      .finally(() => {
+        if (active) setPrescriptionsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    canViewPrescriptionData,
+    createOrderOpen,
+    onLoadClientPrescriptions,
+    selectedClient,
+  ]);
+
+  useEffect(() => {
+    if (
+      !createOrderOpen ||
+      !canConfigurePrescriptionWarning ||
+      !onLoadPrescriptionWarningMonths
+    ) {
+      return;
+    }
+    let active = true;
+    void onLoadPrescriptionWarningMonths()
+      .then((value) => {
+        const settings = asRecord(value);
+        const months = Number(
+          settings?.duree_avertissement_ordonnance_mois,
+        );
+        if (active && Number.isInteger(months) && months >= 1 && months <= 120) {
+          setPrescriptionWarningMonths(months);
+          setActivePrescriptionWarningMonths(months);
+        }
+      })
+      .catch((reason: unknown) => {
+        if (active) setPrescriptionSettingsError(errorMessage(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    canConfigurePrescriptionWarning,
+    createOrderOpen,
+    onLoadPrescriptionWarningMonths,
+  ]);
 
   useEffect(() => {
     const query = inventoryQuery.trim();
@@ -411,17 +870,40 @@ export function OpticianOrders({
 
   async function submitCounterOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedClient || orderLines.length === 0) return;
+    if (!selectedClient || (orderLines.length === 0 && !rightLens && !leftLens)) return;
+    const prescription = clientPrescriptions.find(
+      (item) => item.id === selectedPrescriptionId,
+    );
+    const warnings = prescription
+      ? getPrescriptionWarnings(prescription, activePrescriptionWarningMonths)
+      : [];
+    if (warnings.length > 0 && !prescriptionWarningConfirmed) {
+      setCreateError("Confirmez l’avertissement lié à l’ordonnance pour continuer.");
+      return;
+    }
+    if (
+      prescription &&
+      !orderLines.some((line) => line.stock.type_article === "VERRE_VUE")
+    ) {
+      setCreateError(
+        "Une ordonnance ne peut être liée qu’à une commande de verres correcteurs.",
+      );
+      return;
+    }
     setCreatingOrder(true);
     setCreateError("");
     try {
       await onCreateCounterOrder({
         client_magasin_id:
           typeof selectedClient.id === "string" ? selectedClient.id : "",
-        articles: orderLines.map(({ stock, quantity }) => ({
-          stock_id: typeof stock.id === "string" ? stock.id : "",
-          quantite: quantity,
-        })),
+        ...(prescription ? { ordonnance_id: prescription.id } : {}),
+        ...(warnings.length > 0
+          ? {
+              confirmation_avertissement_ordonnance:
+                prescriptionWarningConfirmed,
+            }
+          : {}),
+        articles: buildCounterOrderItems(orderLines, rightLens, leftLens),
         ...(initialPaymentAmount.trim()
           ? {
               paiement_initial: {
@@ -434,12 +916,20 @@ export function OpticianOrders({
       });
       setCreateOrderOpen(false);
       setCreateStep(1);
-      setSelectedClient(null);
+      chooseOrderClient(null);
       setOrderLines([]);
+      setClientFrame({
+        nom: "",
+        marque: "",
+        modele: "",
+        reference: "",
+        prix_vente: "",
+      });
       setInitialPaymentAmount("");
       setInitialPaymentKey("");
       setInventoryQuery("");
       setClientQuery("");
+      setCreateError("");
     } catch (reason) {
       setCreateError(errorMessage(reason));
     } finally {
@@ -459,13 +949,146 @@ export function OpticianOrders({
       if (!client || typeof client.id !== "string") {
         throw new Error("La fiche client n’a pas été retournée par le serveur.");
       }
-      setSelectedClient(client);
+      chooseOrderClient(client);
       setClientResults((current) => [client, ...current]);
       setClientQuery("");
       setQuickClient({ prenom: "", nom: "", telephone: "" });
       setQuickClientOpen(false);
     } catch (reason) {
       setCreateError(errorMessage(reason));
+    }
+  }
+
+  async function savePrescriptionWarningMonths() {
+    if (!onSavePrescriptionWarningMonths) return;
+    if (
+      !Number.isInteger(prescriptionWarningMonths) ||
+      prescriptionWarningMonths < 1 ||
+      prescriptionWarningMonths > 120
+    ) {
+      setPrescriptionSettingsError("Saisissez une durée entre 1 et 120 mois.");
+      return;
+    }
+    setPrescriptionWarningSaving(true);
+    setPrescriptionSettingsError("");
+    try {
+      await onSavePrescriptionWarningMonths(prescriptionWarningMonths);
+      setActivePrescriptionWarningMonths(prescriptionWarningMonths);
+      setPrescriptionWarningConfirmed(false);
+    } catch (reason) {
+      setPrescriptionSettingsError(errorMessage(reason));
+    } finally {
+      setPrescriptionWarningSaving(false);
+    }
+  }
+
+  function addClientBroughtFrame() {
+    const price = normalizeTndPrice(clientFrame.prix_vente.trim());
+    if (
+      !clientFrame.nom.trim() ||
+      !isValidPositiveTndPrice(price)
+    ) {
+      setCreateError(
+        "Saisissez le nom et un prix de vente supérieur à 0, avec au plus trois décimales (exemple : 26,500).",
+      );
+      return;
+    }
+    const frame = {
+      ...clientFrame,
+      nom: clientFrame.nom.trim(),
+      prix_vente: price,
+    };
+    const stock: Record<string, unknown> = {
+      id: "client-brought-frame",
+      type_article: "MONTURE",
+      marque_reference: frame.reference || frame.nom,
+      marque: frame.marque,
+      modele: frame.modele,
+      reference: frame.reference,
+      prix_vente: frame.prix_vente,
+    };
+    setOrderLines((current) => [
+      ...current.filter((line) => !line.clientFrame),
+      { stock, quantity: 1, clientFrame: frame },
+    ]);
+    setCreateError("");
+    setClientFrame({
+      nom: "",
+      marque: "",
+      modele: "",
+      reference: "",
+      prix_vente: "",
+    });
+  }
+
+  async function openQuickStockForm() {
+    setCreateError("");
+    try {
+      const locations = dataArray(await onLoadInventoryLocations()).filter(
+        (location) => location.est_actif !== false,
+      );
+      if (locations.length === 0) {
+        throw new Error("Créez d’abord un emplacement de stock actif.");
+      }
+      setQuickStockLocations(locations);
+      setQuickStock((current) => ({
+        ...current,
+        emplacement_id: String(locations[0].id ?? ""),
+      }));
+      setQuickStockOpen(true);
+    } catch (reason) {
+      setCreateError(errorMessage(reason));
+    }
+  }
+
+  async function submitQuickStock() {
+    if (
+      !quickStock.emplacement_id ||
+      !isValidPositiveTndPrice(quickStock.prix_vente)
+    ) {
+      setCreateError(
+        "Choisissez un emplacement et saisissez un prix de vente supérieur à 0, avec au plus trois décimales (exemple : 26,500).",
+      );
+      return;
+    }
+    setQuickStockSaving(true);
+    setCreateError("");
+    try {
+      const value = await onCreateQuickStock(
+        buildQuickStockInput(
+          {
+            ...quickStock,
+            prix_vente: normalizeTndPrice(quickStock.prix_vente),
+          },
+          crypto.randomUUID(),
+        ),
+      );
+      const stock = asRecord(value);
+      if (!stock || typeof stock.id !== "string") {
+        throw new Error("La fiche Stock créée n’a pas été retournée par le serveur.");
+      }
+      if (stock.type_article === "VERRE_VUE") {
+        selectCounterLens(stock, "DROIT");
+      } else {
+        setOrderLines((current) => [...current, { stock, quantity: 1 }]);
+      }
+      setInventoryResults((current) => [
+        stock,
+        ...current.filter((item) => item.id !== stock.id),
+      ]);
+      setQuickStockOpen(false);
+      setQuickStock({
+        type_article: "MONTURE",
+        emplacement_id: quickStock.emplacement_id,
+        marque: "",
+        modele: "",
+        reference: "",
+        prix_vente: "",
+      });
+    } catch (reason) {
+      setCreateError(errorMessage(reason));
+    } finally {
+      setQuickStockSaving(false);
     }
   }
 
@@ -558,8 +1181,17 @@ export function OpticianOrders({
     }
     const badge = getOrderStatusBadge(detail.statut as string);
     const currency = (detail.devise as string) || "TND";
+    const prescriptionSnapshot = asRecord(detail.instantane_ordonnance);
+    const prescriptionEyes = Array.isArray(prescriptionSnapshot?.yeux)
+      ? prescriptionSnapshot.yeux
+          .map(asRecord)
+          .filter((eye): eye is Record<string, unknown> => eye !== null)
+      : [];
 
     const current = detail.statut as string;
+    const invoice =
+      (issuedInvoice?.orderId === resourceId ? issuedInvoice.invoice : null) ??
+      asRecord(invoiceData);
     const nextStatusOptions = getOrderStatusTransitions(current);
 
     return (
@@ -607,7 +1239,94 @@ export function OpticianOrders({
               </div>
             )}
           </div>
+          {invoice && (
+            <div className="opt-counter-invoice-strip">
+              <span>
+                Facture {String(invoice.numero ?? "")} · {String(invoice.mode ?? "TEST")}
+              </span>
+              {onDownloadInvoice && typeof invoice.id === "string" && (
+                <button
+                  className="button secondary small"
+                  onClick={async () => {
+                    setInvoiceActionError("");
+                    try {
+                      const blob = await onDownloadInvoice(invoice.id as string);
+                      const url = URL.createObjectURL(blob);
+                      const link = document.createElement("a");
+                      link.href = url;
+                      link.download = `${String(invoice.numero ?? "facture")}.pdf`;
+                      link.click();
+                      URL.revokeObjectURL(url);
+                    } catch (reason) {
+                      setInvoiceActionError(errorMessage(reason));
+                    }
+                  }}
+                  type="button"
+                >
+                  Télécharger le PDF
+                </button>
+              )}
+            </div>
+          )}
+          {(!invoice || invoice.mode === "TEST") &&
+            canIssueInvoices &&
+            onIssueInvoice &&
+            Boolean(detail.terminee_le) &&
+            detail.statut !== "ANNULE" && (
+              <div className="opt-counter-invoice-strip">
+                <span>
+                  Émission à la remise · {invoice ? "relancer après validation pour obtenir le numéro officiel." : "TEST jusqu’à validation comptable."}
+                </span>
+                <button
+                  className="button primary small"
+                  disabled={submitting}
+                  onClick={async () => {
+                    setSubmitting(true);
+                    setInvoiceActionError("");
+                    try {
+                      const result = await onIssueInvoice(resourceId);
+                      const created = asRecord(result);
+                      if (!created) throw new Error("La facture n’a pas été retournée.");
+                      setIssuedInvoice({ orderId: resourceId, invoice: created });
+                    } catch (reason) {
+                      setInvoiceActionError(errorMessage(reason));
+                    } finally {
+                      setSubmitting(false);
+                    }
+                  }}
+                  type="button"
+                >
+                  {submitting ? "Émission…" : invoice ? "Réévaluer le mode" : "Émettre la facture"}
+                </button>
+              </div>
+            )}
+          {invoiceActionError && <p className="notice error" role="alert">{invoiceActionError}</p>}
         </div>
+
+        {prescriptionSnapshot && (
+          <div className="opt-card">
+            <div className="opt-card-header">
+              <h3>Ordonnance liée à la commande</h3>
+              <span className="muted">
+                {typeof prescriptionSnapshot.prescrit_le === "string"
+                  ? `Prescrite le ${formatDate(prescriptionSnapshot.prescrit_le)}`
+                  : "Date de prescription manquante"}
+              </span>
+            </div>
+            <div className="opt-card-body-tight">
+              {typeof prescriptionSnapshot.expire_le === "string" && (
+                <p className="muted">
+                  Expiration : {formatDate(prescriptionSnapshot.expire_le)}
+                </p>
+              )}
+              {prescriptionEyes.map((eye) => (
+                <p key={String(eye.cote)}>
+                  {eye.cote === "DROIT" ? "Œil droit" : "Œil gauche"} · Sphère {String(eye.sphere ?? "—")} · Cylindre {String(eye.cylindre ?? "—")} · Axe {String(eye.axe ?? "—")} · Addition {String(eye.addition ?? "—")} · Écart pupillaire {String(eye.ecart_pupillaire ?? "—")}
+                </p>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="opt-detail-two-col">
           {/* Left Column: Order Items & Pricing Breakdown */}
@@ -620,6 +1339,10 @@ export function OpticianOrders({
                 <div className="opt-items-table">
                   {articles.map((art, idx) => {
                     const qty = Number(art.quantite ?? 1);
+                    const quantityToSupply = Number(
+                      art.quantite_a_approvisionner ?? 0,
+                    );
+                    const hasStockItem = typeof art.stock_id === "string";
                     return (
                       <div key={art.id as string || idx} className="opt-item-row">
                         <div className="opt-item-avatar">
@@ -629,9 +1352,13 @@ export function OpticianOrders({
                           <div className="opt-item-name">{String(art.instantane_nom_produit || art.titre_produit || art.nom || "Monture / Verres")}</div>
                           <div className="opt-item-sku">
                             Réf. SKU : {String(art.instantane_reference || art.reference_variante || "—")} • Qté : {qty}
-                            {!["TERMINE", "ANNULE", "REMBOURSE", "PARTIELLEMENT_REMBOURSE"].includes(String(detail.statut)) && (
-                              <> • Réservé pour cette commande : {qty}</>
-                            )}
+                            {!hasStockItem
+                              ? <> • Monture apportée par le client · aucune réservation de stock</>
+                              : quantityToSupply > 0
+                              ? <> • Réservé : {qty - quantityToSupply} • À approvisionner : {quantityToSupply}</>
+                              : !["TERMINE", "ANNULE", "REMBOURSE", "PARTIELLEMENT_REMBOURSE"].includes(String(detail.statut))
+                                ? <> • Réservé pour cette commande : {qty}</>
+                                : null}
                           </div>
                         </div>
                         <div className="opt-item-price">
@@ -872,6 +1599,7 @@ export function OpticianOrders({
   const statusTabs = [
     { value: "", label: "Toutes" },
     { value: "EN_ATTENTE_PAIEMENT", label: "En attente" },
+    { value: "EN_ATTENTE_APPROVISIONNEMENT", label: "À approvisionner" },
     { value: "PAYE", label: "Payées" },
     { value: "CONFIRME", label: "Confirmées" },
     { value: "EN_TRAITEMENT", label: "En préparation" },
@@ -890,6 +1618,15 @@ export function OpticianOrders({
       filters.to ||
       filters.tri,
   );
+  const selectedPrescription = clientPrescriptions.find(
+    (prescription) => prescription.id === selectedPrescriptionId,
+  );
+  const selectedPrescriptionWarnings = selectedPrescription
+    ? getPrescriptionWarnings(
+        selectedPrescription,
+        activePrescriptionWarningMonths,
+      )
+    : [];
 
   return (
     <div className="opt-orders-page">
@@ -1040,7 +1777,7 @@ export function OpticianOrders({
             <h3>Commandes de la boutique ({totalResults})</h3>
             <p className="opt-card-sub">Suivi des commandes passées auprès de votre magasin</p>
           </div>
-          <button className="button primary" onClick={() => setCreateOrderOpen(true)} type="button">
+          <button className="button primary" onClick={openCounterOrder} type="button">
             Nouvelle commande comptoir
           </button>
         </div>
@@ -1287,14 +2024,14 @@ export function OpticianOrders({
                     <div className="selected-order-client">
                       <strong>{getNomClient({ client_magasin: selectedClient })}</strong>
                       {typeof selectedClient.telephone === "string" && <span>{selectedClient.telephone}</span>}
-                      <button className="button secondary small" onClick={() => setSelectedClient(null)} type="button">Changer</button>
+                      <button className="button secondary small" onClick={() => chooseOrderClient(null)} type="button">Changer</button>
                     </div>
                   ) : (
                     <>
                       <input value={clientQuery} onChange={(event) => setClientQuery(event.target.value)} placeholder="Rechercher par nom ou téléphone" />
                       <div className="order-search-results">
                         {clientResults.map((client) => (
-                          <button key={String(client.id)} onClick={() => setSelectedClient(client)} type="button">
+                          <button key={String(client.id)} onClick={() => chooseOrderClient(client)} type="button">
                             <strong>{getNomClient({ client_magasin: client })}</strong>
                             <span>{String(client.telephone ?? client.email ?? "")}</span>
                           </button>
@@ -1315,9 +2052,188 @@ export function OpticianOrders({
                   )}
                 </div>
               )}
+              {createStep === 1 && selectedClient && (
+                <div className="opt-col-stack">
+                  {canConfigurePrescriptionWarning && (
+                    <div className="quick-order-client">
+                      <strong>Ordonnances</strong>
+                      <label>
+                        Avertir si l’ordonnance date de plus de (mois)
+                        <input
+                          type="number"
+                          min={1}
+                          max={120}
+                          value={prescriptionWarningMonths}
+                          onChange={(event) => {
+                            setPrescriptionWarningMonths(Number(event.target.value));
+                            setPrescriptionWarningConfirmed(false);
+                          }}
+                        />
+                      </label>
+                      <button
+                        className="button secondary small"
+                        disabled={prescriptionWarningSaving || !onSavePrescriptionWarningMonths}
+                        onClick={() => void savePrescriptionWarningMonths()}
+                        type="button"
+                      >
+                        {prescriptionWarningSaving ? "Enregistrement…" : "Enregistrer le seuil"}
+                      </button>
+                      {prescriptionSettingsError && (
+                        <p className="notice error" role="alert">{prescriptionSettingsError}</p>
+                      )}
+                    </div>
+                  )}
+                  {canViewPrescriptionData ? (
+                    <label className="field">
+                      Ordonnance (obligatoire pour les verres correcteurs)
+                      <select
+                        value={selectedPrescriptionId}
+                        onChange={(event) => {
+                          setSelectedPrescriptionId(event.target.value);
+                          setPrescriptionWarningConfirmed(false);
+                        }}
+                      >
+                        <option value="">Sans ordonnance — solaires / accessoires</option>
+                        {clientPrescriptions.map((prescription) => (
+                          <option key={String(prescription.id)} value={String(prescription.id)}>
+                            {String(prescription.titre || "Ordonnance")} ·{" "}
+                            {typeof prescription.prescrit_le === "string"
+                              ? formatDate(prescription.prescrit_le)
+                              : "date manquante"}
+                          </option>
+                        ))}
+                      </select>
+                      {prescriptionsLoading && <small role="status">Chargement des ordonnances…</small>}
+                      {prescriptionsError && <p className="notice error" role="alert">{prescriptionsError}</p>}
+                    </label>
+                  ) : (
+                    <p className="muted">
+                      La création de verres correcteurs nécessite l’autorisation de consulter les données d’ordonnance.
+                    </p>
+                  )}
+                  {selectedPrescription && (
+                    <div className="quick-order-client">
+                      <strong>Correction enregistrée sur l’ordonnance</strong>
+                      {Array.isArray(selectedPrescription.yeux) &&
+                        selectedPrescription.yeux.map((eyeValue) => {
+                          const eye = asRecord(eyeValue);
+                          if (!eye) return null;
+                          return (
+                            <p key={String(eye.cote)}>
+                              {eye.cote === "DROIT" ? "OD" : "OG"} · Sphère {String(eye.sphere ?? "—")} · Cylindre {String(eye.cylindre ?? "—")} · Axe {String(eye.axe ?? "—")} · Addition {String(eye.addition ?? "—")} · Écart pupillaire {String(eye.ecart_pupillaire ?? "—")}
+                            </p>
+                          );
+                        })}
+                    </div>
+                  )}
+                  {selectedPrescription && selectedPrescriptionWarnings.length > 0 && (
+                    <div className="notice warning" role="alert">
+                      <strong>Avertissement à confirmer</strong>
+                      <ul>
+                        {selectedPrescriptionWarnings.includes("DATE_MANQUANTE") && (
+                          <li>La date de prescription est manquante.</li>
+                        )}
+                        {selectedPrescriptionWarnings.includes("ANCIENNE") && (
+                          <li>L’ordonnance dépasse le seuil de {prescriptionWarningMonths} mois.</li>
+                        )}
+                        {selectedPrescriptionWarnings.includes("EXPIREE") && (
+                          <li>L’ordonnance est expirée. La vente reste possible après confirmation.</li>
+                        )}
+                      </ul>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={prescriptionWarningConfirmed}
+                          onChange={(event) =>
+                            setPrescriptionWarningConfirmed(event.target.checked)
+                          }
+                        />
+                        J’ai vérifié l’ordonnance et confirme la poursuite de la vente.
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
               {createStep === 2 && (
                 <div className="field">
                   <span>Produits</span>
+                  <div className="quick-order-client">
+                    <strong>Monture apportée par le client</strong>
+                    <p className="muted">Cette ligne est facturée au prix saisi et ne réserve ni ne modifie le stock.</p>
+                    <label>
+                      Désignation
+                      <input
+                        maxLength={200}
+                        value={clientFrame.nom}
+                        onChange={(event) =>
+                          setClientFrame((current) => ({
+                            ...current,
+                            nom: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <label>
+                      Marque (facultative)
+                      <input
+                        maxLength={120}
+                        value={clientFrame.marque}
+                        onChange={(event) =>
+                          setClientFrame((current) => ({
+                            ...current,
+                            marque: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <label>
+                      Modèle (facultatif)
+                      <input
+                        maxLength={120}
+                        value={clientFrame.modele}
+                        onChange={(event) =>
+                          setClientFrame((current) => ({
+                            ...current,
+                            modele: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <label>
+                      Référence (facultative)
+                      <input
+                        maxLength={100}
+                        value={clientFrame.reference}
+                        onChange={(event) =>
+                          setClientFrame((current) => ({
+                            ...current,
+                            reference: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <label>
+                      Prix de vente (TND)
+                      <input
+                        inputMode="decimal"
+                        value={clientFrame.prix_vente}
+                        onChange={(event) =>
+                          setClientFrame((current) => ({
+                            ...current,
+                            prix_vente: event.target.value,
+                          }))
+                        }
+                      />
+                    </label>
+                    <button
+                      className="button secondary small"
+                      disabled={orderLines.some((line) => Boolean(line.clientFrame))}
+                      onClick={addClientBroughtFrame}
+                      type="button"
+                    >
+                      Ajouter la monture
+                    </button>
+                  </div>
                   <input
                     aria-label="Rechercher un produit par marque, modèle, référence, couleur ou code-barres"
                     value={inventoryQuery}
@@ -1331,6 +2247,130 @@ export function OpticianOrders({
                     }}
                     placeholder="Rechercher : marque, modèle, référence, couleur, code-barres…"
                   />
+                  {canCreateStock && (
+                    <button
+                      className="button secondary small"
+                      disabled={quickStockSaving}
+                      onClick={() => void openQuickStockForm()}
+                      type="button"
+                    >
+                      Créer une fiche Stock à quantité 0
+                    </button>
+                  )}
+                  {quickStockOpen && (
+                    <div className="quick-order-client">
+                      <strong>Nouvelle fiche Stock</strong>
+                      <p className="muted">
+                        La fiche sera créée avec une quantité initiale de 0, puis ajoutée à cette commande.
+                      </p>
+                      <label>
+                        Type d’article
+                        <select
+                          onChange={(event) =>
+                            setQuickStock((current) => ({
+                              ...current,
+                              type_article: event.target.value,
+                            }))
+                          }
+                          value={quickStock.type_article}
+                        >
+                          <option value="MONTURE">Monture</option>
+                          <option value="VERRE_VUE">Verres de vue</option>
+                          <option value="VERRE_SOLEIL">Verres solaires</option>
+                          <option value="LENTILLE">Lentilles</option>
+                        </select>
+                      </label>
+                      <label>
+                        Emplacement
+                        <select
+                          onChange={(event) =>
+                            setQuickStock((current) => ({
+                              ...current,
+                              emplacement_id: event.target.value,
+                            }))
+                          }
+                          value={quickStock.emplacement_id}
+                        >
+                          {quickStockLocations.map((location) => (
+                            <option key={String(location.id)} value={String(location.id)}>
+                              {String(location.nom ?? "Emplacement")}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Marque (facultative)
+                        <input
+                          maxLength={120}
+                          onChange={(event) =>
+                            setQuickStock((current) => ({
+                              ...current,
+                              marque: event.target.value,
+                            }))
+                          }
+                          value={quickStock.marque}
+                        />
+                      </label>
+                      <label>
+                        Modèle (facultatif)
+                        <input
+                          maxLength={120}
+                          onChange={(event) =>
+                            setQuickStock((current) => ({
+                              ...current,
+                              modele: event.target.value,
+                            }))
+                          }
+                          value={quickStock.modele}
+                        />
+                      </label>
+                      <label>
+                        Référence (facultative)
+                        <input
+                          maxLength={160}
+                          onChange={(event) =>
+                            setQuickStock((current) => ({
+                              ...current,
+                              reference: event.target.value,
+                            }))
+                          }
+                          value={quickStock.reference}
+                        />
+                      </label>
+                      <label>
+                        Prix de vente (TND)
+                        <input
+                          inputMode="decimal"
+                          onChange={(event) =>
+                            setQuickStock((current) => ({
+                              ...current,
+                              prix_vente: event.target.value,
+                            }))
+                          }
+                          placeholder="26,500"
+                          value={quickStock.prix_vente}
+                        />
+                      </label>
+                      <div className="header-actions">
+                        <button
+                          className="button secondary small"
+                          disabled={quickStockSaving}
+                          onClick={() => setQuickStockOpen(false)}
+                          type="button"
+                        >
+                          Fermer
+                        </button>
+                        <button
+                          className="button primary small"
+                          disabled={quickStockSaving}
+                          onClick={() => void submitQuickStock()}
+                          type="button"
+                        >
+                          {quickStockSaving ? "Création…" : "Créer et ajouter"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {inventorySearchLoading && (
                     <p className="muted" role="status">
                       Recherche des produits…
@@ -1365,27 +2405,75 @@ export function OpticianOrders({
                   <div className="order-search-results">
                     {inventoryResults.map((stock) => {
                       const available = Number(stock.quantite_disponible ?? 0) - Number(stock.quantite_reservee ?? 0);
-                      const alreadyAdded = orderLines.some((line) => line.stock.id === stock.id);
+                      const requiresPrescription = stock.type_article === "VERRE_VUE";
+                      const alreadyAdded =
+                        !requiresPrescription &&
+                        orderLines.some((line) => line.stock.id === stock.id);
                       const hasPrice = stock.prix_vente !== null && stock.prix_vente !== undefined;
                       const identity = formatOrderStockIdentity(stock);
+                      const blockedPrescription =
+                        requiresPrescription &&
+                        (!canViewPrescriptionData || !selectedPrescriptionId);
+                      if (requiresPrescription) {
+                        return (
+                          <div className="order-line-row" key={String(stock.id)}>
+                            <span className="order-search-product">
+                              <strong>{identity.title}</strong>
+                              {identity.details && <small>{identity.details}</small>}
+                              <small>
+                                {blockedPrescription
+                                  ? "Ordonnance requise"
+                                  : available > 0
+                                    ? `${available} disponible(s)`
+                                    : "À commander"}{" "}
+                                · {hasPrice ? formatCurrency(stock.prix_vente, "TND") : "Prix à renseigner"}
+                              </small>
+                            </span>
+                            <button
+                              className="button secondary small"
+                              disabled={!hasPrice || blockedPrescription}
+                              onClick={() => selectCounterLens(stock, "DROIT")}
+                              type="button"
+                            >
+                              Choisir OD
+                            </button>
+                            <button
+                              className="button secondary small"
+                              disabled={!hasPrice || blockedPrescription}
+                              onClick={() => selectCounterLens(stock, "GAUCHE")}
+                              type="button"
+                            >
+                              Choisir OG
+                            </button>
+                          </div>
+                        );
+                      }
                       return (
-                        <button key={String(stock.id)} disabled={available < 1 || alreadyAdded || !hasPrice} onClick={() => setOrderLines((current) => [...current, { stock, quantity: 1 }])} type="button">
+                        <button key={String(stock.id)} disabled={alreadyAdded || !hasPrice} onClick={() => setOrderLines((current) => [...current, { stock, quantity: 1 }])} type="button">
                           <span className="order-search-product">
                             <strong>{identity.title}</strong>
                             {identity.details && <small>{identity.details}</small>}
                           </span>
-                          <span>{available} disponible(s) · {hasPrice ? formatCurrency(stock.prix_vente, "TND") : "Prix à renseigner"}</span>
+                          <span>
+                            {available > 0 ? `${available} disponible(s)` : "À commander"}{" "}
+                            · {hasPrice ? formatCurrency(stock.prix_vente, "TND") : "Prix à renseigner"}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
-                  {orderLines.map(({ stock, quantity }) => (
+                  {renderLensSelection("DROIT", rightLens)}
+                  {renderLensSelection("GAUCHE", leftLens)}
+                  {orderLines.map(({ stock, quantity, clientFrame: frame }) => (
                     <div className="order-line-row" key={String(stock.id)}>
-                      <span>{formatOrderStockIdentity(stock).title}</span>
+                      <span>
+                        {frame
+                          ? `Monture apportée · ${String(stock.marque_reference ?? "Monture")}`
+                          : formatOrderStockIdentity(stock).title}
+                      </span>
                       <span>{formatCurrency(stock.prix_vente, "TND")}</span>
-                      <input aria-label="Quantité" min={1} max={Number(stock.quantite_disponible ?? 0) - Number(stock.quantite_reservee ?? 0)} type="number" value={quantity} onChange={(event) => {
-                        const maximum = Number(stock.quantite_disponible ?? 0) - Number(stock.quantite_reservee ?? 0);
-                        const nextQuantity = Math.min(maximum, Math.max(1, Math.floor(Number(event.target.value) || 1)));
+                      <input aria-label="Quantité" min={1} type="number" disabled={Boolean(frame)} value={quantity} onChange={(event) => {
+                        const nextQuantity = Math.max(1, Math.floor(Number(event.target.value) || 1));
                         setOrderLines((current) => current.map((line) => line.stock.id === stock.id ? { ...line, quantity: nextQuantity } : line));
                       }} />
                       <button className="button secondary small" onClick={() => setOrderLines((current) => current.filter((line) => line.stock.id !== stock.id))} type="button">Retirer</button>
@@ -1397,13 +2485,33 @@ export function OpticianOrders({
                 <div className="opt-col-stack">
                   <div className="opt-pay-item">
                     <span>Client : <strong>{getNomClient({ client_magasin: selectedClient })}</strong></span>
-                    {orderLines.map(({ stock, quantity }) => (
+                    {rightLens && (
+                      <div className="opt-pay-sub">
+                        <span>Verre OD · {formatOrderStockIdentity(rightLens.stock).title}</span>
+                        <span>{formatCurrency(rightLens.stock.prix_vente, "TND")}</span>
+                      </div>
+                    )}
+                    {leftLens && (
+                      <div className="opt-pay-sub">
+                        <span>Verre OG · {formatOrderStockIdentity(leftLens.stock).title}</span>
+                        <span>{formatCurrency(leftLens.stock.prix_vente, "TND")}</span>
+                      </div>
+                    )}
+                    {orderLines.map(({ stock, quantity, clientFrame: frame }) => (
                       <div className="opt-pay-sub" key={String(stock.id)}>
-                        <span>{formatOrderStockIdentity(stock).title} × {quantity}</span>
+                        <span>
+                          {frame
+                            ? `Monture apportée · ${String(stock.marque_reference ?? "Monture")}`
+                            : formatOrderStockIdentity(stock).title} × {quantity}
+                        </span>
                         <span>{formatCurrency(milliToString(toMilli(stock.prix_vente) * quantity), "TND")}</span>
                       </div>
                     ))}
-                    <strong>Total : {formatCurrency(milliToString(orderLines.reduce((sum, line) => sum + toMilli(line.stock.prix_vente) * line.quantity, 0)), "TND")}</strong>
+                    <strong>Total : {formatCurrency(milliToString(
+                      orderLines.reduce((sum, line) => sum + toMilli(line.stock.prix_vente) * line.quantity, 0) +
+                      (rightLens ? toMilli(rightLens.stock.prix_vente) : 0) +
+                      (leftLens ? toMilli(leftLens.stock.prix_vente) : 0),
+                    ), "TND")}</strong>
                   </div>
                   <label className="field">Acompte initial (facultatif, TND)
                     <input inputMode="decimal" value={initialPaymentAmount} onChange={(event) => setInitialPaymentAmount(event.target.value)} placeholder="0.000" />
@@ -1429,7 +2537,19 @@ export function OpticianOrders({
               {createStep < 3 ? (
                 <button
                   className="button primary"
-                  disabled={(createStep === 1 && !selectedClient) || (createStep === 2 && orderLines.length === 0)}
+                  disabled={
+                    (createStep === 1 &&
+                      (!selectedClient ||
+                        (selectedPrescriptionWarnings.length > 0 &&
+                          !prescriptionWarningConfirmed))) ||
+                    (createStep === 2 &&
+                      ((orderLines.length === 0 && !rightLens && !leftLens) ||
+                        ((Boolean(rightLens) || Boolean(leftLens)) &&
+                          !selectedPrescriptionId) ||
+                        (Boolean(selectedPrescriptionId) &&
+                          !rightLens &&
+                          !leftLens)))
+                  }
                   onClick={() => {
                     if (createStep === 2) setInitialPaymentKey(crypto.randomUUID());
                     setCreateStep((step) => step + 1);

@@ -56,10 +56,16 @@ export default function AuthCompletePage() {
     router.replace(
       user.role === 'SUPER_ADMIN'
         ? '/admin'
-        : user.accountType === 'VENDEUR_PENDING' || user.accountType === 'VENDEUR_REJECTED'
+        : user.doit_changer_mot_de_passe
+          ? '/change-password'
+          : user.accountType === 'VENDEUR_PENDING' || user.accountType === 'VENDEUR_REJECTED'
           ? '/vendeur/en-attente'
           : savedRedirect ??
-            (user.accountType === 'VENDEUR' ? '/profile' : '/'),
+            (user.accountType === 'COLLABORATEUR'
+              ? '/employee/dashboard'
+              : user.accountType === 'VENDEUR'
+                ? '/profile'
+                : '/'),
     );
   }, [router, signupRole, status, user]);
 
@@ -89,8 +95,12 @@ export default function AuthCompletePage() {
     router.replace(
       accountType === 'VENDEUR_PENDING' || accountType === 'VENDEUR_REJECTED'
         ? '/vendeur/en-attente'
+        : authUser.doit_changer_mot_de_passe
+          ? '/change-password'
         : accountType === 'VENDEUR'
           ? '/profile'
+          : accountType === 'COLLABORATEUR'
+            ? '/employee/dashboard'
           : savedRedirect ?? '/',
     );
   };

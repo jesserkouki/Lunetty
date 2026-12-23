@@ -17,7 +17,7 @@ type AuthContextValue = {
   signIn: (user: AuthUser, accountType: AccountType) => void;
   signOut: () => Promise<boolean>;
   updateUserProfile: (patch: Partial<Pick<AuthUser,
-    'prenom' | 'nom' | 'telephone' | 'url_image_profil' | 'langue_preferee' | 'email'
+    'prenom' | 'nom' | 'telephone' | 'rib' | 'url_image_profil' | 'langue_preferee' | 'email' | 'doit_changer_mot_de_passe'
   >>) => void;
   updateSellerOfferSnapshot: (snapshot: SellerOfferSnapshot) => void;
 };

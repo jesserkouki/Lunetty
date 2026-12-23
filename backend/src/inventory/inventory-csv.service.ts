@@ -41,12 +41,18 @@ const csvHeaders = [
   'seuil_reapprovisionnement',
   'prix_vente',
   'prix_achat',
+  'unite_stock',
+  'contenance_boite',
+  'port_lentilles',
 ];
 
 const csvStockSelect = {
   id: true,
   emplacement_id: true,
   type_article: true,
+  unite_stock: true,
+  contenance_boite: true,
+  port_lentilles: true,
   marque_reference: true,
   conception_verre: true,
   traitement_verre: true,

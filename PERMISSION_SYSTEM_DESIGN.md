@@ -12,10 +12,33 @@
 - `permissions_updated_at` and `permissions_updated_by` identify the last
   permission change. Permission override rows also record their updater and
   timestamps.
+- Seller offer snapshots and feature entitlements are stored on `Magasin`;
+  membership-level `ai_assistant_enabled` is a separate per-collaborator
+  setting, defaulting to disabled.
 - Each permission change replaces current overrides and writes a before/after
   snapshot to append-only `JournalAudit` inside one database transaction.
 
 ## Resolution order
+
+### Dashboard permission compatibility (temporary)
+
+- `dashboard.view_financials` is a temporary compatibility alias. Effective
+  resolution expands it to `dashboard.view_revenue` and `dashboard.view_finance`.
+- The alias is scheduled for removal after all stored/consumed permissions have
+  moved to the two explicit dashboard financial codes.
+- The additive migration adds `dashboard.view_orders`,
+  `dashboard.view_stock`, `dashboard.view_customers`, and
+  `dashboard.view_revenue`/`dashboard.view_finance` when the corresponding
+  legacy effective source exists: `orders.view`, `inventory.view`,
+  `clients.read`, or the financial alias.
+- Migration never removes legacy codes or existing rows and never replaces
+  individual overrides. Existing positive/negative overrides remain authoritative
+  for their code. If a new derived code already has an override, that override
+  wins and the additive insert is skipped.
+- New collaborator records continue to use their existing preset behavior, but
+  the `read_only` preset includes dashboard view plus the default dashboard
+  blocks `dashboard.view_orders` and `dashboard.view_stock`. Other read-only
+  module permissions are unchanged for compatibility.
 
 1. The request must have an active membership matching both authenticated user
    and requested store. Membership roles in JWT or browser state are not used
@@ -31,6 +54,9 @@
 6. Permission resolution is fetched on every authorized request. There is no
    permission cache or JWT permission claim, so revocation applies to the next
    API request.
+7. The effective set for every non-owner is then restricted to inventory,
+   orders, product management, and appointments. Sensitive codes cannot be
+   granted by presets, stored overrides, or direct API input.
 
 Roles provide labels and owner-protected membership operations only; manager,
 optician, and employee roles do not imply business permissions. Presets are
@@ -38,15 +64,15 @@ starting configurations, not permanent role inheritance.
 
 ## Delegation and membership protections
 
-- Owners can assign any catalog permission to another non-owner.
+- Owners can assign only the collaborator allowlist: inventory, orders,
+  product management, and appointments.
 - Owner-created employee accounts, active memberships, selected presets,
   individual overrides, and audit events are committed transactionally.
 - Temporary-password accounts are restricted by the backend to profile reads
   and password change until the employee sets a private password.
-- A non-owner can manage permissions only if their current effective set
-  contains `employees.manage_permissions`.
-- A delegated permission manager cannot edit their own permissions, edit an
-  owner, or grant any effective permission absent from their own current set.
+- Only the owner can view or update collaborator permissions, activate the
+  assistant for a collaborator, reset collaborator access, and manage
+  memberships.
 - Managers cannot grant the `GERANT` role. Only the owner can assign that role
   or manage a manager's membership.
 - Membership operations prevent self role/status edits except accepting an
@@ -60,7 +86,9 @@ starting configurations, not permanent role inheritance.
 
 `StoreAuthorizationService` is the shared permission resolver and guard helper.
 Domain services require exact codes for inventory, orders, customers, shop,
-memberships, payments, appointments, activity, and dashboard operations.
+memberships, payments, appointments, activity, and dashboard operations. The
+owner-only offer endpoint returns pricing details; `employee/me` returns only
+boolean store feature flags and the collaborator's assistant toggle.
 Resource queries remain store-scoped after permission checks. Sensitive
 delivery addresses, appointment contact details, refund details, dashboard
 financials, and own-vs-all activity are separately gated.

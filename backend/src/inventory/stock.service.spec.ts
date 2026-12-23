@@ -36,6 +36,7 @@ function createStockFixture(
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([{ id: state.id }]),
     stock: {
+      findMany: jest.fn().mockResolvedValue([{ id: state.id }]),
       findFirst: jest.fn().mockImplementation(async () => ({ ...state })),
       updateMany: jest.fn().mockImplementation(async ({ where, data }) => {
         if (
@@ -200,5 +201,26 @@ describe('StockService', () => {
     expect(fixture.state.quantite_reservee).toBe(1);
     expect(fixture.tx.$queryRaw).toHaveBeenCalledTimes(2);
     expect(fixture.tx.mouvementStock.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an oversized order reservation without revealing remaining stock', async () => {
+    const { service, state, tx } = createStockFixture(2, 1);
+
+    await expect(
+      service.reserverVarianteDansTransaction(
+        tx as never,
+        'store-id',
+        'listing-variant-id',
+        2,
+        'user-id',
+        'ORDER-1',
+      ),
+    ).rejects.toMatchObject({
+      message: 'Le stock est insuffisant pour passer la commande.',
+    });
+
+    expect(state.quantite_disponible).toBe(2);
+    expect(state.quantite_reservee).toBe(1);
+    expect(tx.mouvementStock.create).not.toHaveBeenCalled();
   });
 });

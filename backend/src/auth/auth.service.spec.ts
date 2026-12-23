@@ -4,6 +4,7 @@ import { JwtTokenService } from './jwt-token.service';
 import { PasswordHasher } from './password-hasher.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  RoleMembre,
   RolePlateforme,
   StatutDemandeVendeur,
   StatutUtilisateur,
@@ -54,7 +55,8 @@ describe('AuthService', () => {
 
   it.each([
     [RolePlateforme.VENDEUR, [], null, 'VENDEUR'],
-    [RolePlateforme.CLIENT, [{ id: 'active-membership' }], null, 'VENDEUR'],
+    [RolePlateforme.CLIENT, [{ role: RoleMembre.EMPLOYE }], null, 'COLLABORATEUR'],
+    [RolePlateforme.CLIENT, [{ role: RoleMembre.PROPRIETAIRE }], null, 'VENDEUR'],
     [RolePlateforme.CLIENT, [], null, 'CLIENT'],
     [
       RolePlateforme.VENDEUR,
@@ -92,6 +94,52 @@ describe('AuthService', () => {
     },
   );
 
+  it('does not expose a collaborator as a seller when they belong to a store', async () => {
+    const prisma = {
+      utilisateur: {
+        findFirst: jest.fn().mockResolvedValue({
+          role: RolePlateforme.CLIENT,
+          adhesions: [{ role: RoleMembre.EMPLOYE }],
+          demande_vendeur: null,
+        }),
+      },
+    };
+    const service = new AuthService(
+      prisma as unknown as PrismaService,
+      {} as PasswordHasher,
+      {} as JwtTokenService,
+    );
+
+    await expect(service.accountType('employee-id')).resolves.toEqual({
+      accountType: 'COLLABORATEUR',
+    });
+  });
+
+  it('does not return seller subscription details to a collaborator-only account', async () => {
+    const snapshot = { planName: 'Private offer', totalPrice: 200 };
+    const prisma = {
+      utilisateur: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'employee-id',
+          role: RolePlateforme.VENDEUR,
+          offre_vendeur_snapshot: snapshot,
+        }),
+      },
+      membreMagasin: {
+        findMany: jest.fn().mockResolvedValue([{ role: RoleMembre.EMPLOYE }]),
+      },
+    };
+    const service = new AuthService(
+      prisma as unknown as PrismaService,
+      {} as PasswordHasher,
+      {} as JwtTokenService,
+    );
+
+    const employee = await service.getSafeUser('employee-id');
+    expect(employee).not.toHaveProperty('offre_vendeur_snapshot');
+    expect(employee).not.toHaveProperty('rib');
+  });
+
   it('replaces the temporary password and clears the required-change flag', async () => {
     const user = {
       id: 'employee-id',
@@ -102,7 +150,10 @@ describe('AuthService', () => {
       utilisateur: {
         findFirst: jest
           .fn()
-          .mockResolvedValueOnce({ empreinte_mot_de_passe: 'old-hash' })
+          .mockResolvedValueOnce({
+            empreinte_mot_de_passe: 'old-hash',
+            clerk_user_id: null,
+          })
           .mockResolvedValueOnce(user),
         update: jest.fn().mockResolvedValue({}),
       },
@@ -123,7 +174,7 @@ describe('AuthService', () => {
     await expect(
       service.changePassword('employee-id', {
         currentPassword: 'temporary-password',
-        newPassword: 'employee-owned-password',
+        newPassword: 'Lunetty!Employee42',
       }),
     ).resolves.toEqual(user);
 
@@ -141,6 +192,7 @@ describe('AuthService', () => {
       utilisateur: {
         findFirst: jest.fn().mockResolvedValue({
           empreinte_mot_de_passe: 'old-hash',
+          clerk_user_id: null,
         }),
         update: jest.fn(),
       },
@@ -157,7 +209,7 @@ describe('AuthService', () => {
     await expect(
       service.changePassword('employee-id', {
         currentPassword: 'wrong-password',
-        newPassword: 'employee-owned-password',
+        newPassword: 'Lunetty!Employee42',
       }),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(prisma.utilisateur.update).not.toHaveBeenCalled();
@@ -168,6 +220,7 @@ describe('AuthService', () => {
       utilisateur: {
         findFirst: jest.fn().mockResolvedValue({
           empreinte_mot_de_passe: 'old-hash',
+          clerk_user_id: null,
         }),
         update: jest.fn(),
       },
@@ -183,10 +236,77 @@ describe('AuthService', () => {
 
     await expect(
       service.changePassword('employee-id', {
-        currentPassword: 'same-password',
-        newPassword: 'same-password',
+        currentPassword: 'Lunetty!SamePassword42',
+        newPassword: 'Lunetty!SamePassword42',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.utilisateur.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a password missing any required complexity criterion', async () => {
+    const prisma = {
+      utilisateur: { findFirst: jest.fn(), update: jest.fn() },
+    };
+    const service = new AuthService(
+      prisma as unknown as PrismaService,
+      {} as PasswordHasher,
+      {} as JwtTokenService,
+    );
+
+    await expect(
+      service.changePassword('employee-id', {
+        currentPassword: 'temporary-password',
+        newPassword: 'onlylowercase12',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.utilisateur.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('updates the linked Clerk password before clearing the temporary-password flag', async () => {
+    const user = {
+      id: 'employee-id',
+      role: 'CLIENT',
+      doit_changer_mot_de_passe: false,
+    };
+    const prisma = {
+      utilisateur: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({
+            empreinte_mot_de_passe: 'old-hash',
+            clerk_user_id: 'clerk-employee-id',
+          })
+          .mockResolvedValueOnce(user),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const passwordHasher = {
+      verify: jest.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false),
+      hash: jest.fn().mockResolvedValue('new-hash'),
+    };
+    const clerkIdentity = { changeEmployeePassword: jest.fn().mockResolvedValue(undefined) };
+    const service = new AuthService(
+      prisma as unknown as PrismaService,
+      passwordHasher as unknown as PasswordHasher,
+      {} as JwtTokenService,
+      clerkIdentity as never,
+    );
+
+    await service.changePassword('employee-id', {
+      currentPassword: 'temporary-password',
+      newPassword: 'Lunetty!Employee42',
+    });
+
+    expect(clerkIdentity.changeEmployeePassword).toHaveBeenCalledWith(
+      'clerk-employee-id',
+      'Lunetty!Employee42',
+    );
+    expect(prisma.utilisateur.update).toHaveBeenCalledWith({
+      where: { id: 'employee-id' },
+      data: {
+        empreinte_mot_de_passe: 'new-hash',
+        doit_changer_mot_de_passe: false,
+      },
+    });
   });
 });

@@ -1,7 +1,22 @@
 import { Prisma, PublicCible, StatutProduit, TypeProduit } from '@prisma/client';
-import { ProductCardRecord, toProductCard } from './product-card';
+import {
+  productCardSelect,
+  productListSelect,
+  productSelect,
+  ProductCardRecord,
+  toProductCard,
+} from './product-card';
 
 describe('toProductCard', () => {
+  it('keeps public product responses independent of inventory fields', () => {
+    expect(productSelect).not.toHaveProperty('stocks');
+    expect(productListSelect).not.toHaveProperty('stocks');
+    expect(productCardSelect).not.toHaveProperty('stocks');
+    expect(productCardSelect.annonces.select.variantes.select).not.toHaveProperty(
+      'stocks',
+    );
+  });
+
   it('uses the lowest available active listing price and its store/image', () => {
     const product: ProductCardRecord = {
       id: 'product-id',

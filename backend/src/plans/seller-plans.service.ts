@@ -145,13 +145,7 @@ export class SellerPlansService {
   }
 
   async availableOffers(userId: string) {
-    const user = await this.prisma.utilisateur.findUnique({
-      where: { id: userId },
-      select: { role: true },
-    });
-    if (user?.role !== RolePlateforme.VENDEUR) {
-      throw new ForbiddenException('Ces offres sont réservées aux vendeurs.');
-    }
+    await this.requireActiveStoreOwner(userId);
     const plans = await this.prisma.offreVendeur.findMany({
       where: { statut: StatutOffreVendeur.ACTIVE },
       include: {
@@ -169,12 +163,70 @@ export class SellerPlansService {
     if (!isRecord(input)) {
       throw new BadRequestException('Une offre doit être sélectionnée.');
     }
-    const user = await this.prisma.utilisateur.findUnique({
-      where: { id: userId },
-      select: { role: true },
+    await this.requireActiveStoreOwner(userId);
+    const planId = requiredString(input.planId, 'planId', 36);
+    const addonIds = stringArray(input.addonIds, 'addonIds');
+    const plan = await this.prisma.offreVendeur.findFirst({
+      where: { id: planId, statut: StatutOffreVendeur.ACTIVE },
+      include: {
+        options: {
+          where: { actif: true },
+          orderBy: [{ ordre: 'asc' }, { nom: 'asc' }],
+        },
+      },
     });
-    if (user?.role !== RolePlateforme.VENDEUR) {
-      throw new ForbiddenException('Ces offres sont réservées aux vendeurs.');
+    if (!plan) {
+      throw new NotFoundException('Cette offre n’est plus disponible.');
+    }
+    const snapshot = this.createSnapshot(plan, addonIds);
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.utilisateur.update({
+        where: { id: userId },
+        data: {
+          offre_vendeur_id: plan.id,
+          offre_vendeur_snapshot: snapshot as Prisma.InputJsonValue,
+        },
+      });
+      const memberships = await transaction.membreMagasin.findMany({
+        where: {
+          utilisateur_id: userId,
+          role: RoleMembre.PROPRIETAIRE,
+          statut: StatutAdhesion.ACTIVE,
+        },
+        select: { magasin_id: true },
+      });
+      const storeIds = memberships.map(({ magasin_id }) => magasin_id);
+      if (storeIds.length) {
+        await transaction.magasin.updateMany({
+          where: { id: { in: storeIds } },
+          data: {
+            offre_vendeur_id: plan.id,
+            offre_vendeur_snapshot: snapshot as Prisma.InputJsonValue,
+          },
+        });
+      }
+    });
+    return snapshot;
+  }
+
+  async selectStoreOffer(userId: string, storeId: string, input: unknown) {
+    const membership = await this.prisma.membreMagasin.findFirst({
+      where: {
+        utilisateur_id: userId,
+        magasin_id: storeId,
+        role: RoleMembre.PROPRIETAIRE,
+        statut: StatutAdhesion.ACTIVE,
+        magasin: {
+          is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
+        },
+      },
+      select: { id: true },
+    });
+    if (!membership) {
+      throw new ForbiddenException('Seul le propriétaire actif peut modifier l’offre de cette boutique.');
+    }
+    if (!isRecord(input)) {
+      throw new BadRequestException('Une offre doit être sélectionnée.');
     }
     const planId = requiredString(input.planId, 'planId', 36);
     const addonIds = stringArray(input.addonIds, 'addonIds');
@@ -191,8 +243,8 @@ export class SellerPlansService {
       throw new NotFoundException('Cette offre n’est plus disponible.');
     }
     const snapshot = this.createSnapshot(plan, addonIds);
-    await this.prisma.utilisateur.update({
-      where: { id: userId },
+    await this.prisma.magasin.update({
+      where: { id: storeId },
       data: {
         offre_vendeur_id: plan.id,
         offre_vendeur_snapshot: snapshot as Prisma.InputJsonValue,
@@ -202,6 +254,7 @@ export class SellerPlansService {
   }
 
   async myOffer(userId: string) {
+    await this.requireActiveStoreOwner(userId);
     const user = await this.prisma.utilisateur.findUnique({
       where: { id: userId },
       select: {
@@ -209,10 +262,7 @@ export class SellerPlansService {
         offre_vendeur_snapshot: true,
       },
     });
-    if (user?.role !== RolePlateforme.VENDEUR) {
-      throw new ForbiddenException('Cette offre est réservée aux vendeurs.');
-    }
-    if (!isRecord(user.offre_vendeur_snapshot)) {
+    if (!user || !isRecord(user.offre_vendeur_snapshot)) {
       throw new NotFoundException('Aucune offre vendeur n’est associée à ce compte.');
     }
     return user.offre_vendeur_snapshot;
@@ -223,26 +273,27 @@ export class SellerPlansService {
       where: {
         utilisateur_id: userId,
         magasin_id: storeId,
+        role: RoleMembre.PROPRIETAIRE,
         statut: StatutAdhesion.ACTIVE,
         magasin: { is: { statut: StatutMagasin.ACTIVE, supprime_le: null } },
       },
       select: { id: true },
     });
     if (!membership) {
-      throw new ForbiddenException('Une adhésion active à la boutique est obligatoire.');
+      throw new ForbiddenException(
+        'Seul le propriétaire actif peut consulter l’offre de cette boutique.',
+      );
     }
-    const owner = await this.prisma.membreMagasin.findFirst({
+
+    const store = await this.prisma.magasin.findFirst({
       where: {
-        magasin_id: storeId,
-        role: RoleMembre.PROPRIETAIRE,
-        statut: StatutAdhesion.ACTIVE,
-        magasin: { is: { statut: StatutMagasin.ACTIVE, supprime_le: null } },
+        id: storeId,
+        statut: StatutMagasin.ACTIVE,
+        supprime_le: null,
       },
-      select: {
-        utilisateur: { select: { offre_vendeur_snapshot: true } },
-      },
+      select: { offre_vendeur_snapshot: true },
     });
-    const snapshot = owner?.utilisateur.offre_vendeur_snapshot;
+    const snapshot = store?.offre_vendeur_snapshot;
     if (!isRecord(snapshot)) {
       throw new NotFoundException('Aucune offre vendeur n’est associée à cette boutique.');
     }
@@ -353,6 +404,23 @@ export class SellerPlansService {
       include: adminPlanInclude,
     });
     return this.serializePlan(updated);
+  }
+
+  private async requireActiveStoreOwner(userId: string): Promise<void> {
+    const membership = await this.prisma.membreMagasin.findFirst({
+      where: {
+        utilisateur_id: userId,
+        role: RoleMembre.PROPRIETAIRE,
+        statut: StatutAdhesion.ACTIVE,
+        magasin: { is: { statut: StatutMagasin.ACTIVE, supprime_le: null } },
+      },
+      select: { id: true },
+    });
+    if (!membership) {
+      throw new ForbiddenException(
+        'Les offres vendeur sont réservées au propriétaire d’une boutique active.',
+      );
+    }
   }
 
   private async requireSignup(registrationId: string, token: string) {

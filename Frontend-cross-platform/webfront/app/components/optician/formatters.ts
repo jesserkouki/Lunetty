@@ -112,6 +112,8 @@ export function getOrderStatusBadge(status: string | undefined): StatusBadgeConf
       return { label: "Paiement en attente", className: "badge-amber" };
     case "PAYE":
       return { label: "Payé", className: "badge-emerald" };
+    case "EN_ATTENTE_APPROVISIONNEMENT":
+      return { label: "En attente d’approvisionnement", className: "badge-amber" };
     case "CONFIRME":
       return { label: "Confirmé", className: "badge-sky" };
     case "EN_TRAITEMENT":

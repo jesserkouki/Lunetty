@@ -1,9 +1,20 @@
 import { ApiError, apiRequest, JsonRecord, queryString } from "./api";
 import type { Page } from "./users.service";
 
+export type OwnedStore = {
+  membershipId: string;
+  storeId: string;
+  store: { id: string; nom: string; slug: string };
+  status: string;
+  deletedAt: string | null;
+};
+
 export const storesService = {
   list: (page = 1, limit = 20) =>
     apiRequest<Page<JsonRecord>>(`stores${queryString({ page, limit })}`),
+  owned: () => apiRequest<{ stores: OwnedStore[] }>("stores/owned"),
+  reactivate: (id: string) =>
+    apiRequest<JsonRecord>(`stores/${id}/reactivate`, { method: "POST" }),
   find: (id: string) => apiRequest<JsonRecord>(`stores/${id}`),
   manage: (id: string) => apiRequest<JsonRecord>(`stores/${id}/manage`),
   create: (input: JsonRecord) =>

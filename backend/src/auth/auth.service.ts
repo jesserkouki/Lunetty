@@ -2,16 +2,21 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  InternalServerErrorException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
   Prisma,
+  RoleMembre,
   RolePlateforme,
   StatutAdhesion,
   StatutDemandeVendeur,
+  StatutMagasin,
   StatutUtilisateur,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ClerkIdentityService } from './clerk-identity.service';
 import { JwtTokenService } from './jwt-token.service';
 import { PasswordHasher } from './password-hasher.service';
 
@@ -39,6 +44,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly passwordHasher: PasswordHasher,
     private readonly tokens: JwtTokenService,
+    @Optional() private readonly clerkIdentity?: ClerkIdentityService,
   ) {}
 
   async login(input: unknown) {
@@ -81,13 +87,21 @@ export class AuthService {
       1024,
     );
     const newPassword = requiredString(input.newPassword, 'newPassword', 1024);
-    if (newPassword.length < 12) {
-      throw new BadRequestException('Le mot de passe doit comporter au moins 12 caractères.');
+    if (
+      newPassword.length < 12 ||
+      !/[A-Z]/.test(newPassword) ||
+      !/[a-z]/.test(newPassword) ||
+      !/[0-9]/.test(newPassword) ||
+      !/[^A-Za-z0-9]/.test(newPassword)
+    ) {
+      throw new BadRequestException(
+        'Le mot de passe doit contenir 12 caractères, une majuscule, une minuscule, un chiffre et un symbole.',
+      );
     }
 
     const user = await this.prisma.utilisateur.findFirst({
       where: { id, supprime_le: null, statut: StatutUtilisateur.ACTIVE },
-      select: { empreinte_mot_de_passe: true },
+      select: { empreinte_mot_de_passe: true, clerk_user_id: true },
     });
     if (
       !user ||
@@ -106,10 +120,23 @@ export class AuthService {
       );
     }
 
+    const newPasswordHash = await this.passwordHasher.hash(newPassword);
+    if (user.clerk_user_id) {
+      if (!this.clerkIdentity) {
+        throw new InternalServerErrorException(
+          'Le service de gestion du compte de connexion est indisponible.',
+        );
+      }
+      await this.clerkIdentity.changeEmployeePassword(
+        user.clerk_user_id,
+        newPassword,
+      );
+    }
+
     await this.prisma.utilisateur.update({
       where: { id },
       data: {
-        empreinte_mot_de_passe: await this.passwordHasher.hash(newPassword),
+        empreinte_mot_de_passe: newPasswordHash,
         doit_changer_mot_de_passe: false,
       },
     });
@@ -124,6 +151,49 @@ export class AuthService {
     if (!user) {
       throw new UnauthorizedException('Ce compte est indisponible.');
     }
+    if (user.offre_vendeur_snapshot) {
+      const memberships = await this.prisma.membreMagasin.findMany({
+        where: {
+          utilisateur_id: id,
+          statut: StatutAdhesion.ACTIVE,
+          magasin: {
+            is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
+          },
+        },
+        select: { role: true },
+      });
+      const hasOwnerMembership = memberships.some(
+        ({ role }) => role === RoleMembre.PROPRIETAIRE,
+      );
+      const hasCollaboratorMembership = memberships.some(
+        ({ role }) => role !== RoleMembre.PROPRIETAIRE,
+      );
+      if (hasCollaboratorMembership && !hasOwnerMembership) {
+        const { rib: _rib, offre_vendeur_snapshot: _offer, ...employeeUser } =
+          user;
+        return employeeUser;
+      }
+    }
+    const memberships = user.offre_vendeur_snapshot
+      ? await this.prisma.membreMagasin.findMany({
+          where: {
+            utilisateur_id: id,
+            statut: StatutAdhesion.ACTIVE,
+            magasin: {
+              is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
+            },
+          },
+          select: { role: true },
+        })
+      : [];
+    const employeeOnly =
+      memberships.length > 0 &&
+      memberships.every(({ role }) => role !== RoleMembre.PROPRIETAIRE);
+    if (employeeOnly) {
+      const { rib: _rib, offre_vendeur_snapshot: _offer, ...employeeUser } =
+        user;
+      return employeeUser;
+    }
     return user;
   }
 
@@ -133,9 +203,16 @@ export class AuthService {
       select: {
         role: true,
         adhesions: {
-          where: { statut: StatutAdhesion.ACTIVE },
-          select: { id: true },
-          take: 1,
+          where: {
+            statut: StatutAdhesion.ACTIVE,
+            magasin: {
+              is: {
+                statut: StatutMagasin.ACTIVE,
+                supprime_le: null,
+              },
+            },
+          },
+          select: { role: true },
         },
         demande_vendeur: { select: { statut: true } },
       },
@@ -144,21 +221,32 @@ export class AuthService {
       throw new UnauthorizedException('Ce compte est indisponible.');
     }
     const applicationStatus = user.demande_vendeur?.statut;
+    const hasOwnerMembership = user.adhesions.some(
+      ({ role }) => role === RoleMembre.PROPRIETAIRE,
+    );
+    const hasCollaboratorMembership = user.adhesions.some(
+      ({ role }) => role !== RoleMembre.PROPRIETAIRE,
+    );
     let accountType:
       | 'CLIENT'
       | 'VENDEUR'
+      | 'COLLABORATEUR'
       | 'VENDEUR_PENDING'
       | 'VENDEUR_REJECTED' =
-      user.role === RolePlateforme.VENDEUR || user.adhesions.length > 0
+      hasCollaboratorMembership && !hasOwnerMembership
+        ? 'COLLABORATEUR'
+        : user.role === RolePlateforme.VENDEUR || hasOwnerMembership
         ? 'VENDEUR'
         : 'CLIENT';
     if (
       user.role === RolePlateforme.VENDEUR &&
+      !hasCollaboratorMembership &&
       applicationStatus === StatutDemandeVendeur.EN_ATTENTE
     ) {
       accountType = 'VENDEUR_PENDING';
     } else if (
       user.role === RolePlateforme.VENDEUR &&
+      !hasCollaboratorMembership &&
       applicationStatus === StatutDemandeVendeur.REFUSEE
     ) {
       accountType = 'VENDEUR_REJECTED';

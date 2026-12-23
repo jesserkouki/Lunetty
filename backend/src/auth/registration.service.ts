@@ -38,6 +38,7 @@ import { ClerkIdentityService } from './clerk-identity.service';
 import { VerificationDeliveryService } from './verification-delivery.service';
 import { registrationDraftExpiryCutoff } from './registration-draft-expiry';
 import { createStoreSlug } from '../stores/store-slug';
+import { assertCanCreateOwnedStore } from '../stores/store-owner-create.guard';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const CODE_RESEND_MS = 60 * 1000;
@@ -634,6 +635,7 @@ export class RegistrationService {
           },
           select: userSelect,
         });
+        await assertCanCreateOwnedStore(transaction, user.id);
         const store = await transaction.magasin.create({
           data: {
             nom: application.nom_magasin,
@@ -641,6 +643,15 @@ export class RegistrationService {
             statut: StatutMagasin.ACTIVE,
             email: registration.email,
             telephone: registration.telephone,
+            offre_vendeur_id: withoutPaidOffer
+              ? null
+              : registration.offre_vendeur_id,
+            offre_vendeur_snapshot:
+              !withoutPaidOffer &&
+              registration.offre_vendeur_snapshot &&
+              isRecord(registration.offre_vendeur_snapshot)
+                ? (registration.offre_vendeur_snapshot as Prisma.InputJsonValue)
+                : Prisma.JsonNull,
           },
           select: { id: true },
         });

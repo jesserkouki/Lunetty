@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module';
+import { AfterSalesModule } from '../after-sales/after-sales.module';
+import { InvoicingController } from './invoicing.controller';
+import { InvoicingService } from './invoicing.service';
+
+@Module({
+  imports: [AuthModule, AfterSalesModule],
+  controllers: [InvoicingController],
+  providers: [InvoicingService],
+  exports: [InvoicingService],
+})
+export class InvoicingModule {}

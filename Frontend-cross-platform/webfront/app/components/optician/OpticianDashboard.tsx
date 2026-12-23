@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LockedItem } from "../ui/LockedItem";
 import { formatCurrency, formatDateShort } from "./formatters";
 import { IconCustomers, IconInventory, IconOrders, IconTrendingUp } from "../ui/Icons";
 
@@ -9,6 +10,8 @@ interface OpticianDashboardProps {
   isLoading: boolean;
   range: string;
   onRangeChange: (newRange: string) => void;
+  portal?: "optician" | "employee";
+  permissions?: string[];
 }
 
 type DashboardRecord = Record<string, unknown>;
@@ -25,9 +28,9 @@ function asRecords(value: unknown): DashboardRecord[] {
 
 function comparisonText(comparison: unknown): string {
   const variation = asRecord(comparison).variation_pct;
-  if (variation === null || variation === undefined) return "Comparaison indisponible";
+  if (variation === null || variation === undefined) return "";
   const value = Number(variation);
-  if (!Number.isFinite(value)) return "Comparaison indisponible";
+  if (!Number.isFinite(value)) return "";
   return `${value > 0 ? "+" : ""}${value.toLocaleString("fr-TN", {
     maximumFractionDigits: 1,
   })} % vs période précédente`;
@@ -44,17 +47,46 @@ export function OpticianDashboard({
   isLoading,
   range,
   onRangeChange,
+  portal = "optician",
+  permissions = [],
 }: OpticianDashboardProps) {
+  const employeePermissions = new Set(permissions);
+  const canViewDashboardPermission = (code: string) =>
+    portal !== "employee" || employeePermissions.has(code);
   const dashboard = asRecord(data.sellerDashboard);
-  const indicators = asRecord(dashboard.indicateurs);
+  const indicatorBlocks = asRecord(dashboard.indicateurs);
+  const revenueIndicators = asRecord(indicatorBlocks.revenue);
+  const financeIndicators = asRecord(indicatorBlocks.finance);
+  const orderIndicators = asRecord(indicatorBlocks.orders);
+  const stockIndicators = asRecord(indicatorBlocks.stock);
+  const customerIndicators = asRecord(indicatorBlocks.customers);
+  const indicators = {
+    chiffre_affaires_paye: revenueIndicators.chiffre_affaires_paye,
+    flux_net: financeIndicators.flux_net,
+    remboursements: financeIndicators.remboursements,
+    ventes: revenueIndicators.ventes,
+    commandes: orderIndicators.commandes,
+    commandes_a_preparer: orderIndicators.commandes_a_preparer,
+    quantite_disponible: stockIndicators.quantite_disponible,
+    quantite_reservee: stockIndicators.quantite_reservee,
+    marge: financeIndicators.marge,
+    lignes_sans_cout: financeIndicators.lignes_sans_cout,
+    clients_total: customerIndicators.clients_total,
+    nouveaux_clients: customerIndicators.nouveaux_clients,
+    solde_du_total: customerIndicators.solde_du_total,
+  };
   const comparisons = asRecord(dashboard.comparaison);
   const orders = asRecord(dashboard.commandes);
   const inventory = asRecord(dashboard.inventaire);
   const clients = asRecord(dashboard.clients);
   const actions = asRecord(dashboard.a_faire);
   const currency = typeof dashboard.devise === "string" ? dashboard.devise : "TND";
-  const dailySeries = asRecords(dashboard.serie_journaliere);
-  const topSales = asRecords(dashboard.top_ventes);
+  const dailySeries = Object.prototype.hasOwnProperty.call(dashboard, "serie_journaliere")
+    ? asRecords(dashboard.serie_journaliere)
+    : [];
+  const topSales = Object.prototype.hasOwnProperty.call(dashboard, "top_ventes")
+    ? asRecords(dashboard.top_ventes)
+    : [];
   const prepOrders = asRecords(actions.commandes);
   const outOfStock = asRecords(actions.ruptures);
   const lowStock = asRecords(actions.stock_bas);
@@ -99,6 +131,22 @@ export function OpticianDashboard({
 
   const loadError =
     typeof data.sellerDashboardError === "string" ? data.sellerDashboardError : "";
+  const hasAnyDashboardBlock =
+    Object.keys(indicatorBlocks).length > 0 ||
+    Object.prototype.hasOwnProperty.call(dashboard, "commandes") ||
+    Object.prototype.hasOwnProperty.call(dashboard, "inventaire") ||
+    Object.prototype.hasOwnProperty.call(dashboard, "clients") ||
+    Object.prototype.hasOwnProperty.call(dashboard, "top_ventes") ||
+    Object.prototype.hasOwnProperty.call(dashboard, "serie_journaliere") ||
+    Object.prototype.hasOwnProperty.call(dashboard, "a_faire");
+  const comparisonUnavailable = [
+    comparisons.chiffre_affaires_paye,
+    comparisons.flux_net,
+    comparisons.commandes,
+    comparisons.nouveaux_clients,
+  ].some((comparison) => comparisonText(comparison) === "");
+  const dashboardHref = (opticianHref: string) =>
+    portal === "employee" ? "/employee/dashboard" : opticianHref;
 
   return (
     <div className="opt-dashboard-wrap">
@@ -106,6 +154,11 @@ export function OpticianDashboard({
         <div className="opt-dash-header-title">
           <h2>Vue d&apos;ensemble de la boutique</h2>
           <p className="opt-dash-sub">Indicateurs calculés à partir des données réelles de la boutique.</p>
+          {comparisonUnavailable && (
+            <p className="opt-dash-sub opt-comparison-unavailable">
+              Comparaison indisponible
+            </p>
+          )}
         </div>
         <div className="opt-period-selector" role="group" aria-label="Période du tableau de bord">
           {[
@@ -132,9 +185,21 @@ export function OpticianDashboard({
           Impossible de charger les données du tableau de bord : {loadError}
         </p>
       )}
-
+      {!hasAnyDashboardBlock && (
+        <p className="muted">
+          Bienvenue dans votre espace boutique. Aucun bloc du tableau de bord n’est autorisé pour votre compte.
+        </p>
+      )}
       <div className="opt-kpi-grid">
-        <Link className="opt-kpi-card gold-accent" href="/optician/orders?payees=1">
+        {portal === "employee" && !canViewDashboardPermission("dashboard.view_revenue") ? (
+          <LockedItem ownerOnly={false} className="opt-kpi-card gold-accent">
+            <div className="opt-kpi-top">
+              <span className="opt-kpi-label">Chiffre d&apos;affaires payé</span>
+            </div>
+            <div className="opt-kpi-value">Réservé au propriétaire</div>
+          </LockedItem>
+        ) : Object.prototype.hasOwnProperty.call(revenueIndicators, "chiffre_affaires_paye") && (
+        <Link className="opt-kpi-card gold-accent" href={dashboardHref("/optician/orders?payees=1")}>
           <div className="opt-kpi-top">
             <span className="opt-kpi-label">Chiffre d&apos;affaires payé</span>
             <span className="opt-kpi-icon-bubble gold"><IconTrendingUp height={18} width={18} /></span>
@@ -150,8 +215,17 @@ export function OpticianDashboard({
             <span className="opt-kpi-subtext">Paiements réussis</span>
           </div>
         </Link>
+        )}
 
-        <Link className="opt-kpi-card blue-accent" href="/optician/transactions?remboursements=1">
+        {portal === "employee" && !canViewDashboardPermission("dashboard.view_finance") ? (
+          <LockedItem ownerOnly={false} className="opt-kpi-card blue-accent">
+            <div className="opt-kpi-top">
+              <span className="opt-kpi-label">Flux net</span>
+            </div>
+            <div className="opt-kpi-value">Réservé au propriétaire</div>
+          </LockedItem>
+        ) : Object.prototype.hasOwnProperty.call(financeIndicators, "remboursements") && (
+        <Link className="opt-kpi-card blue-accent" href={dashboardHref("/optician/transactions?remboursements=1")}>
           <div className="opt-kpi-top">
             <span className="opt-kpi-label">Flux net</span>
             <span className="opt-kpi-icon-bubble blue"><IconTrendingUp height={18} width={18} /></span>
@@ -167,8 +241,17 @@ export function OpticianDashboard({
             <span className="opt-kpi-subtext">Remboursements</span>
           </div>
         </Link>
+        )}
 
-        <Link className="opt-kpi-card purple-accent" href="/optician/orders?a_preparer=1">
+        {portal === "employee" && !canViewDashboardPermission("dashboard.view_orders") ? (
+          <LockedItem ownerOnly={false} className="opt-kpi-card purple-accent">
+            <div className="opt-kpi-top">
+              <span className="opt-kpi-label">Commandes du magasin</span>
+            </div>
+            <div className="opt-kpi-value">Réservé au propriétaire</div>
+          </LockedItem>
+        ) : Object.prototype.hasOwnProperty.call(orderIndicators, "commandes") && (
+        <Link className="opt-kpi-card purple-accent" href={dashboardHref("/optician/orders?a_preparer=1")}>
           <div className="opt-kpi-top">
             <span className="opt-kpi-label">Commandes du magasin</span>
             <span className="opt-kpi-icon-bubble purple"><IconOrders height={18} width={18} /></span>
@@ -184,8 +267,17 @@ export function OpticianDashboard({
             <span className="opt-kpi-subtext">Sur la période</span>
           </div>
         </Link>
+        )}
 
-        <Link className="opt-kpi-card emerald-accent" href="/optician/inventory?etat=STOCK_BAS">
+        {portal === "employee" && !canViewDashboardPermission("dashboard.view_stock") ? (
+          <LockedItem ownerOnly={false} className="opt-kpi-card emerald-accent">
+            <div className="opt-kpi-top">
+              <span className="opt-kpi-label">Stock en boutique</span>
+            </div>
+            <div className="opt-kpi-value">Réservé au propriétaire</div>
+          </LockedItem>
+        ) : Object.prototype.hasOwnProperty.call(stockIndicators, "quantite_disponible") && (
+        <Link className="opt-kpi-card emerald-accent" href={dashboardHref("/optician/inventory?etat=STOCK_BAS")}>
           <div className="opt-kpi-top">
             <span className="opt-kpi-label">Stock en boutique</span>
             <span className="opt-kpi-icon-bubble emerald"><IconInventory height={18} width={18} /></span>
@@ -193,18 +285,28 @@ export function OpticianDashboard({
           <div className="opt-kpi-value">
             {indicators.quantite_disponible === null
               ? "Non disponible"
-              : `${Number(indicators.quantite_disponible ?? 0)} unités`}
+              : `${Number(indicators.quantite_disponible ?? 0)} articles`}
           </div>
           <div className="opt-kpi-comparison neutral">Instantané actuel</div>
           <div className="opt-kpi-footer">
             <span className="opt-kpi-pill warning">
-              {Number(inventory.ruptures_total ?? 0) + Number(inventory.stock_bas_total ?? 0)} alertes
+              {Number(inventory.ruptures_total ?? 0) + Number(inventory.stock_bas_total ?? 0)}{" "}
+              {Number(inventory.ruptures_total ?? 0) + Number(inventory.stock_bas_total ?? 0) === 1 ? "alerte" : "alertes"}
             </span>
             <span className="opt-kpi-subtext">{Number(indicators.quantite_reservee ?? 0)} réservées</span>
           </div>
         </Link>
+        )}
 
-        <Link className="opt-kpi-card blue-accent" href="/optician/customers">
+        {portal === "employee" && !canViewDashboardPermission("dashboard.view_customers") ? (
+          <LockedItem ownerOnly={false} className="opt-kpi-card blue-accent">
+            <div className="opt-kpi-top">
+              <span className="opt-kpi-label">Clients</span>
+            </div>
+            <div className="opt-kpi-value">Réservé au propriétaire</div>
+          </LockedItem>
+        ) : Object.prototype.hasOwnProperty.call(customerIndicators, "clients_total") && (
+        <Link className="opt-kpi-card blue-accent" href={dashboardHref("/optician/customers")}>
           <div className="opt-kpi-top">
             <span className="opt-kpi-label">Clients</span>
             <span className="opt-kpi-icon-bubble blue"><IconCustomers height={18} width={18} /></span>
@@ -218,8 +320,21 @@ export function OpticianDashboard({
             <span className="opt-kpi-subtext">Tous les clients du magasin</span>
           </div>
         </Link>
+        )}
       </div>
 
+      {portal === "employee" &&
+      !canViewDashboardPermission("dashboard.view_revenue") &&
+      !canViewDashboardPermission("dashboard.view_finance") ? (
+        <LockedItem ownerOnly={false} className="opt-card">
+          <div className="opt-card-header">
+            <div>
+              <h3>Évolution des ventes et remboursements</h3>
+              <p className="opt-card-sub">Réservé au propriétaire</p>
+            </div>
+          </div>
+        </LockedItem>
+      ) : Object.prototype.hasOwnProperty.call(dashboard, "serie_journaliere") && (
       <div className="opt-card">
         <div className="opt-card-header">
           <div>
@@ -255,11 +370,12 @@ export function OpticianDashboard({
           ) : (
             <div className="opt-empty-chart">
               <p>Aucune vente encaissée sur cette période.</p>
-              <Link className="button secondary small" href="/optician/orders">Explorer les commandes</Link>
+              <Link className="button secondary small" href={dashboardHref("/optician/orders")}>Explorer les commandes</Link>
             </div>
           )}
         </div>
       </div>
+      )}
 
       <div className="opt-dash-two-col">
         <div className="opt-card">
@@ -268,19 +384,19 @@ export function OpticianDashboard({
           </div>
           <div className="opt-card-body-tight">
             <div className="opt-table-list">
-              <Link className="opt-table-row" href="/optician/orders?a_preparer=1">
+              <Link className="opt-table-row" href={dashboardHref("/optician/orders?a_preparer=1")}>
                 <div className="opt-row-main"><strong>Commandes à préparer</strong><span className="opt-row-sub">{Number(orders.a_preparer_total ?? 0)} commande(s)</span></div>
                 <span className="opt-kpi-link">Voir</span>
               </Link>
-              <Link className="opt-table-row" href="/optician/inventory?etat=RUPTURE">
+              <Link className="opt-table-row" href={dashboardHref("/optician/inventory?etat=RUPTURE")}>
                 <div className="opt-row-main"><strong>Produits en rupture</strong><span className="opt-row-sub">{Number(inventory.ruptures_total ?? 0)} produit(s)</span></div>
                 <span className="opt-kpi-link">Voir</span>
               </Link>
-              <Link className="opt-table-row" href="/optician/inventory?etat=STOCK_BAS">
+              <Link className="opt-table-row" href={dashboardHref("/optician/inventory?etat=STOCK_BAS")}>
                 <div className="opt-row-main"><strong>Stock bas</strong><span className="opt-row-sub">{Number(inventory.stock_bas_total ?? 0)} produit(s)</span></div>
                 <span className="opt-kpi-link">Voir</span>
               </Link>
-              <Link className="opt-table-row" href="/optician/customers">
+              <Link className="opt-table-row" href={dashboardHref("/optician/customers")}>
                 <div className="opt-row-main"><strong>Clients avec solde dû</strong><span className="opt-row-sub">{Number(clients.solde_du_clients_total ?? 0)} client(s) · {formatCurrency(indicators.solde_du_total, currency)}</span></div>
                 <span className="opt-kpi-link">Voir</span>
               </Link>
@@ -294,13 +410,13 @@ export function OpticianDashboard({
         <div className="opt-card">
           <div className="opt-card-header">
             <div><h3>Top ventes</h3><p className="opt-card-sub">Produits les plus vendus sur la période.</p></div>
-            <Link className="button secondary small" href="/optician/inventory">Inventaire</Link>
+            <Link className="button secondary small" href={dashboardHref("/optician/inventory")}>Inventaire</Link>
           </div>
           <div className="opt-card-body-tight">
             {topSales.length ? (
               <div className="opt-table-list">
                 {topSales.map((item, index) => (
-                  <Link className="opt-table-row" href="/optician/inventory" key={`${String(item.id ?? item.reference ?? item.nom)}-${index}`}>
+                  <Link className="opt-table-row" href={dashboardHref("/optician/inventory")} key={`${String(item.id ?? item.reference ?? item.nom)}-${index}`}>
                     <div className="opt-row-main"><strong>{String(item.nom ?? "Produit")}</strong><span className="opt-row-sub">{String(item.reference ?? "Sans référence")}</span></div>
                     <div className="opt-row-end"><strong>{Number(item.quantite_vendue ?? 0)} vendu(s)</strong><span>{formatCurrency(item.montant, currency)}</span></div>
                   </Link>
@@ -318,7 +434,7 @@ export function OpticianDashboard({
             {[...outOfStock, ...lowStock].length ? (
               <div className="opt-table-list">
                 {[...outOfStock, ...lowStock].slice(0, 8).map((item, index) => (
-                  <Link className="opt-table-row" href="/optician/inventory?etat=STOCK_BAS" key={`${String(item.id ?? item.reference ?? item.nom)}-${index}`}>
+                  <Link className="opt-table-row" href={dashboardHref("/optician/inventory?etat=STOCK_BAS")} key={`${String(item.id ?? item.reference ?? item.nom)}-${index}`}>
                     <div className="opt-row-main"><strong>{String(item.nom ?? "Produit")}</strong><span className="opt-row-sub">{String(item.emplacement ?? "Emplacement")} · {String(item.reference ?? "Sans référence")}</span></div>
                     <span className={`opt-status-pill ${Number(item.disponible ?? 0) <= 0 ? "danger" : "warning"}`}>
                       {Number(item.disponible ?? 0) <= 0 ? "Rupture" : `${Number(item.disponible)} disponible(s)`}
@@ -331,12 +447,12 @@ export function OpticianDashboard({
         </div>
 
         <div className="opt-card">
-          <div className="opt-card-header"><div><h3>Clients avec solde dû</h3><p className="opt-card-sub">Soldes calculés à partir des commandes et paiements.</p></div><Link className="button secondary small" href="/optician/customers">Clients</Link></div>
+          <div className="opt-card-header"><div><h3>Clients avec solde dû</h3><p className="opt-card-sub">Soldes calculés à partir des commandes et paiements.</p></div><Link className="button secondary small" href={dashboardHref("/optician/customers")}>Clients</Link></div>
           <div className="opt-card-body-tight">
             {dueClients.length ? (
               <div className="opt-table-list">
                 {dueClients.map((client) => (
-                  <Link className="opt-table-row" href="/optician/customers" key={String(client.id)}>
+                  <Link className="opt-table-row" href={dashboardHref("/optician/customers")} key={String(client.id)}>
                     <div className="opt-row-main"><strong>{String(client.nom ?? "Client")}</strong><span className="opt-row-sub">{String(client.telephone ?? "Sans téléphone")} · {Number(client.commandes ?? 0)} commande(s)</span></div>
                     <strong>{formatCurrency(client.solde_du, currency)}</strong>
                   </Link>

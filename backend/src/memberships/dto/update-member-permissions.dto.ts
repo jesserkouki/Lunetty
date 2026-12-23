@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
   STORE_PERMISSION_CATALOG,
@@ -30,4 +30,9 @@ export class UpdateMemberPermissionsDto {
   @ValidateNested({ each: true })
   @Type(() => PermissionOverrideDto)
   overrides!: PermissionOverrideDto[];
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsBoolean()
+  assistantEnabled?: boolean;
 }

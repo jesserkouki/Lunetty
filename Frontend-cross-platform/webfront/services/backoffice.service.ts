@@ -30,6 +30,16 @@ export const backofficeService = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  prescriptionWarningSettings: (storeId: string) =>
+    apiRequest<JsonRecord>(`stores/${storeId}/orders/prescription-settings`),
+  updatePrescriptionWarningSettings: (
+    storeId: string,
+    duree_avertissement_ordonnance_mois: number,
+  ) =>
+    apiRequest<JsonRecord>(`stores/${storeId}/orders/prescription-settings`, {
+      method: "PATCH",
+      body: JSON.stringify({ duree_avertissement_ordonnance_mois }),
+    }),
   updateOrderStatus: (storeId: string, orderId: string, input: JsonRecord) =>
     apiRequest<JsonRecord>(`stores/${storeId}/orders/${orderId}/status`, {
       method: "PATCH",

@@ -149,7 +149,7 @@ describe('JwtAuthGuard temporary password restriction', () => {
         statut: 'ACTIVE',
         supprime_le: null,
       },
-      select: { id: true, role: true, doit_changer_mot_de_passe: true },
+      select: { id: true, role: true, rib: true, doit_changer_mot_de_passe: true },
     });
     expect(request).toHaveProperty('user.id', 'application-user-id');
   });

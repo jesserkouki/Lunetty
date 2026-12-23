@@ -27,7 +27,6 @@ const listingSelect = {
   produit: { select: { id: true, nom: true, slug: true, type: true } },
   variantes: {
     where: {
-      est_disponible: true,
       variante: { is: { est_actif: true } },
     },
     select: {

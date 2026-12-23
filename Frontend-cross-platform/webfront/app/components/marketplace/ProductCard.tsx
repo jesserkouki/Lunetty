@@ -263,6 +263,9 @@ export default function ProductCard({
             {frame.storefrontProduct && frame.condition && (
               <p className="mt-2 text-[10px] font-semibold text-white/65">{frame.category} · {frame.condition}</p>
             )}
+            <p className={`mt-2 text-xs font-semibold ${frame.available === false ? "text-red-300" : "text-emerald-200"}`}>
+              {frame.available === false ? "Rupture" : "Disponible"}
+            </p>
             <div className="pointer-events-auto">
               <ColorSwatches
                 options={frame.colorOptions ?? []}
@@ -274,10 +277,11 @@ export default function ProductCard({
             {onAddToCart && (
               <button
                 type="button"
+                disabled={frame.available === false}
                 onClick={() => onAddToCart(frame)}
-                className="pointer-events-auto relative z-30 mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#f7f0e5] px-4 text-sm font-semibold text-[#241f19] transition hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                className="pointer-events-auto relative z-30 mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#f7f0e5] px-4 text-sm font-semibold text-[#241f19] transition hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Ajouter au panier
+                {frame.available === false ? "Indisponible" : "Ajouter au panier"}
               </button>
             )}
             <Link

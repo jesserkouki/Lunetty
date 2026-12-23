@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { chatService } from "@/services/chat.service";
 import type { JsonRecord } from "@/services/api";
@@ -17,6 +18,7 @@ function record(value: unknown): JsonRecord | null {
 
 export default function ClientChatDock() {
   const { status, user } = useAuth();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [conversations, setConversations] = useState<JsonRecord[]>([]);
   const [activeId, setActiveId] = useState("");
@@ -33,11 +35,16 @@ export default function ClientChatDock() {
   };
 
   useEffect(() => {
-    if (status !== "authenticated" || user?.accountType !== "CLIENT") return;
+    if (
+      status !== "authenticated" ||
+      user?.doit_changer_mot_de_passe ||
+      pathname === "/change-password" ||
+      user?.accountType !== "CLIENT"
+    ) return;
     void load();
     const interval = window.setInterval(() => void load(), 15_000);
     return () => window.clearInterval(interval);
-  }, [status, user?.accountType]);
+  }, [pathname, status, user?.accountType, user?.doit_changer_mot_de_passe]);
 
   useEffect(() => {
     const openChat = (event: Event) => {
@@ -105,7 +112,12 @@ export default function ClientChatDock() {
     }
   };
 
-  if (status !== "authenticated" || user?.accountType !== "CLIENT") return null;
+  if (
+    status !== "authenticated" ||
+    user?.doit_changer_mot_de_passe ||
+    pathname === "/change-password" ||
+    user?.accountType !== "CLIENT"
+  ) return null;
   const store = record(detail?.magasin);
   const order = record(detail?.commande);
 

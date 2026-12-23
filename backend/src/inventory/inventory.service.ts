@@ -9,12 +9,15 @@ import {
   FrameImageReviewStatus,
   Prisma,
   PublicCible,
+  StatutAnnonce,
   StatutCommande,
   StatutMagasin,
+  StatutProduit,
   TraitementVerreStock,
   TypeMouvementStock,
   TypeArticleStock,
   TypeProduit,
+  UniteStock,
 } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -42,6 +45,10 @@ const stockIdentitySelect = {
   catalogueImageId: true,
   frameImageUploadId: true,
   type_article: true,
+  unite_stock: true,
+  contenance_boite: true,
+  port_lentilles: true,
+  duree_approvisionnement_lentilles_jours: true,
   conception_verre: true,
   traitement_verre: true,
   puissance_droite: true,
@@ -722,9 +729,29 @@ export class InventoryService {
       type_article: TypeArticleStock.MONTURE,
       est_publie: true,
       prix_vente: { gt: new Prisma.Decimal(0) },
-      quantite_disponible: { gt: 0 },
+      storeListingVariantId: { not: null },
+      variante_annonce: {
+        is: {
+          prix: { gt: new Prisma.Decimal(0) },
+          annonce: {
+            is: {
+              magasin_id: storeId,
+              statut: StatutAnnonce.ACTIVE,
+              supprime_le: null,
+              produit: {
+                is: {
+                  statut: StatutProduit.ACTIVE,
+                  supprime_le: null,
+                },
+              },
+            },
+          },
+          variante: { is: { est_actif: true } },
+        },
+      },
       location: {
         magasin_id: storeId,
+        est_actif: true,
         magasin: { is: { statut: StatutMagasin.ACTIVE, supprime_le: null } },
       },
       AND: [
@@ -749,12 +776,19 @@ export class InventoryService {
     const stocks = await this.prisma.stock.findMany({
       where,
       select: {
-        id: true,
+        storeListingVariantId: true,
         marque_reference: true,
-        prix_vente: true,
         quantite_disponible: true,
         quantite_reservee: true,
         cree_le: true,
+        variante_annonce: {
+          select: {
+            id: true,
+            prix: true,
+            devise: true,
+            est_disponible: true,
+          },
+        },
         catalogueProduct: {
           select: { brand: true, reference: true, model: true },
         },
@@ -770,45 +804,71 @@ export class InventoryService {
       orderBy: { cree_le: 'desc' },
     });
 
-    const availableStocks = stocks.filter(
-      (stock) =>
-        stock.prix_vente !== null &&
-        stock.prix_vente.gt(0) &&
-        stock.quantite_disponible > stock.quantite_reservee,
-    );
-    const data = availableStocks
-      .slice(pagination.skip, pagination.skip + pagination.limit)
-      .map((stock) => {
-        const product = stock.catalogueProduct;
-        const brand = product?.brand ?? '';
-        const reference = product?.reference ?? stock.marque_reference ?? '';
-        const fallbackName =
-          [brand, reference].filter(Boolean).join(' ') ||
-          stock.marque_reference ||
-          'Monture';
-        const name = product?.model || fallbackName;
-        const image =
-          stock.catalogueImage?.isVerified &&
-          stock.catalogueImage.product.isActive
-            ? stock.catalogueImage.imageUrl
-            : null;
-        return {
-          id: stock.id,
-          name,
-          brand,
-          reference,
-          color: stock.catalogueVariant?.colorName ?? null,
-          price: stock.prix_vente!.toString(),
-          currency: store.devise,
-          imageUrl: image,
-          available: true,
-          createdAt: stock.cree_le.toISOString(),
-        };
+    const productsByListingVariant = new Map<
+      string,
+      {
+        listingVariantId: string;
+        name: string;
+        brand: string;
+        reference: string;
+        color: string | null;
+        price: string;
+        currency: string;
+        imageUrl: string | null;
+        availability: 'DISPONIBLE' | 'RUPTURE';
+        createdAt: string;
+      }
+    >();
+    for (const stock of stocks) {
+      const listingVariant = stock.variante_annonce;
+      const listingVariantId = stock.storeListingVariantId;
+      if (!listingVariant || !listingVariantId) continue;
+
+      const available =
+        listingVariant.est_disponible &&
+        stock.quantite_disponible > stock.quantite_reservee;
+      const existing = productsByListingVariant.get(listingVariantId);
+      if (existing) {
+        if (available) existing.availability = 'DISPONIBLE';
+        continue;
+      }
+
+      const product = stock.catalogueProduct;
+      const brand = product?.brand ?? '';
+      const reference = product?.reference ?? stock.marque_reference ?? '';
+      const fallbackName =
+        [brand, reference].filter(Boolean).join(' ') ||
+        stock.marque_reference ||
+        'Monture';
+      const name = product?.model || fallbackName;
+      const image =
+        stock.catalogueImage?.isVerified &&
+        stock.catalogueImage.product.isActive
+          ? stock.catalogueImage.imageUrl
+          : null;
+      productsByListingVariant.set(listingVariantId, {
+        listingVariantId,
+        name,
+        brand,
+        reference,
+        color: stock.catalogueVariant?.colorName ?? null,
+        price: listingVariant.prix.toString(),
+        currency: listingVariant.devise,
+        imageUrl: image,
+        availability: available ? 'DISPONIBLE' : 'RUPTURE',
+        createdAt: stock.cree_le.toISOString(),
       });
+    }
+
+    const products = [...productsByListingVariant.values()];
+    const data = products.slice(
+      pagination.skip,
+      pagination.skip + pagination.limit,
+    );
 
     return paginated(
       data,
-      availableStocks.length,
+      products.length,
       pagination.page,
       pagination.limit,
     );
@@ -821,6 +881,17 @@ export class InventoryService {
   async create(userId: string, storeId: string, input: CreateStockDto) {
     await this.authorize(userId, storeId, 'inventory.create');
     validateStockItem(input);
+    const expectedUnit =
+      input.type_article === TypeArticleStock.VERRE_VUE
+        ? UniteStock.PAIRE
+        : input.type_article === TypeArticleStock.LENTILLE
+          ? UniteStock.BOITE
+          : UniteStock.PIECE;
+    if (input.unite_stock && input.unite_stock !== expectedUnit) {
+      throw new BadRequestException(
+        'L’unité de stock ne correspond pas au type d’article.',
+      );
+    }
     if (
       input.type_article !== TypeArticleStock.MONTURE &&
       (input.catalogueProductId ||
@@ -1049,6 +1120,19 @@ export class InventoryService {
               : {}),
             emplacement_id: input.emplacement_id,
             type_article: input.type_article,
+            unite_stock: expectedUnit,
+            ...(input.contenance_boite !== undefined
+              ? { contenance_boite: input.contenance_boite }
+              : {}),
+            ...(input.port_lentilles
+              ? { port_lentilles: input.port_lentilles }
+              : {}),
+            ...(input.duree_approvisionnement_lentilles_jours !== undefined
+              ? {
+                  duree_approvisionnement_lentilles_jours:
+                    input.duree_approvisionnement_lentilles_jours,
+                }
+              : {}),
             ...(input.conception_verre
               ? { conception_verre: input.conception_verre }
               : {}),
@@ -1198,6 +1282,7 @@ export class InventoryService {
         id: true,
         type_article: true,
         seuil_reapprovisionnement: true,
+        duree_approvisionnement_lentilles_jours: true,
         prix_vente: true,
         est_publie: true,
         quantite_disponible: true,
@@ -1222,6 +1307,14 @@ export class InventoryService {
     });
     if (!current)
       throw new NotFoundException('Enregistrement de stock introuvable.');
+    if (
+      input.duree_approvisionnement_lentilles_jours !== undefined &&
+      current.type_article !== TypeArticleStock.LENTILLE
+    ) {
+      throw new BadRequestException(
+        'La durée d’approvisionnement ne concerne que les lentilles.',
+      );
+    }
     if (Object.keys(input).length === 0) {
       throw new BadRequestException(
         'Au moins un champ du stock doit être renseigné.',
@@ -1447,6 +1540,8 @@ export class InventoryService {
           location: { magasin_id: storeId },
           type_article: current.type_article,
           seuil_reapprovisionnement: current.seuil_reapprovisionnement,
+          duree_approvisionnement_lentilles_jours:
+            current.duree_approvisionnement_lentilles_jours,
           prix_vente: current.prix_vente,
           est_publie: current.est_publie,
           catalogueProductId: current.catalogueProductId,
@@ -1468,6 +1563,12 @@ export class InventoryService {
           recherche_normalisee: normalizedSearch,
           ...(input.seuil_reapprovisionnement !== undefined
             ? { seuil_reapprovisionnement: input.seuil_reapprovisionnement }
+            : {}),
+          ...(input.duree_approvisionnement_lentilles_jours !== undefined
+            ? {
+                duree_approvisionnement_lentilles_jours:
+                  input.duree_approvisionnement_lentilles_jours,
+              }
             : {}),
           ...(input.prix_vente !== undefined
             ? { prix_vente: new Prisma.Decimal(input.prix_vente) }
@@ -1500,6 +1601,8 @@ export class InventoryService {
         actorId: userId,
         action: imageChanged
           ? 'inventory.stock_image_updated'
+          : input.duree_approvisionnement_lentilles_jours !== undefined
+            ? 'inventory.contact_lens_supply_duration_updated'
           : identityChanged
             ? 'inventory.stock_identity_updated'
             : input.prix_vente !== undefined
@@ -1511,6 +1614,8 @@ export class InventoryService {
         entityId: stockId,
         description: imageChanged
           ? 'Image de la monture en stock mise à jour'
+          : input.duree_approvisionnement_lentilles_jours !== undefined
+            ? 'Durée d’approvisionnement des lentilles modifiée'
           : identityChanged
             ? 'Identité de la monture en stock modifiée'
             : input.prix_vente !== undefined
@@ -1520,6 +1625,8 @@ export class InventoryService {
                 : 'Seuil de réapprovisionnement du stock modifié',
         before: {
           reorderThreshold: current.seuil_reapprovisionnement,
+          contactLensSupplyDays:
+            current.duree_approvisionnement_lentilles_jours,
           catalogueImageId: current.catalogueImageId,
           frameImageUploadId: current.frameImageUploadId,
           sellingPrice: current.prix_vente?.toString() ?? null,
@@ -1835,6 +1942,14 @@ export function validateStockItem(input: CreateStockDto): void {
   if (!isValidSellingPrice(input.prix_vente)) {
     throw new BadRequestException(
       'Le prix de vente doit être positif et comporter au maximum trois décimales.',
+    );
+  }
+  if (
+    input.duree_approvisionnement_lentilles_jours !== undefined &&
+    input.type_article !== TypeArticleStock.LENTILLE
+  ) {
+    throw new BadRequestException(
+      'La durée d’approvisionnement ne concerne que les lentilles.',
     );
   }
 

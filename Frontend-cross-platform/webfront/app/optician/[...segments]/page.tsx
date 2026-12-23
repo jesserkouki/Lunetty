@@ -13,6 +13,9 @@ const opticianSections = new Set([
   "transactions",
   "activity",
   "setup",
+  "purchasing",
+  "invoices",
+  "after-sales",
 ]);
 
 async function OpticianWorkspaceContent({

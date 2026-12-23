@@ -6,11 +6,16 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type { Frame } from "@/app/lib/marketplace-types";
-
-const CART_STORAGE_KEY = "lunetty:storefront-cart";
+import { useAuth } from "@/lib/auth-context";
+import {
+  clearUserCart,
+  GUEST_CART_STORAGE_KEY,
+  userCartStorageKey,
+} from "@/lib/cart-storage";
 
 export type CartLine = {
   frame: Frame;
@@ -51,8 +56,8 @@ function isCartLine(value: unknown): value is CartLine {
   );
 }
 
-function readCart(): CartLine[] {
-  const stored = window.localStorage.getItem(CART_STORAGE_KEY);
+function readCart(storageKey: string): CartLine[] {
+  const stored = window.localStorage.getItem(storageKey);
   if (stored === null) return [];
 
   let parsed: unknown;
@@ -68,24 +73,50 @@ function readCart(): CartLine[] {
 }
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
+  const { status, user } = useAuth();
   const [items, setItems] = useState<CartLine[]>([]);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const authenticatedUserId = status === "authenticated" ? user?.id ?? null : null;
+  const storageKey = authenticatedUserId
+    ? userCartStorageKey(authenticatedUserId)
+    : GUEST_CART_STORAGE_KEY;
+  const previousAuthenticatedUserId = useRef<string | null>(null);
+  const visibleItems = loadedFor === storageKey ? items : [];
+  const itemCount = visibleItems.reduce((total, item) => total + item.quantity, 0);
 
   const persist = useCallback((nextItems: CartLine[]) => {
-    window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(nextItems));
+    window.localStorage.setItem(storageKey, JSON.stringify(nextItems));
     setItems(nextItems);
+    setLoadedFor(storageKey);
     setError(null);
-  }, []);
+  }, [storageKey]);
 
   useEffect(() => {
+    if (status === "loading") return;
+    if (authenticatedUserId) {
+      previousAuthenticatedUserId.current = authenticatedUserId;
+    } else if (previousAuthenticatedUserId.current) {
+      clearUserCart(window.localStorage, previousAuthenticatedUserId.current);
+      previousAuthenticatedUserId.current = null;
+      setItems([]);
+      setLoadedFor(null);
+      setError(null);
+      return;
+    }
+
     let active = true;
     void Promise.resolve().then(() => {
       try {
-        const storedItems = readCart();
+        const storedItems = readCart(storageKey);
         if (!active) return;
         setItems(storedItems);
+        setLoadedFor(storageKey);
+        setError(null);
       } catch (loadError) {
         if (!active) return;
+        setItems([]);
+        setLoadedFor(null);
         setError(
           loadError instanceof Error
             ? loadError.message
@@ -95,9 +126,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     });
 
     const syncCart = (event: StorageEvent) => {
-      if (event.key !== CART_STORAGE_KEY && event.key !== null) return;
+      if (event.key !== storageKey && event.key !== null) return;
       try {
-        setItems(readCart());
+        setItems(readCart(storageKey));
+        setLoadedFor(storageKey);
         setError(null);
       } catch (loadError) {
         setError(
@@ -112,11 +144,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       active = false;
       window.removeEventListener("storage", syncCart);
     };
-  }, []);
+  }, [authenticatedUserId, status, storageKey]);
 
   const addItem = useCallback(
     (frame: Frame) => {
-      const currentItems = readCart();
+      const currentItems = readCart(storageKey);
       const existing = currentItems.find((item) => item.frame.id === frame.id);
       const nextItems = existing
         ? currentItems.map((item) =>
@@ -127,12 +159,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         : [...currentItems, { frame, quantity: 1 }];
       persist(nextItems);
     },
-    [persist],
+    [persist, storageKey],
   );
 
   const setQuantity = useCallback(
     (frameId: string, quantity: number) => {
-      const currentItems = readCart();
+      const currentItems = readCart(storageKey);
       const nextItems =
         quantity < 1
           ? currentItems.filter((item) => item.frame.id !== frameId)
@@ -141,21 +173,20 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             );
       persist(nextItems);
     },
-    [persist],
+    [persist, storageKey],
   );
 
   const removeItem = useCallback(
     (frameId: string) => {
-      persist(items.filter((item) => item.frame.id !== frameId));
+      persist(visibleItems.filter((item) => item.frame.id !== frameId));
     },
-    [items, persist],
+    [persist, visibleItems],
   );
 
   const clearCart = useCallback(() => persist([]), [persist]);
-  const itemCount = items.reduce((total, item) => total + item.quantity, 0);
   const value = useMemo(
     () => ({
-      items,
+      items: visibleItems,
       itemCount,
       error,
       addItem,
@@ -163,7 +194,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       removeItem,
       clearCart,
     }),
-    [addItem, clearCart, error, itemCount, items, removeItem, setQuantity],
+    [addItem, clearCart, error, itemCount, removeItem, setQuantity, visibleItems],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

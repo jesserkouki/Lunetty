@@ -97,6 +97,32 @@ describe('ProductsService product reports', () => {
     );
   });
 
+  it('resolves a public listing variant when reporting its linked stock', async () => {
+    findStock.mockResolvedValue({ id: 'private-stock-id' });
+    createReport.mockResolvedValue({ id: 'report-id' });
+
+    await service.reportProduct(productId, userId, {
+      target: CibleSignalementProduit.STOCK,
+      type: TypeSignalementProduit.SPAM,
+    });
+
+    expect(findStock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { id: productId },
+            { storeListingVariantId: productId },
+          ],
+        }),
+      }),
+    );
+    expect(createReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ stock_id: 'private-stock-id' }),
+      }),
+    );
+  });
+
   it('stores a report against a published storefront product', async () => {
     findStorefrontProduct.mockResolvedValue({ id: productId });
     createReport.mockResolvedValue({ id: 'report-id' });

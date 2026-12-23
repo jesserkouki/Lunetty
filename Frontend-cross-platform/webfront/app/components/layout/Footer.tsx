@@ -7,7 +7,11 @@ import Logo from "../ui/Logo";
 export default function Footer() {
   const pathname = usePathname();
 
-  if (pathname.startsWith("/optician") || pathname.startsWith("/employee")) {
+  if (
+    pathname === "/change-password" ||
+    pathname.startsWith("/optician") ||
+    pathname.startsWith("/employee")
+  ) {
     return null;
   }
 
