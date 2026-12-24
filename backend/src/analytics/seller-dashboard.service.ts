@@ -425,110 +425,173 @@ export class SellerDashboardService {
           (sum, client) => sum.add(client.solde_du ?? '0'),
           new Prisma.Decimal(0),
         );
-        const canViewFinancials = permissions.has('dashboard.view_financials');
-        const canViewOrders = permissions.has('orders.view');
-        const canViewInventory = permissions.has('inventory.view');
-        const canViewClients = permissions.has('clients.read');
+        const legacyFinancialAlias =
+          permissions.has('dashboard.view_financials');
+        const canViewRevenue =
+          permissions.has('dashboard.view_revenue') || legacyFinancialAlias;
+        const canViewFinance =
+          permissions.has('dashboard.view_finance') || legacyFinancialAlias;
+        const canViewOrders =
+          permissions.has('dashboard.view_orders') ||
+          permissions.has('orders.view');
+        const canViewStock =
+          permissions.has('dashboard.view_stock') ||
+          permissions.has('inventory.view');
+        const canViewCustomers =
+          permissions.has('dashboard.view_customers') ||
+          permissions.has('clients.read');
 
-        return {
+        const indicateurs: Record<string, Record<string, unknown>> = {};
+        if (canViewOrders) {
+          indicateurs.orders = {
+            commandes: current.commandes,
+            commandes_a_preparer: current.commandes_a_preparer,
+          };
+        }
+        if (canViewStock) {
+          indicateurs.stock = {
+            quantite_disponible:
+              stockTotals._sum.quantite_disponible ?? 0,
+            quantite_reservee: stockTotals._sum.quantite_reservee ?? 0,
+          };
+        }
+        if (canViewCustomers) {
+          indicateurs.customers = {
+            clients_total: clientsTotal,
+            nouveaux_clients: current.nouveaux_clients,
+            solde_du_total: sumDue.toString(),
+          };
+        }
+        if (canViewRevenue) {
+          indicateurs.revenue = {
+            chiffre_affaires_paye: current.chiffre_affaires,
+            ventes: current.ventes,
+          };
+        }
+        if (canViewFinance) {
+          indicateurs.finance = {
+            remboursements: current.remboursements,
+            marge: current.marge,
+            lignes_sans_cout: current.lignes_sans_cout,
+            ...(canViewRevenue ? { flux_net: currentNet.toString() } : {}),
+          };
+        }
+
+        const comparaison: Record<string, unknown> = {};
+        if (canViewOrders) {
+          comparaison.commandes = comparison(
+            current.commandes,
+            previous.commandes,
+          );
+        }
+        if (canViewCustomers) {
+          comparaison.nouveaux_clients = comparison(
+            current.nouveaux_clients,
+            previous.nouveaux_clients,
+          );
+        }
+        if (canViewRevenue) {
+          comparaison.chiffre_affaires_paye = comparison(
+            current.chiffre_affaires,
+            previous.chiffre_affaires,
+          );
+          comparaison.ventes = comparison(current.ventes, previous.ventes);
+        }
+        if (canViewFinance) {
+          comparaison.remboursements = comparison(
+            current.remboursements,
+            previous.remboursements,
+          );
+          comparaison.marge = comparison(current.marge, previous.marge);
+          if (canViewRevenue) {
+            comparaison.flux_net = comparison(
+              currentNet.toString(),
+              previousNet.toString(),
+            );
+          }
+        }
+
+        const response: Record<string, unknown> = {
           periode: period,
           fuseau_horaire: store.fuseau_horaire,
-          devise: store.devise,
-          permissions: {
-            finances: canViewFinancials,
-            commandes: canViewOrders,
-            inventaire: canViewInventory,
-            clients: canViewClients,
-          },
-          indicateurs: {
-            chiffre_affaires_paye: canViewFinancials ? current.chiffre_affaires : null,
-            remboursements: canViewFinancials ? current.remboursements : null,
-            flux_net: canViewFinancials ? currentNet.toString() : null,
-            ventes: canViewFinancials ? current.ventes : null,
-            commandes: canViewOrders ? current.commandes : null,
-            commandes_a_preparer: canViewOrders ? current.commandes_a_preparer : null,
-            quantite_disponible: canViewInventory
-              ? stockTotals._sum.quantite_disponible ?? 0
-              : null,
-            quantite_reservee: canViewInventory
-              ? stockTotals._sum.quantite_reservee ?? 0
-              : null,
-            marge: canViewFinancials ? current.marge : null,
-            lignes_sans_cout: canViewFinancials ? current.lignes_sans_cout : null,
-            clients_total: canViewClients ? clientsTotal : null,
-            nouveaux_clients: canViewClients ? current.nouveaux_clients : null,
-            solde_du_total: canViewClients ? sumDue.toString() : null,
-          },
-          comparaison: canViewFinancials
-            ? {
-                chiffre_affaires_paye: comparison(current.chiffre_affaires, previous.chiffre_affaires),
-                remboursements: comparison(current.remboursements, previous.remboursements),
-                flux_net: comparison(currentNet.toString(), previousNet.toString()),
-                ventes: comparison(current.ventes, previous.ventes),
-                marge: comparison(current.marge, previous.marge),
-                ...(canViewOrders
-                  ? { commandes: comparison(current.commandes, previous.commandes) }
-                  : {}),
-                ...(canViewClients
-                  ? { nouveaux_clients: comparison(current.nouveaux_clients, previous.nouveaux_clients) }
-                  : {}),
-              }
-            : {
-                ...(canViewOrders
-                  ? { commandes: comparison(current.commandes, previous.commandes) }
-                  : {}),
-                ...(canViewClients
-                  ? { nouveaux_clients: comparison(current.nouveaux_clients, previous.nouveaux_clients) }
-                  : {}),
-              },
-          commandes: canViewOrders
-            ? {
-                total: current.commandes,
-                a_preparer: current.commandes_a_preparer,
-                a_preparer_liste: preparingOrders,
-                a_preparer_total: preparingOrdersCount,
-              }
-            : null,
-          inventaire: canViewInventory
-            ? {
-                stock_bas: lowStock,
-                stock_bas_total: lowStockCount[0]?.total ?? 0,
-                ruptures: outOfStock,
-                ruptures_total: outOfStockCount[0]?.total ?? 0,
-                produits_dormants: dormantProducts,
-              }
-            : null,
-          clients: canViewClients
-            ? {
-                total: clientsTotal,
-                nouveaux: current.nouveaux_clients,
-                solde_du: dueClients,
-                solde_du_total: sumDue.toString(),
-                solde_du_clients_total: dueClientsCount[0]?.total ?? 0,
-              }
-            : null,
-          top_ventes: canViewFinancials ? topSales : [],
-          serie_journaliere: canViewFinancials
-            ? dailySeries.map((day) => ({
-                jour: day.jour,
-                chiffre_affaires: day.chiffre_affaires,
-                remboursements: day.remboursements,
-                flux_net: new Prisma.Decimal(day.chiffre_affaires)
-                  .sub(day.remboursements)
-                  .toString(),
-              }))
-            : [],
-          a_faire: {
-            commandes: canViewOrders ? preparingOrders : [],
-            ruptures: canViewInventory ? outOfStock : [],
-            stock_bas: canViewInventory ? lowStock : [],
-            clients_solde_du: canViewClients ? dueClients : [],
-          },
+          indicateurs,
         };
+        if (canViewRevenue || canViewFinance) response.devise = store.devise;
+        if (Object.keys(comparaison).length) response.comparaison = comparaison;
+
+        if (canViewOrders) {
+          response.commandes = {
+            ...(canViewRevenue ? { total: current.commandes } : {}),
+            a_preparer: current.commandes_a_preparer,
+            a_preparer_liste: canViewRevenue
+              ? preparingOrders
+              : preparingOrders.map(({ montant, devise, ...order }) => order),
+            a_preparer_total: preparingOrdersCount,
+          };
+          response.top_ventes = canViewRevenue
+            ? topSales
+            : topSales.map(({ montant, ...topSale }) => topSale);
+        }
+        if (canViewStock) {
+          response.inventaire = {
+            stock_bas: stockListForDashboard(lowStock),
+            stock_bas_total: lowStockCount[0]?.total ?? 0,
+            ruptures: stockListForDashboard(outOfStock),
+            ruptures_total: outOfStockCount[0]?.total ?? 0,
+            produits_dormants: stockListForDashboard(dormantProducts),
+          };
+        }
+        if (canViewCustomers) {
+          response.clients = {
+            total: clientsTotal,
+            nouveaux: current.nouveaux_clients,
+            solde_du: dueClients,
+            solde_du_total: sumDue.toString(),
+            solde_du_clients_total: dueClientsCount[0]?.total ?? 0,
+          };
+        }
+
+        if (canViewRevenue || canViewFinance) {
+          response.serie_journaliere = dailySeries
+            .map((day) => {
+              const point: Record<string, unknown> = { jour: day.jour };
+              if (canViewRevenue) {
+                point.chiffre_affaires = day.chiffre_affaires;
+              }
+              if (canViewFinance) {
+                point.remboursements = day.remboursements;
+                if (canViewRevenue) {
+                  point.flux_net = new Prisma.Decimal(day.chiffre_affaires)
+                    .sub(day.remboursements)
+                    .toString();
+                }
+              }
+              return point;
+            });
+        }
+
+        const aFaire: Record<string, unknown> = {};
+        if (canViewOrders) {
+          aFaire.commandes = canViewRevenue
+            ? preparingOrders
+            : preparingOrders.map(({ montant, devise, ...order }) => order);
+        }
+        if (canViewStock) {
+          aFaire.ruptures = stockListForDashboard(outOfStock);
+          aFaire.stock_bas = stockListForDashboard(lowStock);
+        }
+        if (canViewCustomers) aFaire.clients_solde_du = dueClients;
+        if (Object.keys(aFaire).length) response.a_faire = aFaire;
+
+        return response;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
   }
+}
+
+function stockListForDashboard(items: DashboardListItem[]) {
+  return items.map(({ montant, devise, solde_du, ...item }) => item);
 }
 
 function comparison(currentValue: string | number, previousValue: string | number) {

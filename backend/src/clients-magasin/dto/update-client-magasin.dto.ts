@@ -47,6 +47,11 @@ export class UpdateClientMagasinDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
+  identifiant_fiscal?: string | null;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(80)
   numero_cnam?: string | null;
 

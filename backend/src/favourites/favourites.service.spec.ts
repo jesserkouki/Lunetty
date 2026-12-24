@@ -68,11 +68,11 @@ describe('FavouritesService', () => {
     const prisma = {
       produit: { findFirst: jest.fn().mockResolvedValue(null) },
       stock: {
-        findFirst: jest.fn().mockResolvedValue({
+        findMany: jest.fn().mockResolvedValue([{
           id: 'stock-id',
           quantite_disponible: 3,
           quantite_reservee: 1,
-        }),
+        }]),
       },
       stockFavori: { upsert: jest.fn().mockResolvedValue(favorite) },
     };
@@ -95,6 +95,46 @@ describe('FavouritesService', () => {
     );
   });
 
+  it('resolves a public listing variant to its published stock favorite', async () => {
+    const prisma = {
+      produit: { findFirst: jest.fn().mockResolvedValue(null) },
+      stock: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'stock-id',
+            quantite_disponible: 1,
+            quantite_reservee: 0,
+          },
+        ]),
+      },
+      stockFavori: { upsert: jest.fn().mockResolvedValue({ id: 'favorite-id' }) },
+    };
+    const service = new FavouritesService(prisma as unknown as PrismaService);
+
+    await service.addProduct('owner-id', 'listing-variant-id');
+
+    expect(prisma.stock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { id: 'listing-variant-id' },
+            { storeListingVariantId: 'listing-variant-id' },
+          ],
+        }),
+      }),
+    );
+    expect(prisma.stockFavori.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          utilisateur_id_stock_id: {
+            utilisateur_id: 'owner-id',
+            stock_id: 'stock-id',
+          },
+        },
+      }),
+    );
+  });
+
   it('returns stock favorites as product cards for the favorites page', async () => {
     const createdAt = new Date();
     const stockFavorite = {
@@ -102,6 +142,7 @@ describe('FavouritesService', () => {
       cree_le: createdAt,
       stock: {
         id: 'stock-id',
+        storeListingVariantId: 'listing-variant-id',
         marque_reference: 'Brand reference',
         prix_vente: { toString: () => '800' },
         catalogueProduct: {
@@ -140,7 +181,7 @@ describe('FavouritesService', () => {
         {
           id: 'stock-favorite-id',
           produit: {
-            id: 'stock-id',
+            id: 'listing-variant-id',
             nom: 'Frame model',
             storeId: 'store-id',
             storeName: 'Optician',

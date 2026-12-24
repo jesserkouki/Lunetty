@@ -29,6 +29,9 @@ import { FrameAdvisorModule } from './frame-advisor/frame-advisor.module';
 import { OpticianAssistantModule } from './optician-assistant/optician-assistant.module';
 import { ChatModule } from './chat/chat.module';
 import { ApiExceptionFilter } from './common/api-exception.filter';
+import { PurchasingModule } from './purchasing/purchasing.module';
+import { InvoicingModule } from './invoicing/invoicing.module';
+import { AfterSalesModule } from './after-sales/after-sales.module';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -67,6 +70,9 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     FrameAdvisorModule,
     OpticianAssistantModule,
     ChatModule,
+    PurchasingModule,
+    InvoicingModule,
+    AfterSalesModule,
   ],
   controllers: [AppController],
   providers: [

@@ -14,6 +14,7 @@ export interface ActiveStoreMembership {
   id: string;
   role: RoleMembre;
   permission_preset: string | null;
+  assistant_ia_active?: boolean;
   permissions: Array<{ code: string; autorise: boolean }>;
 }
 
@@ -61,6 +62,7 @@ export class StoreAuthorizationService {
         id: true,
         role: true,
         permission_preset: true,
+        assistant_ia_active: true,
         permissions: { select: { code: true, autorise: true } },
       },
     });
@@ -71,6 +73,7 @@ export class StoreAuthorizationService {
       id: membership.id,
       role: membership.role,
       permission_preset: membership.permission_preset,
+      assistant_ia_active: membership.assistant_ia_active,
       permissions: membership.permissions,
     };
   }
@@ -129,22 +132,15 @@ export class StoreAuthorizationService {
 
   async requireFeature(storeId: string, featureKey: string): Promise<void> {
     if (featureKey === 'glasses_sales') return;
-    const owner = await this.prisma.membreMagasin.findFirst({
+    const store = await this.prisma.magasin.findFirst({
       where: {
-        magasin_id: storeId,
-        role: RoleMembre.PROPRIETAIRE,
-        statut: StatutAdhesion.ACTIVE,
-        magasin: {
-          is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
-        },
+        id: storeId,
+        statut: StatutMagasin.ACTIVE,
+        supprime_le: null,
       },
-      select: {
-        utilisateur: {
-          select: { offre_vendeur_snapshot: true },
-        },
-      },
+      select: { offre_vendeur_snapshot: true },
     });
-    const snapshot = owner?.utilisateur.offre_vendeur_snapshot;
+    const snapshot = store?.offre_vendeur_snapshot;
     if (
       typeof snapshot !== 'object' ||
       snapshot === null ||
@@ -159,9 +155,28 @@ export class StoreAuthorizationService {
       throw new ForbiddenException(
         featureKey === 'stock_management'
           ? 'L’accès à l’Espace Pro n’est pas inclus dans l’offre vendeur.'
+          : featureKey === 'ai_assistant'
+            ? 'Fonction non incluse, contactez le propriétaire.'
           : 'Cette fonctionnalité n’est pas incluse dans l’offre vendeur.',
       );
     }
+  }
+
+  async requireAssistantAccess(
+    userId: string,
+    storeId: string,
+  ): Promise<ActiveStoreMembership> {
+    const membership = await this.requireActiveMembership(userId, storeId);
+    await this.requireFeature(storeId, 'ai_assistant');
+    if (
+      membership.role !== RoleMembre.PROPRIETAIRE &&
+      !membership.assistant_ia_active
+    ) {
+      throw new ForbiddenException(
+        'L’accès à l’agent IA n’est pas activé pour ce compte. Contactez le propriétaire.',
+      );
+    }
+    return membership;
   }
 
   async permissionSet(

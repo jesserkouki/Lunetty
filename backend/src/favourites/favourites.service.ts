@@ -29,6 +29,7 @@ export class FavouritesService {
         type_article: TypeArticleStock.MONTURE,
         prix_vente: { gt: 0 },
         location: {
+          est_actif: true,
           magasin: { is: { statut: StatutMagasin.ACTIVE, supprime_le: null } },
         },
       },
@@ -55,6 +56,7 @@ export class FavouritesService {
             stock: {
               select: {
                 id: true,
+                storeListingVariantId: true,
                 marque_reference: true,
                 prix_vente: true,
                 catalogueProduct: {
@@ -109,9 +111,9 @@ export class FavouritesService {
           id: item.id,
           cree_le: item.cree_le,
           produit: {
-            id: stock.id,
+            id: stock.storeListingVariantId ?? stock.id,
             nom: name,
-            slug: stock.id,
+            slug: stock.storeListingVariantId ?? stock.id,
             marque: brand || null,
             fabricant: null,
             type: 'MONTURE',
@@ -154,13 +156,17 @@ export class FavouritesService {
       });
     }
 
-    const stock = await this.prisma.stock.findFirst({
+    const stockMatches = await this.prisma.stock.findMany({
       where: {
-        id: productId,
+        OR: [
+          { id: productId },
+          { storeListingVariantId: productId },
+        ],
         est_publie: true,
         type_article: TypeArticleStock.MONTURE,
         prix_vente: { gt: 0 },
         location: {
+          est_actif: true,
           magasin: { is: { statut: StatutMagasin.ACTIVE, supprime_le: null } },
         },
       },
@@ -170,17 +176,21 @@ export class FavouritesService {
         quantite_reservee: true,
       },
     });
-    if (!stock || stock.quantite_disponible <= stock.quantite_reservee) {
+    const stock = stockMatches.find(
+      (candidate) =>
+        candidate.quantite_disponible > candidate.quantite_reservee,
+    );
+    if (!stock) {
       throw new NotFoundException('Produit actif introuvable.');
     }
     return this.prisma.stockFavori.upsert({
       where: {
         utilisateur_id_stock_id: {
           utilisateur_id: userId,
-          stock_id: productId,
+          stock_id: stock.id,
         },
       },
-      create: { utilisateur_id: userId, stock_id: productId },
+      create: { utilisateur_id: userId, stock_id: stock.id },
       update: {},
       select: { id: true, stock_id: true, cree_le: true },
     });
@@ -199,12 +209,16 @@ export class FavouritesService {
       this.prisma.stockFavori.findFirst({
         where: {
           utilisateur_id: userId,
-          stock_id: productId,
+          OR: [
+            { stock_id: productId },
+            { stock: { is: { storeListingVariantId: productId } } },
+          ],
           stock: {
             est_publie: true,
             type_article: TypeArticleStock.MONTURE,
             prix_vente: { gt: 0 },
             location: {
+              est_actif: true,
               magasin: {
                 is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
               },
@@ -223,7 +237,13 @@ export class FavouritesService {
         where: { utilisateur_id: userId, produit_id: productId },
       }),
       this.prisma.stockFavori.deleteMany({
-        where: { utilisateur_id: userId, stock_id: productId },
+        where: {
+          utilisateur_id: userId,
+          OR: [
+            { stock_id: productId },
+            { stock: { is: { storeListingVariantId: productId } } },
+          ],
+        },
       }),
     ]);
     if (!productResult.count && !stockResult.count) {

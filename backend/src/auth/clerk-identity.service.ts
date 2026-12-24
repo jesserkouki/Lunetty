@@ -87,6 +87,61 @@ export class ClerkIdentityService {
     await this.getClient().users.deleteUser(clerkUserId);
   }
 
+  async resetEmployeePassword(
+    clerkUserId: string,
+    password: string,
+  ): Promise<void> {
+    try {
+      await this.getClient().users.updateUser(clerkUserId, {
+        password,
+        signOutOfOtherSessions: true,
+      });
+    } catch (error) {
+      if (isClerkAPIResponseError(error)) {
+        if (error.status === 404) {
+          throw new UnauthorizedException(
+            'Le compte de connexion de ce collaborateur est indisponible.',
+          );
+        }
+        if (error.status === 422) {
+          throw new BadRequestException(
+            'Le nouveau mot de passe temporaire a été refusé.',
+          );
+        }
+        throw new ServiceUnavailableException(
+          'Le mot de passe du collaborateur n’a pas pu être réinitialisé.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async changeEmployeePassword(
+    clerkUserId: string,
+    password: string,
+  ): Promise<void> {
+    try {
+      await this.getClient().users.updateUser(clerkUserId, { password });
+    } catch (error) {
+      if (isClerkAPIResponseError(error)) {
+        if (error.status === 404) {
+          throw new UnauthorizedException(
+            'Le compte de connexion est indisponible.',
+          );
+        }
+        if (error.status === 422) {
+          throw new BadRequestException(
+            'Le nouveau mot de passe a été refusé.',
+          );
+        }
+        throw new ServiceUnavailableException(
+          'Le mot de passe du compte de connexion n’a pas pu être modifié.',
+        );
+      }
+      throw error;
+    }
+  }
+
   isConfigured(): boolean {
     return Boolean(
       process.env.CLERK_SECRET_KEY &&

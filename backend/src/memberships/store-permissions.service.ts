@@ -9,6 +9,7 @@ import { AuditService } from '../audit/audit.service';
 import {
   STORE_PERMISSION_CATALOG,
   STORE_PERMISSION_PRESETS,
+  isCollaboratorPermissionCode,
   isStorePermissionCode,
   isStorePermissionPreset,
   canAssignStoreRole,
@@ -34,15 +35,19 @@ export class StorePermissionsService {
     const assignablePermissions =
       this.authorization.effectivePermissions(membership);
     return {
-      permissions: STORE_PERMISSION_CATALOG.filter(({ code }) =>
-        assignablePermissions.has(code),
+      permissions: STORE_PERMISSION_CATALOG.filter(
+        ({ code }) =>
+          isCollaboratorPermissionCode(code) &&
+          assignablePermissions.has(code),
       ),
       presets: Object.entries(STORE_PERMISSION_PRESETS)
         .filter(
           ([code, permissions]) =>
             code === 'custom' ||
-            permissions.every((permission) =>
-              assignablePermissions.has(permission),
+            permissions.every(
+              (permission) =>
+                isCollaboratorPermissionCode(permission) &&
+                assignablePermissions.has(permission),
             ),
         )
         .map(([code, permissions]) => ({ code, permissions })),
@@ -69,7 +74,16 @@ export class StorePermissionsService {
         role: true,
         permission_preset: true,
         permissions_modifie_le: true,
-        magasin: { select: { id: true, nom: true, slug: true, devise: true } },
+        assistant_ia_active: true,
+        magasin: {
+          select: {
+            id: true,
+            nom: true,
+            slug: true,
+            devise: true,
+            offre_vendeur_snapshot: true,
+          },
+        },
         permissions: { select: { code: true, autorise: true } },
       },
       orderBy: { cree_le: 'asc' },
@@ -88,7 +102,18 @@ export class StorePermissionsService {
         return {
           membershipId: membership.id,
           storeId: membership.magasin_id,
-          store: membership.magasin,
+          store: {
+            id: membership.magasin.id,
+            nom: membership.magasin.nom,
+            slug: membership.magasin.slug,
+            devise: membership.magasin.devise,
+          },
+          features: storeFeatureFlags(
+            membership.magasin.offre_vendeur_snapshot,
+          ),
+          assistantEnabled:
+            membership.role === RoleMembre.PROPRIETAIRE ||
+            membership.assistant_ia_active,
           role: membership.role,
           preset: membership.permission_preset,
           permissions: [...effective],
@@ -106,6 +131,7 @@ export class StorePermissionsService {
         id: true,
         role: true,
         permission_preset: true,
+        assistant_ia_active: true,
         permissions_modifie_le: true,
         permissions_modifie_par: true,
         utilisateur: {
@@ -142,6 +168,7 @@ export class StorePermissionsService {
         user: member.utilisateur,
       },
       preset: member.permission_preset,
+      assistantEnabled: member.assistant_ia_active,
       overrides: member.permissions.map((override) => ({
         code: override.code,
         allowed: override.autorise,
@@ -183,6 +210,7 @@ export class StorePermissionsService {
         role: true,
         statut: true,
         permission_preset: true,
+        assistant_ia_active: true,
         permissions: { select: { code: true, autorise: true } },
       },
     });
@@ -209,6 +237,11 @@ export class StorePermissionsService {
       if (!isStorePermissionCode(override.code)) {
         throw new BadRequestException(`Autorisation inconnue : ${override.code}`);
       }
+      if (!isCollaboratorPermissionCode(override.code)) {
+        throw new BadRequestException(
+          `Cette autorisation ne peut pas être attribuée à un collaborateur : ${override.code}`,
+        );
+      }
       if (seen.has(override.code)) {
         throw new BadRequestException(
           `Remplacement d’autorisation en double : ${override.code}`,
@@ -234,6 +267,7 @@ export class StorePermissionsService {
 
     const before = {
       preset: target.permission_preset,
+      assistantEnabled: target.assistant_ia_active,
       overrides: target.permissions.map(({ code, autorise }) => ({
         code,
         allowed: autorise,
@@ -263,6 +297,9 @@ export class StorePermissionsService {
         where: { id: memberId },
         data: {
           permission_preset: input.preset,
+          ...(input.assistantEnabled !== undefined
+            ? { assistant_ia_active: input.assistantEnabled }
+            : {}),
           permissions_modifie_le: updatedAt,
           permissions_modifie_par: actorId,
         },
@@ -282,8 +319,11 @@ export class StorePermissionsService {
           })),
         });
       }
+
       const after = {
         preset: input.preset,
+        assistantEnabled:
+          input.assistantEnabled ?? target.assistant_ia_active,
         overrides: input.overrides.map(({ code, allowed }) => ({
           code,
           allowed,
@@ -314,16 +354,30 @@ export class StorePermissionsService {
       actorId,
       storeId,
     );
-    if (
-      actor.role !== RoleMembre.PROPRIETAIRE &&
-      !this.authorization
-        .effectivePermissions(actor)
-        .has('employees.manage_permissions')
-    ) {
+    if (actor.role !== RoleMembre.PROPRIETAIRE) {
       throw new ForbiddenException(
-        'La gestion des autorisations des employés n’est pas permise.',
+        'Seul le propriétaire peut gérer les accès des collaborateurs.',
       );
     }
     return actor;
   }
+}
+
+function storeFeatureFlags(snapshot: unknown) {
+  if (
+    typeof snapshot !== 'object' ||
+    snapshot === null ||
+    Array.isArray(snapshot) ||
+    !('features' in snapshot) ||
+    typeof snapshot.features !== 'object' ||
+    snapshot.features === null ||
+    Array.isArray(snapshot.features)
+  ) {
+    return { stock_management: false, ai_assistant: false };
+  }
+  const features = snapshot.features as Record<string, unknown>;
+  return {
+    stock_management: features.stock_management === true,
+    ai_assistant: features.ai_assistant === true,
+  };
 }

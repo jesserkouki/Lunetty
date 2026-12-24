@@ -89,7 +89,8 @@ function mapListing(
   const variants = Array.isArray(listing.variantes)
     ? listing.variantes.filter(isRecord)
     : [];
-  const variantListing = variants.find((variant) => variant.est_disponible !== false);
+  const variantListing =
+    variants.find((variant) => variant.est_disponible === true) ?? variants[0];
   if (!variantListing) return undefined;
   const variant = isRecord(variantListing.variante) ? variantListing.variante : {};
   const price = number(variantListing.prix);
@@ -149,6 +150,7 @@ function mapListing(
     storeName: store.name,
     city: store.city,
     publishedAt: text(listing.publie_le, text(listing.cree_le, "")),
+    available: variantListing.est_disponible !== false,
     engagement: number(listing.engagement) ?? 0,
     salesCount: number(listing.ventes_recentes),
     sponsored: listing.sponsorise === true,
@@ -158,21 +160,21 @@ function mapListing(
 }
 
 function mapPublishedStock(stock: JsonRecord, store: OpticianStore): Frame | undefined {
-  if (stock.available !== true) return undefined;
-  const id = text(stock.id);
+  const listingVariantId = text(stock.listingVariantId);
+  if (!listingVariantId) return undefined;
   const brand = text(stock.brand, "Monture");
   const reference = text(stock.reference);
   const name = text(stock.name, [brand, reference].filter(Boolean).join(" "));
   const color = text(stock.color, "Coloris à découvrir");
   const price = number(stock.price);
-  if (!id || !name || price === undefined || price <= 0) return undefined;
+  if (!name || price === undefined || price <= 0) return undefined;
   const image = text(stock.imageUrl, "/images/frame-placeholder.svg");
 
   return {
-    id,
-    productId: id,
+    id: listingVariantId,
+    productId: listingVariantId,
     reportTarget: "STOCK",
-    slug: id,
+    slug: listingVariantId,
     name,
     brand,
     category: "Optique",
@@ -195,9 +197,10 @@ function mapPublishedStock(stock: JsonRecord, store: OpticianStore): Frame | und
     storeName: store.name,
     city: store.city,
     publishedAt: text(stock.createdAt),
+    available: stock.availability === "DISPONIBLE",
     engagement: 0,
     sponsored: false,
-    listingVariantId: id,
+    listingVariantId,
   };
 }
 
@@ -255,6 +258,7 @@ function mapStorefrontProduct(
     storeName: store.name,
     city: store.city,
     publishedAt: text(value.publishedAt),
+    available: true,
     engagement: 0,
     sponsored: false,
     listingVariantId: id,

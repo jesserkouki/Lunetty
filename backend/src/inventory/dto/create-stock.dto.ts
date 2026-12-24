@@ -5,6 +5,8 @@ import {
   PublicCible,
   TraitementVerreStock,
   TypeArticleStock,
+  UniteStock,
+  PortLentilles,
 } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
@@ -187,6 +189,29 @@ export class CreateStockDto {
   @IsInt()
   @Min(0)
   seuil_reapprovisionnement = 0;
+
+  @ApiPropertyOptional({ enum: UniteStock })
+  @IsOptional()
+  @IsEnum(UniteStock)
+  unite_stock?: UniteStock;
+
+  @ApiPropertyOptional({ minimum: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  contenance_boite?: number;
+
+  @ApiPropertyOptional({ enum: PortLentilles })
+  @IsOptional()
+  @IsEnum(PortLentilles)
+  port_lentilles?: PortLentilles;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 730 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(730)
+  duree_approvisionnement_lentilles_jours?: number;
 
   @ApiProperty({
     type: String,

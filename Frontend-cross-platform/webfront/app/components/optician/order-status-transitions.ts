@@ -14,6 +14,9 @@ const ORDER_STATUS_TRANSITIONS: Readonly<
     { value: "CONFIRME", label: "Confirmer la commande", primary: true },
     { value: "ANNULE", label: "Annuler" },
   ],
+  EN_ATTENTE_APPROVISIONNEMENT: [
+    { value: "ANNULE", label: "Annuler" },
+  ],
   CONFIRME: [
     {
       value: "EN_TRAITEMENT",

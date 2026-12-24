@@ -46,12 +46,16 @@ function SignInContent() {
     router.replace(
       user.role === 'SUPER_ADMIN'
         ? '/admin'
-        : accountType === 'VENDEUR_PENDING' || accountType === 'VENDEUR_REJECTED'
+        : user.doit_changer_mot_de_passe
+          ? '/change-password'
+          : accountType === 'VENDEUR_PENDING' || accountType === 'VENDEUR_REJECTED'
           ? '/vendeur/en-attente'
           : savedRedirect ??
-            (accountType === 'VENDEUR'
-            ? '/profile'
-              : '/'),
+            (accountType === 'COLLABORATEUR'
+              ? '/employee/dashboard'
+              : accountType === 'VENDEUR'
+                ? '/profile'
+                : '/'),
     );
   };
 

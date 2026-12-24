@@ -42,6 +42,11 @@ function ClientLayoutGuard({ children }: { children: ReactNode }) {
       router.replace("/vendeur/en-attente");
     } else if (status === "authenticated" && user?.accountType === "VENDEUR") {
       router.replace("/optician/dashboard");
+    } else if (
+      status === "authenticated" &&
+      user?.accountType === "COLLABORATEUR"
+    ) {
+      router.replace("/employee/dashboard");
     }
   }, [isFavoritesPage, router, status, user?.accountType, user?.role]);
 

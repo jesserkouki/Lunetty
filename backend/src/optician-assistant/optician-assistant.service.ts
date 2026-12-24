@@ -246,8 +246,7 @@ export class OpticianAssistantService {
     token: string,
   ): Promise<Record<string, unknown>> {
     const proposal = this.verifyProposal(token, userId, storeId);
-    await this.storeAuthorization.requireActiveMembership(userId, storeId);
-    await this.storeAuthorization.requireFeature(storeId, 'ai_assistant');
+    await this.storeAuthorization.requireAssistantAccess(userId, storeId);
     if (proposal.type === 'stock_adjustment') {
       const before = this.requireInteger(proposal.before, 'quantité initiale');
       const after = this.requireInteger(proposal.after, 'quantité proposée');
@@ -309,11 +308,8 @@ export class OpticianAssistantService {
     userId: string,
     storeId: string,
   ): Promise<StoreContext & { storeName: string }> {
-    const membership = await this.storeAuthorization.requireActiveMembership(
-      userId,
-      storeId,
-    );
-    await this.storeAuthorization.requireFeature(storeId, 'ai_assistant');
+    const membership =
+      await this.storeAuthorization.requireAssistantAccess(userId, storeId);
     const store = await this.prisma.magasin.findFirst({
       where: { id: storeId, supprime_le: null },
       select: { nom: true },

@@ -85,6 +85,7 @@ Configure registration delivery in the private backend environment:
 VERIFICATION_CODE_SECRET=<random secret of at least 32 characters>
 RESEND_API_KEY=<Resend API key>
 RESEND_FROM_EMAIL=<verified sender address>
+AFTER_SALES_UNSUBSCRIBE_URL=https://your-frontend.example/after-sales/unsubscribe
 EMAIL_VERIFICATION_REQUIRED=false
 PHONE_VERIFICATION_ENABLED=false
 ```
@@ -98,6 +99,15 @@ code sends are limited by e-mail and IP. Phone verification is off unless
 explicitly enabled; only then is `WINSMS_API_KEY` required and SMS delivery
 enabled. Never expose these values through a `NEXT_PUBLIC_*`
 variable.
+
+After-sales reminder e-mails use the same Resend credentials. Configure
+`AFTER_SALES_UNSUBSCRIBE_URL` with the public frontend unsubscribe page; the
+reminder service appends a one-time token. Loyalty and reminder rules are
+disabled by default, and reminders are only scheduled for the client's explicit
+consent for that purpose and channel. If a refund or credit note is issued
+after some points from that sale have already been spent or expired, only the
+remaining points are recovered; the audit records the unrecoverable balance
+instead of allowing the loyalty balance to become negative.
 
 ### Clerk / Google authentication
 

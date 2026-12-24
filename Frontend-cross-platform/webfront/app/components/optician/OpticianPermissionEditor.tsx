@@ -8,6 +8,7 @@ import {
   type PermissionPreset,
 } from "../../../services/employee.service";
 import { Notice } from "../ui/DataView";
+import { DashboardStockPermissionControls } from "./DashboardStockPermissionControls";
 
 const CUSTOM_PRESET = "custom";
 const PRESET_LABELS: Record<string, string> = {
@@ -51,7 +52,28 @@ const ACTION_LABELS: Record<string, string> = {
   manage_products: "Gérer les produits",
   view_all: "Consulter toute l’activité",
   view_own: "Consulter sa propre activité",
+  view_orders: "Voir les commandes",
+  view_stock: "Voir le stock",
+  view_customers: "Voir les clients",
+  view_revenue: "Voir le chiffre d’affaires",
+  view_finance: "Voir les remboursements, flux nets et marges",
+  view_prescription_data: "Consulter les données d’ordonnance",
 };
+
+function applyDashboardDependency(
+  current: string[],
+  code: string,
+  checked: boolean,
+): string[] {
+  if (code === "dashboard.view_revenue" && !checked && current.includes("dashboard.view_finance")) {
+    return current;
+  }
+  if (code === "dashboard.view_finance" && checked) {
+    return [...new Set([...current, code, "dashboard.view_revenue"])].sort();
+  }
+  if (checked) return [...new Set([...current, code])].sort();
+  return current.filter((value) => value !== code);
+}
 
 interface OpticianPermissionEditorProps {
   memberId: string;
@@ -83,11 +105,54 @@ export function OpticianPermissionEditor({
   const groups = useMemo(() => {
     const result = new Map<string, PermissionDefinition[]>();
     for (const permission of catalog?.permissions ?? []) {
+      if (
+        permission.module === "dashboard" ||
+        permission.module === "inventory" ||
+        permission.module === "shop" ||
+        permission.module === "employees"
+      ) continue;
       const current = result.get(permission.module) ?? [];
       result.set(permission.module, [...current, permission]);
     }
     return [...result.entries()];
   }, [catalog]);
+
+  function togglePermission(code: string, checked: boolean) {
+    if (!checked && selected.includes(code)) {
+      if (!window.confirm(`Retirer le droit « ${ACTION_LABELS[findPermissionAction(code)] ?? code} » ?`)) return;
+    }
+    setPreset(CUSTOM_PRESET);
+    setSelected((current) => {
+      if (code === "dashboard.view" && !checked) {
+        return current.filter((value) => !value.startsWith("dashboard."));
+      }
+      if (code === "inventory.view" && !checked) {
+        return current.filter((value) =>
+          value !== "inventory.view" &&
+          ![
+            "inventory.adjust_stock",
+            "inventory.create",
+            "inventory.update",
+            "inventory.delete",
+            "inventory.view_purchase_prices",
+            "inventory.view_margins",
+            "inventory.manage_purchase_orders",
+          ].includes(value),
+        );
+      }
+      if (code === "dashboard.view_revenue" && !checked && current.includes("dashboard.view_finance")) return current;
+      if (code === "dashboard.view_finance" && checked) {
+        return [...new Set([...current, code, "dashboard.view_revenue"])].sort();
+      }
+      return checked
+        ? [...new Set([...current, code])].sort()
+        : current.filter((value) => value !== code);
+    });
+  }
+
+  function findPermissionAction(code: string) {
+    return catalog?.permissions.find((permission) => permission.code === code)?.action ?? "";
+  }
 
   async function openEditor() {
     setOpen(true);
@@ -178,26 +243,41 @@ export function OpticianPermissionEditor({
                 <span>Dernière modification par <strong>{updatedBy || "Non renseigné"}</strong></span>
                 <span>Le <strong>{formatUpdatedAt(updatedAt)}</strong></span>
               </div>
-              <label className="field">
-                <span>Préréglage</span>
-                <select
-                  value={preset}
-                  onChange={(event) => {
-                    const nextPreset = event.target.value;
-                    setPreset(nextPreset);
-                    setSelected(findPreset(catalog.presets, nextPreset)?.permissions ?? []);
-                  }}
+              <div className="employee-access-models" role="group" aria-label="Modèles d’accès">
+                {catalog.presets.map((item) => (
+                  <button
+                    type="button"
+                    key={item.code}
+                    className={preset === item.code ? "is-selected" : ""}
+                    aria-pressed={preset === item.code}
+                    onClick={() => {
+                      setPreset(item.code);
+                      setSelected(findPreset(catalog.presets, item.code)?.permissions ?? []);
+                    }}
+                  >
+                    <strong>{PRESET_LABELS[item.code] ?? item.code}</strong>
+                    <small>
+                      {item.code === "read_only"
+                        ? "Lecture des commandes et du stock."
+                        : item.code === "stock_manager"
+                          ? "Gestion complète du stock autorisée."
+                          : item.code === "order_manager"
+                            ? "Commandes, vente et caisse."
+                            : "Accès personnalisé."}
+                    </small>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={preset === CUSTOM_PRESET ? "is-selected" : ""}
+                  aria-pressed={preset === CUSTOM_PRESET}
+                  onClick={() => setPreset(CUSTOM_PRESET)}
                 >
-                  {catalog.presets.map((item) => (
-                    <option key={item.code} value={item.code}>
-                      {PRESET_LABELS[item.code] ?? "Préréglage personnalisé"}
-                    </option>
-                  ))}
-                  {!catalog.presets.some((item) => item.code === CUSTOM_PRESET) && (
-                    <option value={CUSTOM_PRESET}>{PRESET_LABELS[CUSTOM_PRESET]}</option>
-                  )}
-                </select>
-              </label>
+                  <strong>Personnalisé</strong>
+                  <small>Sélectionnez les droits case par case.</small>
+                </button>
+              </div>
+              <DashboardStockPermissionControls selected={selected} onToggle={togglePermission} />
               <div className="permission-list">
                 {groups.map(([module, permissions]) => (
                   <fieldset className="permission-group" key={module}>
@@ -210,9 +290,14 @@ export function OpticianPermissionEditor({
                           type="checkbox"
                           role="switch"
                           checked={selected.includes(permission.code)}
-                          onChange={(event) => setSelected((current) => event.target.checked
-                            ? [...current, permission.code].sort()
-                            : current.filter((code) => code !== permission.code))}
+                          onChange={(event) => {
+                            if (!event.target.checked && selected.includes(permission.code)) {
+                              if (!window.confirm(`Retirer le droit « ${ACTION_LABELS[permission.action] ?? permission.code} » ?`)) return;
+                            }
+                            setSelected((current) =>
+                              applyDashboardDependency(current, permission.code, event.target.checked),
+                            );
+                          }}
                         />
                       </label>
                     ))}

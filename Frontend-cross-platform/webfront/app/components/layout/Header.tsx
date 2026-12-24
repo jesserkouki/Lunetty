@@ -13,6 +13,9 @@ import { useAuth as usePortalAuth } from "@/contexts/AuthContext";
 import type { AccountType, AuthUser } from "@/lib/auth";
 import { getStoreHref } from "@/app/lib/marketplace";
 import { employeeService } from "@/services/employee.service";
+import type { EmployeeStore } from "@/services/employee.service";
+import { storesService, type OwnedStore } from "@/services/stores.service";
+import { canAccessStoreSetup } from "@/lib/store-navigation";
 import { useReducedMotion } from "@/lib/motion/useReducedMotion";
 import { useCart } from "@/contexts/CartContext";
 import { SellerOfferUpgradeDialog } from "./SellerOfferUpgradeDialog";
@@ -59,7 +62,7 @@ export default function Header() {
   const router = useRouter();
   const pathname = usePathname();
   const { user, status, signIn, updateSellerOfferSnapshot } = useAppAuth();
-  const { logout, storeId } = usePortalAuth();
+  const { logout, storeId, setStoreId } = usePortalAuth();
   const { itemCount } = useCart();
   const [hidden, setHidden] = useState(false);
   const [open, setOpen] = useState(false);
@@ -70,11 +73,38 @@ export default function Header() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [upgradeDialogOpen, setUpgradeDialogOpen] = useState(false);
+  const [membershipStores, setMembershipStores] = useState<EmployeeStore[]>([]);
+  const [ownedStores, setOwnedStores] = useState<OwnedStore[]>([]);
+  const [membershipLoading, setMembershipLoading] = useState(false);
+  const [ownedStoresLoaded, setOwnedStoresLoaded] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const userId = user?.id;
   const accountType = user?.accountType;
   const isVendorApplication = isVendorApplicationAccount(accountType);
-  const hasEspacePro =
-    user?.offre_vendeur_snapshot?.features.stock_management === true;
+  const activeMembership =
+    membershipStores.find((membership) => membership.storeId === storeId) ??
+    (accountType === "VENDEUR"
+      ? membershipStores.find(
+          (membership) => membership.role === "PROPRIETAIRE",
+        )
+      : membershipStores[0]);
+  const selectedOwnedStore =
+    ownedStores.find((store) => store.storeId === storeId) ??
+    (!storeId
+      ? ownedStores.find(
+      (store) => store.status === "ACTIVE" && store.deletedAt === null,
+        ) ?? ownedStores[0] ?? null
+      : null);
+  const isStoreOwner =
+    activeMembership?.role === "PROPRIETAIRE" || selectedOwnedStore !== null;
+  const selectedStoreIsClosed =
+    selectedOwnedStore !== null &&
+    (selectedOwnedStore.status === "FERME" ||
+      selectedOwnedStore.deletedAt !== null);
+  const hasEspacePro = activeMembership?.features.stock_management === true;
+  const canManageOffers =
+    isApprovedVendor(accountType) &&
+    activeMembership?.role === "PROPRIETAIRE";
 
   // Le header se masque en descendant, réapparaît en remontant.
   useEffect(() => {
@@ -128,34 +158,69 @@ export default function Header() {
   }, [userMenuOpen]);
 
   useEffect(() => {
-    if (!userId || !isApprovedVendor(accountType) || storeId) return;
+    if (
+      !userId ||
+      (accountType !== "VENDEUR" && accountType !== "COLLABORATEUR")
+    ) {
+      setMembershipStores([]);
+      setOwnedStores([]);
+      setOwnedStoresLoaded(false);
+      setMembershipLoading(false);
+      return;
+    }
     let active = true;
-    employeeService
-      .me()
-      .then(({ stores }) => {
+    setMembershipLoading(true);
+    Promise.all([
+      employeeService.me(),
+      isApprovedVendor(accountType)
+        ? storesService.owned()
+        : Promise.resolve({ stores: [] as OwnedStore[] }),
+    ])
+      .then(([{ stores }, { stores: owned }]) => {
         if (!active) return;
-        const membership = stores[0];
-        if (!membership) {
-          setStorefrontLookup({
-            userId,
-            requestedStoreId: storeId,
-            attempt: storefrontAttempt,
-            error: "Aucune boutique n’est associée à ce compte.",
-          });
+        const memberships = Array.isArray(stores) ? stores : [];
+        const ownerStores = Array.isArray(owned) ? owned : [];
+        setMembershipStores(memberships);
+        setOwnedStores(ownerStores);
+        setOwnedStoresLoaded(true);
+        const activeStore =
+          memberships.find((candidate) => candidate.storeId === storeId) ??
+          (accountType === "VENDEUR"
+            ? memberships.find(
+                (candidate) => candidate.role === "PROPRIETAIRE",
+              )
+            : memberships[0]);
+        if (!memberships.some((candidate) => candidate.storeId === storeId)) {
+          setStoreId(activeStore?.storeId ?? "");
+        }
+        if (!activeStore) {
+          if (isApprovedVendor(accountType) && ownerStores.length === 0) {
+            setStorefrontLookup({
+              userId,
+              requestedStoreId: storeId,
+              attempt: storefrontAttempt,
+              error: "Aucune boutique n’est associée à ce compte.",
+            });
+          }
           return;
         }
-        setStorefrontLookup({
-          userId,
-          requestedStoreId: storeId,
-          attempt: storefrontAttempt,
-          href: getStoreHref({
-            id: membership.storeId,
-            slug: membership.store.slug,
-          }),
-        });
+        if (isApprovedVendor(accountType) && !storeId) {
+          setStorefrontLookup({
+            userId,
+            requestedStoreId: activeStore.storeId,
+            attempt: storefrontAttempt,
+            href: getStoreHref({
+              id: activeStore.storeId,
+              slug: activeStore.store.slug,
+            }),
+          });
+        }
       })
       .catch((error: unknown) => {
         if (!active) return;
+        setMembershipStores([]);
+        setOwnedStores([]);
+        setOwnedStoresLoaded(false);
         setStorefrontLookup({
           userId,
           requestedStoreId: storeId,
@@ -164,11 +229,18 @@ export default function Header() {
             ? error.message
             : "Impossible de charger la boutique publique.",
         });
+      })
+      .finally(() => {
+        if (active) setMembershipLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [accountType, storeId, storefrontAttempt, userId]);
+  }, [accountType, setStoreId, storeId, storefrontAttempt, userId]);
+
+  useEffect(() => {
+    if (!canManageOffers) setUpgradeDialogOpen(false);
+  }, [canManageOffers]);
 
   const duration = reduced ? 0 : 0.6;
   const openAuth = (mode: "login" | "signup") => {
@@ -180,7 +252,7 @@ export default function Header() {
     signIn(authenticatedUser, accountType);
     setAuthOpen(false);
     if (authenticatedUser.doit_changer_mot_de_passe) {
-      router.push("/change-password");
+      router.replace("/change-password");
       return;
     }
     router.push(
@@ -188,18 +260,33 @@ export default function Header() {
         ? "/admin"
         : isVendorApplicationAccount(accountType)
           ? "/vendeur/en-attente"
+          : accountType === "COLLABORATEUR"
+            ? "/employee/dashboard"
           : isApprovedVendor(accountType)
             ? "/profile"
             : "/client/dashboard",
     );
   };
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    setLogoutError("");
+    if (!(await logout())) {
+      setLogoutError("La déconnexion n’a pas abouti. Veuillez réessayer.");
+      return;
+    }
     setOpen(false);
     setUserMenuOpen(false);
+    router.replace("/");
   };
 
-  const accountMenuItems = [
+  const accountMenuItems = user?.accountType === "COLLABORATEUR"
+    ? [
+        {
+          href: "/employee/dashboard",
+          label: "Espace collaborateur",
+          Icon: Store,
+        },
+      ]
+    : [
     { href: "/mes-signalements", label: "Mes signalements", Icon: Flag },
     ...(user?.role === "ADMIN" || user?.role === "SUPER_ADMIN"
       ? [
@@ -237,8 +324,11 @@ export default function Header() {
     storefrontLookup.attempt === storefrontAttempt
       ? storefrontLookup
       : null;
-  const storefrontHref = storeId
-    ? getStoreHref({ id: storeId, slug: storeId })
+  const storefrontHref = activeMembership
+    ? getStoreHref({
+        id: activeMembership.storeId,
+        slug: activeMembership.store.slug,
+      })
     : currentStorefrontLookup?.href;
 
   const renderProfileMenu = (menuVariant: string) => {
@@ -249,6 +339,8 @@ export default function Header() {
         ? "Administration"
         : user.accountType === "VENDEUR"
           ? "Compte vendeur"
+          : user.accountType === "COLLABORATEUR"
+            ? `Collaborateur · ${activeMembership?.store.nom ?? "Lunetty"}`
           : user.accountType === "VENDEUR_PENDING"
             ? "Demande vendeur en attente"
             : user.accountType === "VENDEUR_REJECTED"
@@ -298,8 +390,20 @@ export default function Header() {
             </p>
           </div>
           <div className="py-1">
-            {isApprovedVendor(user.accountType) && (
-              storefrontHref ? (
+            {isApprovedVendor(user.accountType) && isStoreOwner ? (
+              selectedStoreIsClosed ? (
+                <Link
+                  href="/optician/dashboard"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    setOpen(false);
+                  }}
+                  className="flex min-h-11 items-center gap-3 px-3 text-sm transition-colors hover:bg-[#f7f3eb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  <Store aria-hidden="true" className="h-4 w-4 text-[#8b6a36]" />
+                  Réactiver ma boutique
+                </Link>
+              ) : storefrontHref ? (
                 <>
                   <Link
                     href={storefrontHref}
@@ -340,7 +444,7 @@ export default function Header() {
                   Chargement de votre boutique…
                 </p>
               )
-            )}
+            ) : null}
             {accountMenuItems.map(({ href, label, Icon }) => (
               <Link
                 key={href}
@@ -356,6 +460,7 @@ export default function Header() {
               </Link>
             ))}
           </div>
+          {logoutError && <p className="px-3 py-2 text-sm text-red-700" role="alert">{logoutError}</p>}
           <div className="border-t border-black/10 pt-1">
             <button
               type="button"
@@ -399,7 +504,17 @@ export default function Header() {
                 : "Demande en attente"}
             </Link>
           ) : isApprovedVendor(user.accountType) ? (
-            hasEspacePro ? (
+            membershipLoading ? (
+              <span className="h-10 w-40" aria-hidden="true" />
+            ) : isStoreOwner && selectedStoreIsClosed ? (
+              <Link
+                href="/optician/dashboard"
+                onClick={() => setOpen(false)}
+                className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
+              >
+                Réactiver ma boutique
+              </Link>
+            ) : isStoreOwner && hasEspacePro ? (
               <Link
                 href="/optician/dashboard"
                 onClick={() => setOpen(false)}
@@ -407,19 +522,36 @@ export default function Header() {
               >
                 Espace vendeur
               </Link>
-            ) : (
+            ) : isStoreOwner ? (
               <button
                 type="button"
                 onClick={() => {
                   setOpen(false);
                   setUserMenuOpen(false);
-                  setUpgradeDialogOpen(true);
+                  if (canManageOffers) setUpgradeDialogOpen(true);
                 }}
                 className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
               >
                 Espace vendeur
               </button>
-            )
+            ) : ownedStoresLoaded &&
+              canAccessStoreSetup(user.accountType, ownedStores) ? (
+              <Link
+                href="/optician/setup"
+                onClick={() => setOpen(false)}
+                className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
+              >
+                Créer une boutique
+              </Link>
+            ) : null
+          ) : user.accountType === "COLLABORATEUR" ? (
+            <Link
+              href="/employee/dashboard"
+              onClick={() => setOpen(false)}
+              className="border border-foreground/35 px-4 py-2 text-base font-semibold tracking-[0.08em] uppercase transition-colors hover:bg-foreground hover:text-background"
+            >
+              Espace collaborateur
+            </Link>
           ) : (
             <Link
               href="/client/dashboard"
@@ -465,7 +597,11 @@ export default function Header() {
     </Link>
   );
 
-  if (pathname.startsWith("/optician") || pathname.startsWith("/employee")) {
+  if (
+    pathname === "/change-password" ||
+    pathname.startsWith("/optician") ||
+    pathname.startsWith("/employee")
+  ) {
     return null;
   }
 
@@ -623,7 +759,7 @@ export default function Header() {
         onClose={() => setAuthOpen(false)}
         onSuccess={handleAuthSuccess}
       />
-      {upgradeDialogOpen && (
+      {upgradeDialogOpen && canManageOffers && (
         <SellerOfferUpgradeDialog
           onClose={() => setUpgradeDialogOpen(false)}
           onSelected={(snapshot) => {

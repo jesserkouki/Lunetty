@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { chatService } from "@/services/chat.service";
 import type { JsonRecord } from "@/services/api";
@@ -17,6 +18,7 @@ function record(value: unknown): JsonRecord | null {
 
 export default function SellerChatDock() {
   const { status, user } = useAuth();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [conversations, setConversations] = useState<JsonRecord[]>([]);
   const [activeId, setActiveId] = useState("");
@@ -35,15 +37,14 @@ export default function SellerChatDock() {
   useEffect(() => {
     if (
       status !== "authenticated" ||
+      user?.doit_changer_mot_de_passe ||
+      pathname === "/change-password" ||
       (user?.accountType !== "VENDEUR" && user?.accountType !== "OPTICIAN")
     ) return;
     const initialLoad = window.setTimeout(() => void load(), 0);
     const interval = window.setInterval(() => void load(), 15_000);
-    return () => {
-      window.clearTimeout(initialLoad);
-      window.clearInterval(interval);
-    };
-  }, [status, user?.accountType]);
+    return () => window.clearInterval(interval);
+  }, [pathname, status, user?.accountType, user?.doit_changer_mot_de_passe]);
 
   useEffect(() => {
     if (!activeId) return;
@@ -108,6 +109,8 @@ export default function SellerChatDock() {
 
   if (
     status !== "authenticated" ||
+    user?.doit_changer_mot_de_passe ||
+    pathname === "/change-password" ||
     (user?.accountType !== "VENDEUR" && user?.accountType !== "OPTICIAN")
   ) return null;
 

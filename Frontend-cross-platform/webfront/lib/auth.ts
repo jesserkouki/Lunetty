@@ -9,6 +9,7 @@ export const PENDING_SIGNUP_ROLE_KEY = 'lunetty.signup.role';
 export const PENDING_SIGNUP_PHONE_KEY = 'lunetty.signup.phone';
 export type AccountType =
   | 'CLIENT'
+  | 'COLLABORATEUR'
   | 'VENDEUR'
   | 'VENDEUR_PENDING'
   | 'VENDEUR_REJECTED'

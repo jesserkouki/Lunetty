@@ -84,7 +84,7 @@ describe('StorefrontProductsService', () => {
       description: 'Monture neuve',
       categorie: 'Lunettes',
       couleur: 'Noir',
-      comprend_verres: true,
+      includes_lenses: true,
       etat: 'NEUF',
       prix: new Prisma.Decimal('120.000'),
       prix_initial: new Prisma.Decimal('150.000'),
@@ -99,7 +99,7 @@ describe('StorefrontProductsService', () => {
       description: 'Monture neuve',
       categorie: 'Lunettes',
       couleur: 'Noir',
-      comprend_verres: true,
+      includes_lenses: true,
       etat: 'NEUF',
       prix: new Prisma.Decimal('120.000'),
       prix_initial: new Prisma.Decimal('150.000'),
@@ -151,7 +151,7 @@ describe('StorefrontProductsService', () => {
       magasin_id: 'store-id',
       cree_par_id: 'owner-id',
       titre: 'Lunettes Riviera',
-      comprend_verres: true,
+      includes_lenses: true,
       etat: 'NEUF',
       devise: 'TND',
     });
@@ -177,6 +177,23 @@ describe('StorefrontProductsService', () => {
         },
       ],
     });
+    expect(Object.keys(result)).toEqual([
+      'id',
+      'storeId',
+      'title',
+      'description',
+      'category',
+      'color',
+      'condition',
+      'price',
+      'originalPrice',
+      'currency',
+      'publishedAt',
+      'media',
+    ]);
+    expect(result).not.toHaveProperty('quantite_disponible');
+    expect(result).not.toHaveProperty('prix_achat');
+    expect(result).not.toHaveProperty('emplacement_id');
   });
 
   it('rejects an original price that is not greater than the sale price', async () => {
@@ -206,7 +223,7 @@ describe('StorefrontProductsService', () => {
       description: 'Monture neuve',
       categorie: 'Lunettes',
       couleur: 'Noir',
-      comprend_verres: false,
+      includes_lenses: false,
       etat: 'NEUF',
       prix: new Prisma.Decimal('120.000'),
       prix_initial: new Prisma.Decimal('150.000'),
@@ -230,7 +247,7 @@ describe('StorefrontProductsService', () => {
         where: { id: 'product-id' },
         data: {
           titre: 'Riviera édition',
-          comprend_verres: true,
+          includes_lenses: true,
           prix: new Prisma.Decimal(125),
         },
       }),
@@ -249,7 +266,7 @@ describe('StorefrontProductsService', () => {
       description: 'Monture neuve',
       categorie: 'Lunettes',
       couleur: 'Noir',
-      comprend_verres: false,
+      includes_lenses: false,
       etat: 'NEUF',
       prix: new Prisma.Decimal('120.000'),
       prix_initial: new Prisma.Decimal('150.000'),

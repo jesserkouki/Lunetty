@@ -11,7 +11,7 @@ import {
 } from "react";
 import type { CurrentUser } from "@/lib/auth";
 import { useAuth as useAppAuth } from "@/lib/auth-context";
-import { clearAccessToken, onUnauthorized } from "@/services/api";
+import { onUnauthorized } from "@/services/api";
 
 export type Portal = "client" | "optician" | "employee";
 
@@ -21,7 +21,7 @@ interface PortalAuthContextValue {
   portal: Portal;
   storeId: string;
   setStoreId: (storeId: string) => void;
-  logout: () => void;
+  logout: () => Promise<boolean>;
 }
 
 const PortalAuthContext = createContext<PortalAuthContextValue | null>(null);
@@ -34,18 +34,20 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     setStoreIdState(id);
   }, []);
 
-  const logout = useCallback(() => {
-    clearAccessToken();
-    setStoreId("");
-    signOut();
+  const logout = useCallback(async () => {
+    const signedOut = await signOut();
+    if (signedOut) setStoreId("");
+    return signedOut;
   }, [setStoreId, signOut]);
 
   useEffect(() => onUnauthorized(logout), [logout]);
 
   const portal: Portal =
-    user?.accountType === "VENDEUR" || user?.accountType === "OPTICIAN"
-      ? "optician"
-      : "client";
+    user?.accountType === "COLLABORATEUR"
+      ? "employee"
+      : user?.accountType === "VENDEUR" || user?.accountType === "OPTICIAN"
+        ? "optician"
+        : "client";
   const value = useMemo(
     () => ({ user, loading: status === "loading", portal, storeId, setStoreId, logout }),
     [user, status, portal, storeId, setStoreId, logout],

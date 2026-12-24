@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
   AgeMontureStock,
   ConceptionVerreStock,
+  Prisma,
   PublicCible,
   RoleMembre,
   TraitementVerreStock,
@@ -35,6 +36,126 @@ describe('InventoryService', () => {
   }
 
   beforeEach(() => jest.clearAllMocks());
+
+  it('returns an allowlisted public listing with availability but no stock details', async () => {
+    const listingVariant = {
+      id: 'listing-variant-1',
+      prix: new Prisma.Decimal('120.000'),
+      devise: 'TND',
+      est_disponible: true,
+    };
+    const stocks = [
+      {
+        storeListingVariantId: 'listing-variant-2',
+        marque_reference: 'RB-02',
+        quantite_disponible: 1,
+        quantite_reservee: 0,
+        cree_le: new Date('2026-12-03T10:00:00.000Z'),
+        variante_annonce: {
+          id: 'listing-variant-2',
+          prix: new Prisma.Decimal('140.000'),
+          devise: 'TND',
+          est_disponible: false,
+        },
+        catalogueProduct: null,
+        catalogueVariant: null,
+        catalogueImage: null,
+      },
+      {
+        storeListingVariantId: listingVariant.id,
+        marque_reference: 'RB-01',
+        quantite_disponible: 2,
+        quantite_reservee: 1,
+        cree_le: new Date('2026-12-02T10:00:00.000Z'),
+        variante_annonce: listingVariant,
+        catalogueProduct: { brand: 'Ray-Ban', reference: 'RB-01', model: 'Wayfarer' },
+        catalogueVariant: { colorName: 'Noir' },
+        catalogueImage: {
+          imageUrl: '/images/frame.webp',
+          isVerified: true,
+          product: { isActive: true },
+        },
+      },
+      {
+        storeListingVariantId: listingVariant.id,
+        marque_reference: 'RB-01',
+        quantite_disponible: 0,
+        quantite_reservee: 0,
+        cree_le: new Date('2026-12-01T10:00:00.000Z'),
+        variante_annonce: listingVariant,
+        catalogueProduct: { brand: 'Ray-Ban', reference: 'RB-01', model: 'Wayfarer' },
+        catalogueVariant: { colorName: 'Noir' },
+        catalogueImage: null,
+      },
+    ];
+    const prisma = {
+      magasin: { findFirst: jest.fn().mockResolvedValue({ devise: 'TND' }) },
+      stock: { findMany: jest.fn().mockResolvedValue(stocks) },
+    };
+    const service = makeService(prisma);
+
+    const result = await service.listPublishedFrames('store-id', {
+      page: 1,
+      limit: 20,
+      skip: 0,
+    });
+
+    expect(result.data).toEqual([
+      {
+        listingVariantId: 'listing-variant-2',
+        name: 'RB-02',
+        brand: '',
+        reference: 'RB-02',
+        color: null,
+        price: '140',
+        currency: 'TND',
+        imageUrl: null,
+        availability: 'RUPTURE',
+        createdAt: '2026-12-03T10:00:00.000Z',
+      },
+      {
+        listingVariantId: 'listing-variant-1',
+        name: 'Wayfarer',
+        brand: 'Ray-Ban',
+        reference: 'RB-01',
+        color: 'Noir',
+        price: '120',
+        currency: 'TND',
+        imageUrl: '/images/frame.webp',
+        availability: 'DISPONIBLE',
+        createdAt: '2026-12-02T10:00:00.000Z',
+      },
+    ]);
+    expect(result.meta.total).toBe(2);
+    for (const item of result.data) {
+      expect(item).not.toHaveProperty('id');
+      expect(item).not.toHaveProperty('stock_id');
+      expect(item).not.toHaveProperty('quantite_disponible');
+      expect(item).not.toHaveProperty('quantite_reservee');
+      expect(item).not.toHaveProperty('seuil_reapprovisionnement');
+      expect(item).not.toHaveProperty('prix_achat');
+      expect(item).not.toHaveProperty('emplacement_id');
+    }
+    expect(prisma.stock.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          storeListingVariantId: { not: null },
+        }),
+        select: expect.objectContaining({
+          storeListingVariantId: true,
+          quantite_disponible: true,
+          quantite_reservee: true,
+        }),
+      }),
+    );
+    const stockQuery = prisma.stock.findMany.mock.calls[0][0];
+    expect(stockQuery.where).not.toHaveProperty('quantite_disponible');
+    const selected = stockQuery.select;
+    expect(selected).not.toHaveProperty('id');
+    expect(selected).not.toHaveProperty('emplacement_id');
+    expect(selected).not.toHaveProperty('prix_achat');
+    expect(selected).not.toHaveProperty('seuil_reapprovisionnement');
+  });
 
   it('filters inventory rows by an authorized store location', async () => {
     const stock = {
@@ -496,6 +617,7 @@ describe('InventoryService', () => {
         }),
       }),
     );
+    expect(stockService.recevoirDansTransaction).not.toHaveBeenCalled();
   });
 
   it('requires both eye powers for optical glass stock', async () => {

@@ -5,7 +5,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, TypeAdresse } from '@prisma/client';
+import {
+  Prisma,
+  RoleMembre,
+  StatutAdhesion,
+  TypeAdresse,
+} from '@prisma/client';
 import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -104,6 +109,19 @@ export class UsersService {
       throw new NotFoundException('Utilisateur introuvable.');
     }
     const { adresses, ...profile } = user;
+    const employeeMembership =
+      (await this.prisma.membreMagasin?.findFirst({
+        where: {
+          utilisateur_id: id,
+          statut: StatutAdhesion.ACTIVE,
+          role: { not: RoleMembre.PROPRIETAIRE },
+        },
+        select: { id: true },
+      })) ?? null;
+    if (employeeMembership) {
+      const { rib: _rib, ...employeeProfile } = profile;
+      return { ...employeeProfile, adresse: adresses?.[0] ?? null };
+    }
     return { ...profile, adresse: adresses?.[0] ?? null };
   }
 
