@@ -6,9 +6,11 @@ import SiteSearchResults from "./SiteSearchResults";
 
 export default function SiteSearch({
   compact = false,
+  guestWide = false,
   onResultSelect,
 }: {
   compact?: boolean;
+  guestWide?: boolean;
   onResultSelect?: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -40,7 +42,12 @@ export default function SiteSearch({
   }, []);
 
   return (
-    <div ref={rootRef} className={`relative ${compact ? "w-full" : "w-40 xl:w-52"}`}>
+    <div
+      ref={rootRef}
+      className={`relative ${
+        compact ? "w-full" : guestWide ? "w-52 xl:w-60" : "w-40 xl:w-52"
+      }`}
+    >
       <form
         action="/recherche"
         method="get"

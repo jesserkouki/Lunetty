@@ -2,11 +2,24 @@
 
 ## Delivered
 
-- Separate `/employee/*` workspace and navigation; the employee workspace is
-  distinct from the owner `/optician/*` backoffice and client portal.
-- `GET /api/v1/employee/me` and `/employee/stores` return only the user's active
-  store memberships, store selector information, role, preset, and effective
-  permission codes.
+- Separate `/employee/*` Next.js App Router workspace (`app/employee/page.tsx` and
+  `app/employee/[section]/page.tsx`) with dynamic navigation; the employee
+  workspace is distinct from the owner `/optician/*` backoffice and client portal.
+- `GET /api/v1/employee/me`, `/employee/stores`, and `/stores/:storeId/employee-dashboard`
+  return only the user's active store memberships, store selector information,
+  role, preset, effective permission codes, and permission-filtered operational
+  metrics (financials omitted server-side unless `dashboard.view_financials` is
+  explicitly granted).
+- Dedicated `POST /api/v1/stores/:storeId/orders/:orderId/accept` endpoint
+  enforces `orders.accept` and records `order.accepted` in `JournalAudit`.
+- `GET /api/v1/stores/:storeId/customers` exposes `email` and `telephone` only
+  when `customers.view_contact` is granted.
+- `GET /api/v1/stores/:storeId/my-activity` alias mirrors
+  `/stores/:storeId/activity/my-activity`, scoped to the authenticated actor.
+- `EmployeePortalPage` renders dedicated permission-aware UIs for Dashboard,
+  Inventory (respecting write vs read-only flags), Orders (permission-gated
+  Accept/Update/Cancel actions), Customers (contact + shop-scoped order history),
+  My Activity, and Profile.
 - Multi-store selection is limited in the UI to returned memberships. Every
   store-scoped backend request independently rechecks active membership and
   permissions; selected store IDs and frontend state are not authorization.

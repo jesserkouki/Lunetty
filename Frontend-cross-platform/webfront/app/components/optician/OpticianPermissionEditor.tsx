@@ -180,44 +180,93 @@ export function OpticianPermissionEditor({
               </div>
               <label className="field">
                 <span>Préréglage</span>
-                <select
-                  value={preset}
-                  onChange={(event) => {
-                    const nextPreset = event.target.value;
-                    setPreset(nextPreset);
-                    setSelected(findPreset(catalog.presets, nextPreset)?.permissions ?? []);
-                  }}
-                >
-                  {catalog.presets.map((item) => (
-                    <option key={item.code} value={item.code}>
-                      {PRESET_LABELS[item.code] ?? "Préréglage personnalisé"}
-                    </option>
-                  ))}
-                  {!catalog.presets.some((item) => item.code === CUSTOM_PRESET) && (
-                    <option value={CUSTOM_PRESET}>{PRESET_LABELS[CUSTOM_PRESET]}</option>
-                  )}
-                </select>
+                <div className="button-row">
+                  <select
+                    value={preset}
+                    onChange={(event) => {
+                      const nextPreset = event.target.value;
+                      setPreset(nextPreset);
+                      setSelected(findPreset(catalog.presets, nextPreset)?.permissions ?? []);
+                    }}
+                  >
+                    {catalog.presets.map((item) => (
+                      <option key={item.code} value={item.code}>
+                        {PRESET_LABELS[item.code] ?? "Préréglage personnalisé"}
+                      </option>
+                    ))}
+                    {!catalog.presets.some((item) => item.code === CUSTOM_PRESET) && (
+                      <option value={CUSTOM_PRESET}>{PRESET_LABELS[CUSTOM_PRESET]}</option>
+                    )}
+                  </select>
+                  <button
+                    className="button secondary small"
+                    type="button"
+                    onClick={() => {
+                      const baseline = findPreset(catalog.presets, preset)?.permissions ?? [];
+                      setSelected([...baseline].sort());
+                    }}
+                  >
+                    Réinitialiser au modèle
+                  </button>
+                </div>
               </label>
               <div className="permission-list">
-                {groups.map(([module, permissions]) => (
-                  <fieldset className="permission-group" key={module}>
-                    <legend>{MODULE_LABELS[module] ?? "Autorisations"}</legend>
-                    {permissions.map((permission) => (
-                      <label className="permission-row" key={permission.code}>
-                        <span><strong>{ACTION_LABELS[permission.action] ?? "Autre autorisation"}</strong></span>
-                        <input
-                          className="permission-switch"
-                          type="checkbox"
-                          role="switch"
-                          checked={selected.includes(permission.code)}
-                          onChange={(event) => setSelected((current) => event.target.checked
-                            ? [...current, permission.code].sort()
-                            : current.filter((code) => code !== permission.code))}
-                        />
-                      </label>
-                    ))}
-                  </fieldset>
-                ))}
+                {groups.map(([module, permissions]) => {
+                  const modulePresetSet = new Set(
+                    findPreset(catalog.presets, preset)?.permissions ?? [],
+                  );
+                  const moduleCodes = permissions.map((item) => item.code);
+                  const enabledCount = moduleCodes.filter((code) =>
+                    selected.includes(code),
+                  ).length;
+                  const matchesPreset = moduleCodes.every(
+                    (code) => selected.includes(code) === modulePresetSet.has(code),
+                  );
+                  const allEnabled = enabledCount === moduleCodes.length;
+                  return (
+                    <fieldset className="permission-group" key={module}>
+                      <legend className="permission-group-legend">
+                        <span>{MODULE_LABELS[module] ?? module}</span>
+                        <span className={`opt-status-pill ${matchesPreset ? "badge-slate" : "badge-amber"}`}>
+                          {matchesPreset ? "Modèle" : "Personnalisé"} · {enabledCount}/{moduleCodes.length}
+                        </span>
+                        <button
+                          className="button secondary small"
+                          type="button"
+                          onClick={() => {
+                            setSelected((current) =>
+                              allEnabled
+                                ? current.filter((code) => !moduleCodes.includes(code))
+                                : [...new Set([...current, ...moduleCodes])].sort(),
+                            );
+                          }}
+                        >
+                          {allEnabled ? "Tout refuser" : "Tout autoriser"}
+                        </button>
+                      </legend>
+                      {permissions.map((permission) => {
+                        const checked = selected.includes(permission.code);
+                        return (
+                          <label className="permission-row" key={permission.code}>
+                            <span>
+                              <strong>{ACTION_LABELS[permission.action] ?? permission.action}</strong>
+                              <small className="muted"> · {checked ? "Autorisé" : "Refusé"}</small>
+                            </span>
+                            <input
+                              className="permission-switch"
+                              type="checkbox"
+                              role="switch"
+                              checked={checked}
+                              onChange={(event) => setSelected((current) => event.target.checked
+                                ? [...current, permission.code].sort()
+                                : current.filter((code) => code !== permission.code))}
+                            />
+                          </label>
+                        );
+                      })}
+                    </fieldset>
+                  );
+                })}
               </div>
               <p className="muted">{dirty ? "Modifications non enregistrées." : "Aucune modification en attente."}</p>
             </>

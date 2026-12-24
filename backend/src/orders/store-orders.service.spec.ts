@@ -814,4 +814,67 @@ describe('StoreOrdersService', () => {
       expect.objectContaining({ action: 'order.counter_refund_recorded' }),
     );
   });
+
+  it('requires orders.accept to accept a paid order and audits order.accepted', async () => {
+    const order = {
+      id: 'order-accept-id',
+      numero_commande: 'LUN-200',
+      statut: StatutCommande.PAYE,
+    };
+    const tx = {
+      commande: {
+        findFirst: jest.fn().mockResolvedValue(order),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findFirstOrThrow: jest.fn().mockResolvedValue({ ...order, statut: StatutCommande.CONFIRME }),
+      },
+      historiqueStatutCommande: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const prisma = {
+      $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
+    };
+    const authorization = {
+      requirePermission: jest.fn().mockResolvedValue({ role: RoleMembre.EMPLOYE }),
+      effectivePermissions: jest.fn().mockReturnValue(new Set(['orders.view', 'orders.accept'])),
+    };
+    const audit = { record: jest.fn().mockResolvedValue({}) };
+    const service = new StoreOrdersService(
+      prisma as unknown as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      audit as unknown as AuditService,
+      {} as StockService,
+    );
+
+    const result = await service.accept('emp-id', 'store-id', 'order-accept-id', 'Prêt à traiter');
+
+    expect(result.statut).toBe(StatutCommande.CONFIRME);
+    expect(authorization.requirePermission).toHaveBeenCalledWith('emp-id', 'store-id', 'orders.accept');
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        storeId: 'store-id',
+        actorId: 'emp-id',
+        action: 'order.accepted',
+        entityId: 'order-accept-id',
+        before: { status: StatutCommande.PAYE },
+        after: { status: StatutCommande.CONFIRME },
+        reason: 'Prêt à traiter',
+      }),
+    );
+  });
+
+  it('denies order acceptance when employee lacks orders.accept', async () => {
+    const authorization = {
+      requirePermission: jest.fn().mockRejectedValue(new ForbiddenException('denied')),
+    };
+    const service = new StoreOrdersService(
+      {} as PrismaService,
+      authorization as unknown as StoreAuthorizationService,
+      {} as AuditService,
+      {} as StockService,
+    );
+
+    await expect(
+      service.accept('emp-id', 'store-id', 'order-id'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
 });

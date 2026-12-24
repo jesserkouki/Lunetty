@@ -37,6 +37,20 @@ export class AnalyticsController {
     return this.analytics.dashboard(user.id, storeId, query);
   }
 
+  @Get('employee-dashboard')
+  @ApiOperation({
+    summary:
+      'Get permission-scoped employee dashboard metrics (financials omitted unless dashboard.view_financials is granted)',
+  })
+  @ApiParam({ name: 'storeId', format: 'uuid' })
+  employeeDashboard(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Query() query: DashboardQueryDto,
+  ) {
+    return this.analytics.employeeDashboard(user.id, storeId, query);
+  }
+
   @Get('customers')
   @ApiOperation({ summary: 'List customers with purchases from this store' })
   @ApiParam({ name: 'storeId', format: 'uuid' })

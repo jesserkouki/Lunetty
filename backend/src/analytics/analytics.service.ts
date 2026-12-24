@@ -367,6 +367,37 @@ export class AnalyticsService {
     };
   }
 
+  async employeeDashboard(
+    userId: string,
+    storeId: string,
+    query: DashboardQueryDto = new DashboardQueryDto(),
+  ) {
+    const membership = await this.storeAuthorization.requireActiveMembership(
+      userId,
+      storeId,
+    );
+    const permissions = this.storeAuthorization.effectivePermissions(membership);
+    if (!permissions.has('dashboard.view')) {
+      return {
+        range: null,
+        permissions: [...permissions],
+        financial: null,
+        orders: null,
+        inventory: null,
+        appointments: null,
+        recent_activity: [],
+      };
+    }
+    const result = await this.dashboard(userId, storeId, query);
+    return {
+      ...result,
+      permissions: [...permissions],
+      financial: permissions.has('dashboard.view_financials')
+        ? result.financial
+        : null,
+    };
+  }
+
   private getDateRange(query: DashboardQueryDto) {
     const now = new Date();
     const end = query.to ?? now;
@@ -400,7 +431,14 @@ export class AnalyticsService {
     storeId: string,
     pagination: PaginationDto,
   ) {
-    await this.storeAuthorization.requirePermission(userId, storeId, 'customers.view');
+    const membership = await this.storeAuthorization.requirePermission(
+      userId,
+      storeId,
+      'customers.view',
+    );
+    const canViewContact = this.storeAuthorization
+      .effectivePermissions(membership)
+      .has('customers.view_contact');
     const [groups, countResult] = await Promise.all([
       this.prisma.commande.groupBy({
         by: ['utilisateur_id'],
@@ -433,6 +471,7 @@ export class AnalyticsService {
         prenom: true,
         nom: true,
         nom_utilisateur: true,
+        ...(canViewContact ? { email: true, telephone: true } : {}),
       },
     });
     const userById = new Map(users.map((user) => [user.id, user]));

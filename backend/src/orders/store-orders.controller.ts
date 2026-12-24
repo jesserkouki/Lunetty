@@ -10,6 +10,7 @@ import { StoreOrdersService } from './store-orders.service';
 import { CreateCounterOrderDto } from './dto/create-counter-order.dto';
 import { RecordCounterPaymentDto } from './dto/record-counter-payment.dto';
 import { CreateCounterRefundDto } from './dto/create-counter-refund.dto';
+import { AcceptOrderDto } from './dto/accept-order.dto';
 
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
@@ -58,6 +59,17 @@ export class StoreOrdersController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
   ) {
     return this.orders.get(user.id, storeId, orderId);
+  }
+
+  @Post(':orderId/accept')
+  @ApiOperation({ summary: 'Accept a paid order (requires orders.accept)' })
+  accept(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() input: AcceptOrderDto,
+  ) {
+    return this.orders.accept(user.id, storeId, orderId, input.note);
   }
 
   @Patch(':orderId/status')

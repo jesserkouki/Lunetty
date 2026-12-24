@@ -1,4 +1,4 @@
-import { apiRequest, type JsonRecord } from "./api";
+import { apiRequest, queryString, type JsonRecord } from "./api";
 
 export interface EmployeeStore {
   membershipId: string;
@@ -46,6 +46,29 @@ export const employeeService = {
   stores: () => apiRequest<{ stores: EmployeeStore[] }>("employee/stores"),
   catalog: (storeId: string) =>
     apiRequest<PermissionCatalog>(`stores/${storeId}/permissions/catalog`),
+  dashboard: (storeId: string, range = "30d") =>
+    apiRequest<JsonRecord>(
+      `stores/${storeId}/employee-dashboard${queryString({ range })}`,
+    ),
+  acceptOrder: (storeId: string, orderId: string, note?: string) =>
+    apiRequest<JsonRecord>(`stores/${storeId}/orders/${orderId}/accept`, {
+      method: "POST",
+      body: JSON.stringify(note ? { note } : {}),
+    }),
+  myActivity: (
+    storeId: string,
+    page = 1,
+    filters: Record<string, string | undefined> = {},
+  ) =>
+    apiRequest<JsonRecord>(
+      `stores/${storeId}/my-activity${queryString({
+        page,
+        limit: 20,
+        search: filters.search,
+        action: filters.action,
+        entityType: filters.entityType,
+      })}`,
+    ),
   memberPermissions: (storeId: string, memberId: string) =>
     apiRequest<MemberPermissions>(`stores/${storeId}/members/${memberId}/permissions`),
   updateMemberPermissions: (

@@ -22,10 +22,22 @@ Backend Jest tests cover:
   under a store row lock.
 - Order status transitions, stock mutations, and store-scoped queries retain
   their existing authorization and data-integrity checks.
+- `employeeDashboard()` strips financial metrics server-side when
+  `dashboard.view_financials` is missing, and skips metric queries entirely when
+  `dashboard.view` is absent.
+- `customers()` exposes `email` and `telephone` only when
+  `customers.view_contact` is granted.
+- `POST /stores/:storeId/orders/:orderId/accept` independently enforces
+  `orders.accept` and logs `order.accepted` with before/after status and reason.
+- Fixed `jwt-auth.guard.spec.ts` expectation to include `rib: true` in the
+  verified Clerk user select clause.
 
 ## Runtime and database checks
 
 - Prisma schema validation and client generation passed.
+- Backend Jest suite: **54/54 suites passed (290/290 tests)**.
+- Frontend Vitest suite: **19/19 files passed (53/53 tests)**.
+- ESLint passed cleanly on all modified employee portal & permission editor files.
 - Additive migration applied with `prisma migrate deploy` after a fresh
   custom-format PostgreSQL backup.
 - Swagger and frontend routes were checked locally; protected APIs return 401

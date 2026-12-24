@@ -22,7 +22,6 @@ const LINKS = [
   { href: "/", label: "Accueil" },
   { href: "/lunettes", label: "Collection" },
   { href: "/opticiens", label: "Boutiques" },
-  { href: "/conseiller", label: "Conseil IA" },
 ];
 
 const SHOP_LINKS = [
@@ -510,7 +509,7 @@ export default function Header() {
 
           <div className="hidden items-center gap-3 lg:flex xl:gap-5">
             <nav aria-label="Actions boutique" className="flex items-center gap-3">
-              <SiteSearch />
+              <SiteSearch guestWide={status === "guest"} />
               {SHOP_LINKS.map(({ href, label, Icon }) => (
                 <Link
                   key={href}

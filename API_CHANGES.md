@@ -70,6 +70,7 @@ their existing APIs.
 ## Dashboard
 
 - `GET /stores/:storeId/dashboard`
+- `GET /stores/:storeId/employee-dashboard` — permission-scoped employee dashboard endpoint; returns `{ permissions: string[], financial: null, ... }` unless `dashboard.view_financials` is explicitly granted, and returns empty operational sections without querying metrics if `dashboard.view` is missing.
 - Query: `range=today|7d|30d|3m|12m|custom`; custom requires ISO `from` and `to`.
 - Requires active store membership; owners bypass granular permissions.
 - Returns selected-period gross paid revenue and successfully processed
@@ -114,6 +115,7 @@ configured.
 
 - `GET /stores/:storeId/orders?page=&limit=&status=&from=&to=&search=`
 - `GET /stores/:storeId/orders/:orderId`
+- `POST /stores/:storeId/orders/:orderId/accept` with optional `{ "note": "optional reason" }` (`AcceptOrderDto`) — requires `orders.accept` and `orders.view`; transitions `PAYE` → `CONFIRME` and records `HistoriqueStatutCommande` + `order.accepted` audit event transactionally.
 - `PATCH /stores/:storeId/orders/:orderId/status` with `{ "status": "...",
   "note": "optional reason" }`
 - Requires `orders.view` to read. Status changes require `orders.accept`,
@@ -140,6 +142,7 @@ payment state.
 ## Activity History
 
 - `GET /stores/:storeId/activity?page=&limit=&from=&to=&actorId=&action=&entityType=&search=`
+- `GET /stores/:storeId/activity/my-activity` and alias `GET /stores/:storeId/my-activity` — always scoped to the authenticated actor.
 - `GET /stores/:storeId/activity/:activityId`
 - Requires `activity.view_all` or `activity.view_own`. The latter is forced to
   the authenticated actor regardless of supplied actor filters. Results are

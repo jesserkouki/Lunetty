@@ -9,11 +9,11 @@ import { AuditService } from './audit.service';
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
 @ApiTags('Store Activity History')
-@Controller('stores/:storeId/activity')
+@Controller('stores/:storeId')
 export class AuditController {
   constructor(private readonly audit: AuditService) {}
 
-  @Get()
+  @Get('activity')
   @ApiOperation({ summary: 'List paginated, store-scoped audit history' })
   list(
     @CurrentUser() user: AuthenticatedRequest['user'],
@@ -23,7 +23,7 @@ export class AuditController {
     return this.audit.list(user.id, storeId, query, query);
   }
 
-  @Get('my-activity')
+  @Get('activity/my-activity')
   @ApiOperation({ summary: 'List the authenticated employee’s own store activity' })
   myActivity(
     @CurrentUser() user: AuthenticatedRequest['user'],
@@ -40,7 +40,17 @@ export class AuditController {
     });
   }
 
-  @Get(':activityId')
+  @Get('my-activity')
+  @ApiOperation({ summary: 'Alias for listing the authenticated employee’s own store activity' })
+  myActivityAlias(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Query() query: ActivityQueryDto,
+  ) {
+    return this.myActivity(user, storeId, query);
+  }
+
+  @Get('activity/:activityId')
   @ApiOperation({ summary: 'Get an audit event from the authorized store' })
   get(
     @CurrentUser() user: AuthenticatedRequest['user'],

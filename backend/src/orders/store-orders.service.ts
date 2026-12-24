@@ -899,6 +899,73 @@ export class StoreOrdersService {
     });
   }
 
+  async accept(
+    userId: string,
+    storeId: string,
+    orderId: string,
+    note?: string,
+  ) {
+    await this.authorize(userId, storeId, 'orders.accept');
+    const membership = await this.authorize(userId, storeId, 'orders.view');
+    const permissions = this.storeAuthorization.effectivePermissions(membership);
+    const orderSelect = orderDetailsFor(
+      permissions.has('customers.view_address'),
+      permissions.has('clients.read'),
+      permissions.has('transactions.view_refunds'),
+    );
+    return this.prisma.$transaction(async (tx) => {
+      const current = await tx.commande.findFirst({
+        where: { id: orderId, magasin_id: storeId },
+        select: { id: true, numero_commande: true, statut: true },
+      });
+      if (!current) throw new NotFoundException('Commande introuvable.');
+      if (current.statut === StatutCommande.CONFIRME) {
+        return tx.commande.findFirstOrThrow({
+          where: { id: current.id, magasin_id: storeId },
+          select: orderSelect,
+        });
+      }
+      if (!this.isAllowedTransition(current.statut, StatutCommande.CONFIRME)) {
+        throw new ConflictException(
+          `La commande ne peut pas être acceptée depuis le statut ${current.statut}.`,
+        );
+      }
+      const update = await tx.commande.updateMany({
+        where: { id: current.id, magasin_id: storeId, statut: current.statut },
+        data: { statut: StatutCommande.CONFIRME },
+      });
+      if (update.count !== 1) {
+        throw new ConflictException(
+          'Le statut de la commande a été modifié entre-temps. Rechargez la page et réessayez.',
+        );
+      }
+      await tx.historiqueStatutCommande.create({
+        data: {
+          commande_id: current.id,
+          statut_precedent: current.statut,
+          statut_suivant: StatutCommande.CONFIRME,
+          note: note?.trim() || 'Commande acceptée',
+          modifie_par_id: userId,
+        },
+      });
+      await this.audit.record(tx, {
+        storeId,
+        actorId: userId,
+        action: 'order.accepted',
+        entityType: 'order',
+        entityId: current.id,
+        description: `Commande ${current.numero_commande} acceptée`,
+        before: { status: current.statut },
+        after: { status: StatutCommande.CONFIRME },
+        reason: note?.trim() || undefined,
+      });
+      return tx.commande.findFirstOrThrow({
+        where: { id: current.id, magasin_id: storeId },
+        select: orderSelect,
+      });
+    });
+  }
+
   async updateStatus(
     userId: string,
     storeId: string,
