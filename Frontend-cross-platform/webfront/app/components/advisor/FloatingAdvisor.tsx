@@ -12,7 +12,7 @@ export default function FloatingAdvisor() {
       <div
         id="floating-advisor-panel"
         aria-hidden={!open}
-        className={`fixed bottom-[5.75rem] right-4 z-[70] w-[min(28rem,calc(100vw-2rem))] sm:bottom-24 sm:right-6 ${
+        className={`fixed bottom-[5.75rem] right-24 z-[70] w-[min(28rem,calc(100vw-7rem))] sm:bottom-24 sm:right-24 ${
           open ? "" : "hidden"
         }`}
       >
@@ -25,7 +25,7 @@ export default function FloatingAdvisor() {
         </div>
       </div>
 
-      <div className="fixed bottom-4 right-4 z-[71] flex items-center gap-3 sm:bottom-6 sm:right-6">
+      <div className="fixed bottom-4 right-24 z-[71] flex items-center gap-3 sm:bottom-6 sm:right-24">
         {!open && (
           <span className="rounded-full border border-line bg-background px-4 py-2 text-sm font-semibold text-foreground shadow-lg">
             besoin d&apos;aide ?

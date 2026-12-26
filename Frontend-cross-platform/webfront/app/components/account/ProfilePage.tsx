@@ -162,6 +162,42 @@ export default function ProfilePage() {
     isVendor &&
     store?.role === "PROPRIETAIRE" &&
     (store?.permissions.includes("shop.update") ?? false);
+  const profileSections = [
+    {
+      id: "personal" as const,
+      label: "Mes informations",
+      description: "Coordonnées et photo de profil",
+      Icon: UserRound,
+    },
+    ...(isVendor && store
+      ? [{
+          id: "lenses" as const,
+          label: "Options de verres",
+          description: "Tarifs et options de la boutique",
+          Icon: Glasses,
+        }]
+      : []),
+    {
+      id: "orders" as const,
+      label: "Mes commandes",
+      description: isVendor ? "Ventes de ma boutique" : "Suivi de mes achats",
+      Icon: PackageCheck,
+    },
+    ...(canCloseStore
+      ? [{
+          id: "close-store" as const,
+          label: "Fermer la boutique",
+          description: "Zone sensible",
+          Icon: ShieldAlert,
+        }]
+      : []),
+  ];
+  const profileSectionColumns =
+    profileSections.length === 4
+      ? "sm:grid-cols-2 lg:grid-cols-4"
+      : profileSections.length === 3
+        ? "sm:grid-cols-2 lg:grid-cols-3"
+        : "sm:grid-cols-2";
   const setField = (field: keyof typeof values, value: string) =>
     setValues((current) => ({ ...current, [field]: value }));
 

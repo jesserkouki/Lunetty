@@ -133,13 +133,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         setLoadedFor(storageKey);
         setError(null);
       } catch (loadError) {
-        setCartError({
-          storageKey,
-          message:
-            loadError instanceof Error
-              ? loadError.message
-              : "Impossible de charger le panier enregistré.",
-        });
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Impossible de charger le panier enregistré.",
+        );
       }
     };
     window.addEventListener("storage", syncCart);

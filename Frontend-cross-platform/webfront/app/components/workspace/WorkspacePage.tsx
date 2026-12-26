@@ -33,13 +33,10 @@ import { OpticianTransactions } from "../optician/OpticianTransactions";
 import { OpticianActivity } from "../optician/OpticianActivity";
 import { OpticianChats } from "../optician/OpticianChats";
 import { OpticianLocations } from "../optician/OpticianLocations";
-<<<<<<< HEAD
 import { StoreSettingsForm } from "../optician/StoreSettingsForm";
-=======
 import { OpticianPurchasing } from "../optician/OpticianPurchasing";
 import { OpticianInvoices } from "../optician/OpticianInvoices";
 import { OpticianAfterSales } from "../optician/OpticianAfterSales";
->>>>>>> origin/kouki3
 import { IconEyeglasses, IconPlus } from "../ui/Icons";
 type DataMap = Record<string, unknown>;
 
