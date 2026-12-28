@@ -112,16 +112,25 @@ export class OrdersService {
     });
     return {
       ...result,
-      articles: result.articles.map((item) => ({
-        ...item,
-        stock_disponible: item.variante_annonce
-          ? item.variante_annonce.stocks.reduce(
-              (sum, stock) =>
-                sum + stock.quantite_disponible - stock.quantite_reservee,
-              0,
+      articles: result.articles.map((item) => {
+        const listingVariant = item.variante_annonce;
+        if (!listingVariant) {
+          return { ...item, availability: 'DISPONIBLE' as const };
+        }
+        const { stocks, ...publicListingVariant } = listingVariant;
+        return {
+          ...item,
+          variante_annonce: publicListingVariant,
+          availability:
+            listingVariant.est_disponible &&
+            stocks.some(
+              (stock) =>
+                stock.quantite_disponible > stock.quantite_reservee,
             )
-          : null,
-      })),
+              ? ('DISPONIBLE' as const)
+              : ('RUPTURE' as const),
+        };
+      }),
     };
   }
 

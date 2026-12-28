@@ -45,6 +45,11 @@ export class CreateClientMagasinDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
+  identifiant_fiscal?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(80)
   numero_cnam?: string;
 

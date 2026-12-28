@@ -9,10 +9,12 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type PointerEvent,
   type TouchEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAuth as useAppAuth } from "@/lib/auth-context";
 import {
@@ -88,6 +90,10 @@ const INITIAL_HERO_IMAGE_STYLE: HeroImageStyle = {
   "--hero-offset-y": "0px",
 };
 
+const noopSubscribe = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
 export default function AuthModal({
   open,
   dark,
@@ -101,6 +107,11 @@ export default function AuthModal({
   onSuccess,
 }: Props) {
   const { resolvedTheme } = useTheme();
+  const isHydrated = useSyncExternalStore(
+    noopSubscribe,
+    getClientSnapshot,
+    getServerSnapshot,
+  );
   const reducedMotion = useReducedMotion();
   const clerk = useClerk();
   const { status: appAuthStatus, user: appUser, signOut: signOutApp } = useAppAuth();
@@ -153,6 +164,8 @@ export default function AuthModal({
     if (!open) return;
     const previousFocus = document.activeElement;
     const previousOverflow = document.body.style.overflow;
+    const previousDocumentOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
     const focusFrame = window.requestAnimationFrame(() => {
       const dialog = dialogRef.current;
@@ -163,6 +176,7 @@ export default function AuthModal({
     return () => {
       window.cancelAnimationFrame(focusFrame);
       document.body.style.overflow = previousOverflow;
+      document.documentElement.style.overflow = previousDocumentOverflow;
       if (previousFocus instanceof HTMLElement) previousFocus.focus();
     };
   }, [open]);
@@ -368,17 +382,25 @@ export default function AuthModal({
 
   const resetHeroPointer = () => setHeroImageStyle(INITIAL_HERO_IMAGE_STYLE);
 
-  return (
+  const modal = (
     <AnimatePresence>
       {open && (
         <motion.div
           key="auth-modal-backdrop"
-          className={`fixed inset-0 z-[100] flex items-end justify-center p-0 md:items-center md:p-5 ${styles.backdrop}`}
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "rgba(20,16,12,0.45)",
+            backdropFilter: "blur(12px)",
+            WebkitBackdropFilter: "blur(12px)",
+          }}
           data-lenis-prevent
           initial={reducedMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reducedMotion ? undefined : { opacity: 0 }}
-          transition={{ duration: reducedMotion ? 0 : 0.2 }}
+          transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeOut" }}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeIfIdle();
           }}
@@ -390,13 +412,13 @@ export default function AuthModal({
             aria-labelledby="auth-title"
             tabIndex={-1}
             data-lenis-prevent
-            className={`auth-modal-card relative flex h-[100dvh] w-full flex-col overflow-hidden border border-line bg-background text-foreground shadow-2xl md:h-auto md:max-h-[min(90dvh,820px)] md:max-w-5xl md:grid-cols-[0.88fr_1fr] md:grid-rows-[minmax(0,1fr)] md:rounded-[2rem] md:border md:grid ${
+            className={`auth-modal-card relative grid h-[min(600px,calc(100dvh-48px))] w-[min(880px,calc(100vw-32px))] grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[20px] border border-line bg-background text-foreground shadow-[0_24px_80px_-28px_rgba(36,31,25,0.45)] md:grid-cols-[40%_60%] ${
               isDark ? "dark" : ""
             }`}
-            initial={reducedMotion ? false : { y: 22, rotateX: -4, scale: 0.985 }}
-            animate={{ y: 0, rotateX: 0, scale: 1 }}
-            exit={reducedMotion ? undefined : { y: 14, opacity: 0, scale: 0.99 }}
-            transition={{ type: "spring", stiffness: 280, damping: 28 }}
+            initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reducedMotion ? undefined : { opacity: 0, y: 4, scale: 0.985 }}
+            transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeOut" }}
           >
             <div
               className="absolute inset-x-0 top-0 z-30 flex h-7 items-center justify-center md:hidden"
@@ -407,7 +429,7 @@ export default function AuthModal({
             </div>
 
             <aside
-              className="relative isolate hidden min-h-[620px] flex-col justify-between overflow-hidden rounded-l-[2rem] bg-[#1a1713] px-9 py-10 text-[#f5f0e7] md:flex"
+              className="relative isolate hidden min-h-0 flex-col justify-between overflow-hidden rounded-l-[20px] bg-[#1a1713] px-6 py-6 text-[#f5f0e7] md:flex lg:px-8 lg:py-8"
               onPointerMove={handleHeroPointerMove}
               onPointerLeave={resetHeroPointer}
             >
@@ -449,30 +471,30 @@ export default function AuthModal({
                 <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.25em] text-[#c6a674]">
                   Le style, sans compromis
                 </p>
-                <h2 className="max-w-sm font-serif text-4xl leading-[1.05]">
+                <h2 className="max-w-sm font-serif text-[1.75rem] leading-tight lg:text-[2rem]">
                   Essayez en un clic, adoptez pour toujours.
                 </h2>
-                <p className="mt-4 max-w-sm text-sm leading-relaxed text-white/70">
+                <p className="mt-3 max-w-sm text-xs leading-relaxed text-white/75 lg:text-sm">
                   Une sélection choisie, un essayage simple, votre regard.
                 </p>
               </div>
               <span aria-hidden="true" className="absolute -bottom-28 -right-20 h-72 w-72 rounded-full border border-[#c6a674]/15" />
             </aside>
 
+            <button
+              type="button"
+              onClick={closeIfIdle}
+              aria-label="Fermer la fenêtre de connexion"
+              className="absolute right-3 top-3 z-30 grid h-11 w-11 place-items-center rounded-full text-muted transition hover:bg-accent/10 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
+            >
+              <X size={20} />
+            </button>
+
             <section
               data-lenis-prevent
-              className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5 pb-8 pt-10 sm:px-9 sm:pt-12 md:px-10 md:py-10"
+              className={`${styles.formScroll} relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-4 pt-12 sm:px-7 md:px-8 md:py-6`}
             >
-              <button
-                type="button"
-                onClick={closeIfIdle}
-                aria-label="Fermer la fenêtre de connexion"
-                className="absolute right-4 top-8 z-20 grid h-10 w-10 place-items-center rounded-full text-muted transition hover:bg-accent/10 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent md:right-6 md:top-6"
-              >
-                <X size={19} />
-              </button>
-
-              <header className="mb-6 pr-12 md:mb-7 md:pr-10">
+              <header className="mb-4 pr-12">
                 {screen === "reset" ? (
                   <button
                     type="button"
@@ -485,7 +507,7 @@ export default function AuthModal({
                 <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.22em] text-accent">
                   Lunetty · L&apos;optique, autrement
                 </p>
-                <h1 id="auth-title" className="font-serif text-3xl font-medium italic tracking-tight text-foreground sm:text-4xl">
+                <h1 id="auth-title" className="font-serif text-[28px] font-medium italic leading-tight tracking-tight text-foreground">
                   {screen === "reset"
                     ? "Retrouver l’accès"
                     : mode === "signup"
@@ -511,11 +533,11 @@ export default function AuthModal({
                 />
               ) : (
                 <>
-                  <div className="mb-5">
+                  <div className="mb-3">
                     <AuthTabs mode={mode} onChange={changeMode} />
                   </div>
 
-                  <div id="auth-panel" role="tabpanel" aria-labelledby={`auth-tab-${mode}`} className="space-y-4">
+                  <div id="auth-panel" role="tabpanel" aria-labelledby={`auth-tab-${mode}`} className="space-y-3">
                     {mode === "login" ? (
                       <>
                         <SocialButtons
@@ -541,7 +563,7 @@ export default function AuthModal({
                       </>
                     ) : (
                       hasActiveSession ? (
-                        <section className="space-y-4" aria-labelledby="signup-session-title">
+                        <section className="space-y-3" aria-labelledby="signup-session-title">
                           <p id="signup-session-title" role="status" className="rounded-xl border border-line p-4 text-sm text-foreground">
                             Vous êtes déjà connecté. Déconnectez-vous pour créer un autre compte.
                           </p>
@@ -569,7 +591,7 @@ export default function AuthModal({
                   </div>
 
                   {mode === "signup" && error && (
-                    <p role="alert" className="mt-4 rounded-xl border border-red-700/20 bg-red-700/5 px-4 py-3 text-sm font-medium text-red-800 dark:text-red-300">
+                    <p role="alert" className="mt-3 rounded-xl border border-red-700/20 bg-red-700/5 px-4 py-3 text-sm font-medium text-red-800 dark:text-red-300">
                       {error}
                     </p>
                   )}
@@ -604,4 +626,5 @@ export default function AuthModal({
       )}
     </AnimatePresence>
   );
+  return isHydrated ? createPortal(modal, document.body) : null;
 }

@@ -133,7 +133,7 @@ export default function CameraCapture({ onCapture, onClose, onPickFile }: Props)
       role="dialog"
       aria-modal="true"
       aria-label="Prendre une photo"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-foreground/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className="flex w-full max-w-md flex-col overflow-hidden border border-line bg-background shadow-[0_24px_80px_-28px_rgba(36,31,25,0.42)]">
@@ -146,7 +146,7 @@ export default function CameraCapture({ onCapture, onClose, onPickFile }: Props)
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="grid h-9 w-9 place-items-center text-muted transition hover:bg-accent/10 hover:text-foreground"
+            className="grid h-11 w-11 place-items-center rounded-full text-muted transition hover:bg-accent/10 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           >
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M6 6l12 12M18 6 6 18" />
@@ -260,9 +260,6 @@ export default function CameraCapture({ onCapture, onClose, onPickFile }: Props)
             </>
           )}
 
-          <p className="text-center text-[11px] text-muted">
-            Votre photo n&apos;est pas conservée : elle sert uniquement à analyser la forme du visage.
-          </p>
         </div>
       </div>
     </div>

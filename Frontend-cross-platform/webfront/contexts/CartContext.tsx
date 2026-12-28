@@ -6,13 +6,17 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
 import type { Frame } from "@/app/lib/marketplace-types";
 import { useAuth } from "@/lib/auth-context";
-import { getSignInRedirectUrl } from "@/lib/auth-navigation";
-import { getCartStorageKey } from "@/lib/cart";
+import {
+  clearUserCart,
+  GUEST_CART_STORAGE_KEY,
+  userCartStorageKey,
+} from "@/lib/cart-storage";
 
 export type CartLine = {
   frame: Frame;
@@ -70,71 +74,70 @@ function readCart(storageKey: string): CartLine[] {
 }
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
-  const { user, status } = useAuth();
-  const router = useRouter();
-  const storageKey =
-    status === "authenticated" && user?.id
-      ? getCartStorageKey(user.id)
-      : null;
-  const [cart, setCart] = useState<{
-    storageKey: string;
-    items: CartLine[];
-  } | null>(null);
-  const [cartError, setCartError] = useState<{
-    storageKey: string;
-    message: string;
-  } | null>(null);
-  const error =
-    storageKey && cartError?.storageKey === storageKey
-      ? cartError.message
-      : null;
-  const items = useMemo(
-    () => (storageKey && cart?.storageKey === storageKey ? cart.items : []),
-    [cart, storageKey],
-  );
+  const { status, user } = useAuth();
+  const [items, setItems] = useState<CartLine[]>([]);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const authenticatedUserId = status === "authenticated" ? user?.id ?? null : null;
+  const storageKey = authenticatedUserId
+    ? userCartStorageKey(authenticatedUserId)
+    : GUEST_CART_STORAGE_KEY;
+  const previousAuthenticatedUserId = useRef<string | null>(null);
+  const visibleItems = loadedFor === storageKey ? items : [];
+  const itemCount = visibleItems.reduce((total, item) => total + item.quantity, 0);
 
   const persist = useCallback((nextItems: CartLine[]) => {
-    if (!storageKey) return;
     window.localStorage.setItem(storageKey, JSON.stringify(nextItems));
-    setCart({ storageKey, items: nextItems });
-    setCartError(null);
+    setItems(nextItems);
+    setLoadedFor(storageKey);
+    setError(null);
   }, [storageKey]);
 
   useEffect(() => {
-    if (!storageKey) return;
+    if (status === "loading") return;
+    if (authenticatedUserId) {
+      previousAuthenticatedUserId.current = authenticatedUserId;
+    } else if (previousAuthenticatedUserId.current) {
+      clearUserCart(window.localStorage, previousAuthenticatedUserId.current);
+      previousAuthenticatedUserId.current = null;
+      setItems([]);
+      setLoadedFor(null);
+      setError(null);
+      return;
+    }
 
     let active = true;
     void Promise.resolve().then(() => {
       try {
         const storedItems = readCart(storageKey);
         if (!active) return;
-        setCart({ storageKey, items: storedItems });
-        setCartError(null);
+        setItems(storedItems);
+        setLoadedFor(storageKey);
+        setError(null);
       } catch (loadError) {
         if (!active) return;
-        setCartError({
-          storageKey,
-          message:
-            loadError instanceof Error
-              ? loadError.message
-              : "Impossible de charger le panier enregistré.",
-        });
+        setItems([]);
+        setLoadedFor(null);
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Impossible de charger le panier enregistré.",
+        );
       }
     });
 
     const syncCart = (event: StorageEvent) => {
       if (event.key !== storageKey && event.key !== null) return;
       try {
-        setCart({ storageKey, items: readCart(storageKey) });
-        setCartError(null);
+        setItems(readCart(storageKey));
+        setLoadedFor(storageKey);
+        setError(null);
       } catch (loadError) {
-        setCartError({
-          storageKey,
-          message:
-            loadError instanceof Error
-              ? loadError.message
-              : "Impossible de charger le panier enregistré.",
-        });
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Impossible de charger le panier enregistré.",
+        );
       }
     };
     window.addEventListener("storage", syncCart);
@@ -142,18 +145,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       active = false;
       window.removeEventListener("storage", syncCart);
     };
-  }, [storageKey]);
+  }, [authenticatedUserId, status, storageKey]);
 
   const addItem = useCallback(
     (frame: Frame) => {
-      if (status === "loading") return false;
-      if (status !== "authenticated" || !user?.id) {
-        const returnTo = `${window.location.pathname}${window.location.search}`;
-        router.push(getSignInRedirectUrl(returnTo));
-        return false;
-      }
-      if (!storageKey) return false;
-
       const currentItems = readCart(storageKey);
       const existing = currentItems.find((item) => item.frame.id === frame.id);
       const nextItems = existing
@@ -166,12 +161,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       persist(nextItems);
       return true;
     },
-    [persist, router, status, storageKey, user?.id],
+    [persist, storageKey],
   );
 
   const setQuantity = useCallback(
     (frameId: string, quantity: number) => {
-      if (!storageKey) return;
       const currentItems = readCart(storageKey);
       const nextItems =
         quantity < 1
@@ -186,18 +180,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const removeItem = useCallback(
     (frameId: string) => {
-      if (!storageKey) return;
-      const currentItems = readCart(storageKey);
-      persist(currentItems.filter((item) => item.frame.id !== frameId));
+      persist(visibleItems.filter((item) => item.frame.id !== frameId));
     },
-    [persist, storageKey],
+    [persist, visibleItems],
   );
 
   const clearCart = useCallback(() => persist([]), [persist]);
-  const itemCount = items.reduce((total, item) => total + item.quantity, 0);
   const value = useMemo(
     () => ({
-      items,
+      items: visibleItems,
       itemCount,
       error,
       addItem,
@@ -205,7 +196,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       removeItem,
       clearCart,
     }),
-    [addItem, clearCart, error, itemCount, items, removeItem, setQuantity],
+    [addItem, clearCart, error, itemCount, removeItem, setQuantity, visibleItems],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

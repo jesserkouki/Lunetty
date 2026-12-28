@@ -92,6 +92,10 @@ export default function FrameDetailPage() {
   const handleViewerReady = useCallback(() => setReadyViewer(viewerOwner), [viewerOwner]);
   const handleAddToCart = () => {
     if (!frame) return;
+    if (frame.available === false) {
+      setActionStatus("Ce produit est en rupture de stock.");
+      return;
+    }
     try {
       if (!addItem(frame)) return;
       setActionStatus(`${frame.name} a été ajouté au panier.`);
@@ -105,6 +109,10 @@ export default function FrameDetailPage() {
   };
   const handleBuyNow = () => {
     if (!frame) return;
+    if (frame.available === false) {
+      setActionStatus("Ce produit est en rupture de stock.");
+      return;
+    }
     try {
       if (!addItem(frame)) return;
       router.push("/panier");
@@ -274,6 +282,9 @@ export default function FrameDetailPage() {
             <h1 className="mt-3 font-sans text-5xl sm:text-6xl">{frame.name}</h1>
             {typeof frame.rating === "number" && <p className="mt-4 text-sm text-stone-600 dark:text-stone-300">★ {frame.rating.toFixed(1)} · Sélection partenaire</p>}
             <p className="mt-6 text-2xl font-semibold">{formatPrice(frame.price, frame.currency)}</p>
+            <p className={`mt-2 text-sm font-semibold ${frame.available === false ? "text-red-600 dark:text-red-300" : "text-emerald-700 dark:text-emerald-300"}`}>
+              {frame.available === false ? "Rupture" : "Disponible"}
+            </p>
             {frame.originalPrice !== undefined && frame.originalPrice > frame.price && (
               <p className="mt-1 text-sm text-stone-500 line-through">
                 {formatPrice(frame.originalPrice, frame.currency)}
@@ -319,11 +330,12 @@ export default function FrameDetailPage() {
             <div className="mt-5 flex flex-wrap gap-3">
               <button
                 type="button"
+                disabled={frame.available === false}
                 onClick={handleAddToCart}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-stone-950 px-5 text-sm font-semibold text-[#f5f0e7] transition hover:bg-accent dark:bg-[#f5f0e7] dark:text-stone-950"
+                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-stone-950 px-5 text-sm font-semibold text-[#f5f0e7] transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#f5f0e7] dark:text-stone-950"
               >
                 <ShoppingCart aria-hidden="true" className="h-4 w-4" />
-                Ajouter au panier
+                {frame.available === false ? "Indisponible" : "Ajouter au panier"}
               </button>
               <button
                 type="button"

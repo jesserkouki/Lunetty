@@ -18,6 +18,13 @@ export class UpdateStockDto {
   @Min(0)
   seuil_reapprovisionnement?: number;
 
+  @ApiPropertyOptional({ minimum: 1, maximum: 730, nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(730)
+  duree_approvisionnement_lentilles_jours?: number | null;
+
   @ApiPropertyOptional({
     type: String,
     example: '120.000',

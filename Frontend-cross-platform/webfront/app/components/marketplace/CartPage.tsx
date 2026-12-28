@@ -19,6 +19,9 @@ export default function CartPage() {
     (total, item) => total + item.frame.price * item.quantity,
     0,
   );
+  const hasUnavailableItems = items.some(
+    ({ frame }) => frame.available === false,
+  );
 
   return (
     <section
@@ -107,10 +110,14 @@ export default function CartPage() {
                     <p className="mt-1 text-sm text-black/60">
                       {frame.storeName}
                     </p>
+                    <p className={`mt-1 text-sm font-semibold ${frame.available === false ? "text-red-700" : "text-emerald-700"}`}>
+                      {frame.available === false ? "Rupture" : "Disponible"}
+                    </p>
                     <p className="mt-3 font-semibold">{formatPrice(frame.price)}</p>
                     <div className="mt-4 flex items-center gap-2 sm:hidden">
                       <QuantityControl
                         quantity={quantity}
+                        disableIncrement={frame.available === false}
                         onChange={(next) => setQuantity(frame.id, next)}
                       />
                       <button
@@ -126,6 +133,7 @@ export default function CartPage() {
                   <div className="hidden items-center gap-3 sm:flex">
                     <QuantityControl
                       quantity={quantity}
+                      disableIncrement={frame.available === false}
                       onChange={(next) => setQuantity(frame.id, next)}
                     />
                     <button
@@ -147,16 +155,31 @@ export default function CartPage() {
                 <span>Sous-total</span>
                 <strong>{formatPrice(subtotal)}</strong>
               </div>
+              {hasUnavailableItems && (
+                <p className="mt-3 text-xs leading-5 text-red-700" role="status">
+                  Retirez les produits en rupture avant de poursuivre.
+                </p>
+              )}
               <p className="mt-3 text-xs leading-5 text-black/55">
                 Les frais de livraison et le paiement seront confirmés avec
                 le vendeur.
               </p>
-              <Link
-                href="/checkout"
-                className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#241f19] px-4 text-sm font-semibold text-white transition hover:bg-[#8b6a36]"
-              >
-                Continuer vers le formulaire
-              </Link>
+              {hasUnavailableItems ? (
+                <button
+                  type="button"
+                  disabled
+                  className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#241f19] px-4 text-sm font-semibold text-white opacity-50"
+                >
+                  Continuer vers le formulaire
+                </button>
+              ) : (
+                <Link
+                  href="/checkout"
+                  className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-full bg-[#241f19] px-4 text-sm font-semibold text-white transition hover:bg-[#8b6a36]"
+                >
+                  Continuer vers le formulaire
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={clearCart}
@@ -175,9 +198,11 @@ export default function CartPage() {
 function QuantityControl({
   quantity,
   onChange,
+  disableIncrement = false,
 }: {
   quantity: number;
   onChange: (quantity: number) => void;
+  disableIncrement?: boolean;
 }) {
   return (
     <div className="inline-flex h-10 items-center rounded-full border border-black/10">
@@ -192,9 +217,10 @@ function QuantityControl({
       <span className="min-w-6 text-center text-sm font-semibold">{quantity}</span>
       <button
         type="button"
+        disabled={disableIncrement}
         onClick={() => onChange(quantity + 1)}
         aria-label="Augmenter la quantité"
-        className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#f7f4ed]"
+        className="grid h-10 w-10 place-items-center rounded-full hover:bg-[#f7f4ed] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Plus aria-hidden="true" className="h-4 w-4" />
       </button>

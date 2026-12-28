@@ -18,7 +18,7 @@ export default function AuthCompletePage() {
   const router = useRouter();
   const { user, status, authError, signIn } = useAuth();
   const { user: clerkUser, isLoaded: clerkLoaded } = useUser();
-  const [signupRole, setSignupRole] = useState<SignupRole | null>(() => {
+  const [signupRole] = useState<SignupRole | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
       const storedRole = window.sessionStorage.getItem(PENDING_SIGNUP_ROLE_KEY);
@@ -27,6 +27,14 @@ export default function AuthCompletePage() {
       return null;
     }
   });
+  const shouldStartClientSignup =
+    !signupRole &&
+    status === 'guest' &&
+    clerkLoaded &&
+    Boolean(clerkUser) &&
+    Boolean(authError?.includes('Aucun compte Lunetty'));
+  const effectiveSignupRole =
+    signupRole ?? (shouldStartClientSignup ? 'client' : null);
 
   const googleProfile = useMemo<GoogleSignupProfile | null>(() => {
     const primaryEmail = clerkUser?.primaryEmailAddress;
@@ -45,7 +53,7 @@ export default function AuthCompletePage() {
   }, [clerkUser]);
 
   useEffect(() => {
-    if (signupRole || status === 'loading') return;
+    if (effectiveSignupRole || status === 'loading') return;
     if (status !== 'authenticated' || !user) return;
 
     const savedRedirect = safeInternalRedirect(
@@ -56,27 +64,24 @@ export default function AuthCompletePage() {
     router.replace(
       user.role === 'SUPER_ADMIN'
         ? '/admin'
-        : user.accountType === 'VENDEUR_PENDING' || user.accountType === 'VENDEUR_REJECTED'
+        : user.doit_changer_mot_de_passe
+          ? '/change-password'
+          : user.accountType === 'VENDEUR_PENDING' || user.accountType === 'VENDEUR_REJECTED'
           ? '/vendeur/en-attente'
           : savedRedirect ??
-            (user.accountType === 'VENDEUR' ? '/profile' : '/'),
+            (user.accountType === 'COLLABORATEUR'
+              ? '/employee/dashboard'
+              : user.accountType === 'VENDEUR'
+                ? '/profile'
+                : '/'),
     );
-  }, [router, signupRole, status, user]);
+  }, [effectiveSignupRole, router, status, user]);
 
   useEffect(() => {
-    if (
-      signupRole ||
-      status !== 'guest' ||
-      !clerkLoaded ||
-      !clerkUser ||
-      !authError?.includes('Aucun compte Lunetty')
-    ) {
-      return;
+    if (shouldStartClientSignup) {
+      window.sessionStorage.setItem(PENDING_SIGNUP_ROLE_KEY, 'client');
     }
-
-    window.sessionStorage.setItem(PENDING_SIGNUP_ROLE_KEY, 'client');
-    setSignupRole('client');
-  }, [authError, clerkLoaded, clerkUser, signupRole, status]);
+  }, [shouldStartClientSignup]);
 
   const completeGoogleSignup = (authUser: AuthUser, accountType: AccountType) => {
     signIn(authUser, accountType);
@@ -89,13 +94,17 @@ export default function AuthCompletePage() {
     router.replace(
       accountType === 'VENDEUR_PENDING' || accountType === 'VENDEUR_REJECTED'
         ? '/vendeur/en-attente'
+        : authUser.doit_changer_mot_de_passe
+          ? '/change-password'
         : accountType === 'VENDEUR'
           ? '/profile'
+          : accountType === 'COLLABORATEUR'
+            ? '/employee/dashboard'
           : savedRedirect ?? '/',
     );
   };
 
-  if (status === 'loading' || (signupRole && !clerkLoaded)) {
+  if (status === 'loading' || (effectiveSignupRole && !clerkLoaded)) {
     return (
       <main className="min-h-screen flex items-center justify-center">
         <p role="status">Finalisation de votre connexion…</p>
@@ -103,7 +112,7 @@ export default function AuthCompletePage() {
     );
   }
 
-  if (signupRole) {
+  if (effectiveSignupRole) {
     if (!googleProfile) {
       return (
         <main className="min-h-screen flex flex-col items-center justify-center gap-4 px-6 text-center">
@@ -123,7 +132,7 @@ export default function AuthCompletePage() {
         <AuthModal
           open
           initialMode="signup"
-          initialSignupRole={signupRole}
+          initialSignupRole={effectiveSignupRole}
           googleProfile={googleProfile}
           onClose={() => router.replace('/')}
           onSuccess={completeGoogleSignup}

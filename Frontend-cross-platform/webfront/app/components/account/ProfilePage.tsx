@@ -102,7 +102,7 @@ export default function ProfilePage() {
     }).catch((cause: unknown) => {
       if (active) setError(messageOf(cause));
     });
-    const ordersRequest = isVendor
+    const storeRequest = isVendor
       ? employeeService.me().then(async ({ stores }) => {
           if (!active) return;
           const membership = stores.find(
@@ -111,38 +111,29 @@ export default function ProfilePage() {
           if (!membership) return;
           setStore(membership);
           setLensOptionsLoading(true);
-          const storeOptionsRequest = storesService
-            .manage(membership.storeId)
-            .then((details) => {
-              if (!active) return;
-              setLensOptions(getLensOptionPrices(details.options_verres));
-              setLensOptionsError("");
-            })
-            .catch((cause: unknown) => {
-              if (active) setLensOptionsError(messageOf(cause));
-            })
-            .finally(() => {
-              if (active) setLensOptionsLoading(false);
-            });
-          const storeOrdersRequest = ordersService
-            .sellerProfileOrders(membership.storeId, 1)
-            .then((storeOrders) => {
-              if (active) setOrders(storeOrders);
-            })
-            .catch((cause: unknown) => {
-              if (active) setOrderError(messageOf(cause));
-            });
-          await Promise.all([storeOptionsRequest, storeOrdersRequest]);
+          try {
+            const details = await storesService.manage(membership.storeId);
+            if (!active) return;
+            setLensOptions(getLensOptionPrices(details.options_verres));
+            setLensOptionsError("");
+          } catch (cause: unknown) {
+            if (active) setLensOptionsError(messageOf(cause));
+          } finally {
+            if (active) setLensOptionsLoading(false);
+          }
         }).catch((cause: unknown) => {
-          if (active) setOrderError(messageOf(cause));
+          if (active) setLensOptionsError(messageOf(cause));
         })
+      : Promise.resolve();
+    const ordersRequest = isVendor
+      ? Promise.resolve()
       : ordersService.orders(1).then((customerOrders) => {
           if (active) setOrders(customerOrders);
         }).catch((cause: unknown) => {
           if (active) setOrderError(messageOf(cause));
         });
 
-    void Promise.all([profileRequest, ordersRequest]).finally(() => {
+    void Promise.all([profileRequest, storeRequest, ordersRequest]).finally(() => {
       if (active) setLoading(false);
     });
 
@@ -167,7 +158,10 @@ export default function ProfilePage() {
   const isVendor =
     user?.accountType === "VENDEUR" || user?.accountType === "OPTICIAN";
   const canCloseStore = isVendor && store?.role === "PROPRIETAIRE";
-  const canEditLensOptions = store?.permissions.includes("shop.update") ?? false;
+  const canEditLensOptions =
+    isVendor &&
+    store?.role === "PROPRIETAIRE" &&
+    (store?.permissions.includes("shop.update") ?? false);
   const profileSections = [
     {
       id: "personal" as const,
@@ -198,11 +192,12 @@ export default function ProfilePage() {
         }]
       : []),
   ];
-  const profileSectionColumns = profileSections.length === 4
-    ? "sm:grid-cols-2 lg:grid-cols-4"
-    : profileSections.length === 3
-      ? "sm:grid-cols-2 lg:grid-cols-3"
-      : "sm:grid-cols-2";
+  const profileSectionColumns =
+    profileSections.length === 4
+      ? "sm:grid-cols-2 lg:grid-cols-4"
+      : profileSections.length === 3
+        ? "sm:grid-cols-2 lg:grid-cols-3"
+        : "sm:grid-cols-2";
   const setField = (field: keyof typeof values, value: string) =>
     setValues((current) => ({ ...current, [field]: value }));
 
@@ -320,7 +315,7 @@ export default function ProfilePage() {
     try {
       await storesService.archive(store.storeId);
       portalAuth.setStoreId("");
-      router.replace("/optician/setup");
+      router.replace("/optician/dashboard");
     } catch (cause: unknown) {
       setCloseStoreError(messageOf(cause));
     } finally {
@@ -438,8 +433,14 @@ export default function ProfilePage() {
       <div className="mx-auto max-w-5xl">
         <header className="mb-8">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-lunetty-gold-dark">Mon compte</p>
-          <h1 className="mt-2 font-sans text-4xl font-semibold">Profil et commandes</h1>
-          <p className="mt-3 text-sm leading-6 text-lunetty-muted">Gérez vos informations personnelles et retrouvez vos commandes.</p>
+          <h1 className="mt-2 font-sans text-4xl font-semibold">
+            {isVendor ? "Mon profil" : "Profil et commandes"}
+          </h1>
+          <p className="mt-3 text-sm leading-6 text-lunetty-muted">
+            {isVendor
+              ? "Gérez vos informations personnelles et les options de verres de votre boutique."
+              : "Gérez vos informations personnelles et retrouvez vos commandes."}
+          </p>
         </header>
 
         <nav
@@ -614,6 +615,12 @@ export default function ProfilePage() {
             </div>
           </form>
         </section>
+
+        {isVendor && !store && lensOptionsError && (
+          <p role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
+            Impossible de charger les informations de la boutique : {lensOptionsError}
+          </p>
+        )}
 
         {isVendor && store && (
           <section
@@ -858,52 +865,42 @@ export default function ProfilePage() {
           </section>
         )}
 
-        <section
-          id="profile-panel-orders"
-          aria-labelledby="profile-heading-orders"
-          hidden={activeSection !== "orders"}
-          className="rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8"
-        >
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-lunetty-gold-dark">
-                {isVendor ? "Ventes de ma boutique" : "Achats"}
+        {!isVendor && (
+          <section className="mt-8 rounded-3xl border border-lunetty-line bg-lunetty-surface p-5 sm:p-8">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-lunetty-gold-dark">
+                  Achats
+                </p>
+                <h2 className="mt-2 font-sans text-2xl font-semibold">Mes commandes</h2>
+              </div>
+            </div>
+            {orderError && <p role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">{orderError}</p>}
+            {orders && orders.data.length > 0 ? (
+              <div className="mt-5 divide-y divide-lunetty-line">
+                {orders.data.map((order, index) => (
+                  <article key={valueOf(order.id) || String(index)} className="grid gap-2 py-4 sm:grid-cols-[1fr_auto] sm:items-center">
+                    <div>
+                      <h3 className="font-semibold">{valueOf(order.numero_commande) || "Commande"}</h3>
+                      <p className="mt-1 text-sm text-lunetty-muted">
+                        {dateLabel(order.passee_le ?? order.cree_le)}
+                        {Array.isArray(order.articles) ? ` · ${order.articles.length} article(s)` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 sm:justify-end">
+                      <span className="rounded-full bg-lunetty-cream px-3 py-1 text-xs font-semibold">{valueOf(order.statut) || "Statut indisponible"}</span>
+                      <strong className="text-sm">{valueOf(order.total_general)} {valueOf(order.devise)}</strong>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : !orderError && (
+              <p className="mt-5 rounded-2xl bg-lunetty-cream px-4 py-5 text-sm text-lunetty-muted">
+                Aucune commande pour le moment.
               </p>
-              <h2 id="profile-heading-orders" className="mt-2 font-sans text-2xl font-semibold">Mes commandes</h2>
-            </div>
-            {store && (
-              <Link href={`/opticiens/${encodeURIComponent(store.storeId)}`} className="text-sm font-semibold underline underline-offset-4">
-                {store.store.nom}
-              </Link>
             )}
-          </div>
-          {orderError && <p role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">{orderError}</p>}
-          {orders && orders.data.length > 0 ? (
-            <div className="mt-5 divide-y divide-lunetty-line">
-              {orders.data.map((order, index) => (
-                <article key={valueOf(order.id) || String(index)} className="grid gap-2 py-4 sm:grid-cols-[1fr_auto] sm:items-center">
-                  <div>
-                    <h3 className="font-semibold">{valueOf(order.numero_commande) || "Commande"}</h3>
-                    <p className="mt-1 text-sm text-lunetty-muted">
-                      {dateLabel(order.passee_le ?? order.cree_le)}
-                      {Array.isArray(order.articles) ? ` · ${order.articles.length} article(s)` : ""}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3 sm:justify-end">
-                    <span className="rounded-full bg-lunetty-cream px-3 py-1 text-xs font-semibold">{valueOf(order.statut) || "Statut indisponible"}</span>
-                    <strong className="text-sm">{valueOf(order.total_general)} {valueOf(order.devise)}</strong>
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : !orderError && (
-            <p className="mt-5 rounded-2xl bg-lunetty-cream px-4 py-5 text-sm text-lunetty-muted">
-              {isVendor && !store
-                ? "Aucune boutique active n’est associée à ce compte."
-                : "Aucune commande pour le moment."}
-            </p>
-          )}
-        </section>
+          </section>
+        )}
 
         {canCloseStore && store && (
           <section

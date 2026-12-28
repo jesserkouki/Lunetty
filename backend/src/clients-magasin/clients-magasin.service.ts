@@ -138,6 +138,7 @@ export class ClientsMagasinService {
         date_naissance: true,
         adresse_ligne: true,
         adresse_ville: true,
+        identifiant_fiscal: true,
         numero_cnam: true,
         mutuelle: true,
         notes: true,
@@ -241,6 +242,7 @@ export class ClientsMagasinService {
               : null,
             adresse_ligne: input.adresse_ligne?.trim() || null,
             adresse_ville: input.adresse_ville?.trim() || null,
+            identifiant_fiscal: input.identifiant_fiscal?.trim() || null,
             numero_cnam: input.numero_cnam?.trim() || null,
             mutuelle: input.mutuelle?.trim() || null,
             notes: input.notes?.trim() || null,
@@ -319,6 +321,9 @@ export class ClientsMagasinService {
         : {}),
       ...(input.adresse_ville !== undefined
         ? { adresse_ville: input.adresse_ville?.trim() || null }
+        : {}),
+      ...(input.identifiant_fiscal !== undefined
+        ? { identifiant_fiscal: input.identifiant_fiscal?.trim() || null }
         : {}),
       ...(input.numero_cnam !== undefined
         ? { numero_cnam: input.numero_cnam?.trim() || null }
@@ -558,9 +563,10 @@ export class ClientsMagasinService {
   }
 
   async listPrescriptions(userId: string, storeId: string, clientId: string) {
-    await this.authorize(userId, storeId, 'clients.read');
+    await this.authorizePrescriptionData(userId, storeId, 'clients.read');
     return this.prisma.$transaction(async (tx) => {
       const client = await this.findActiveClient(tx, storeId, clientId);
+      this.requireHealthDataConsent(client.consentement_donnees_le);
       const prescriptions = await tx.ordonnance.findMany({
         where: {
           client_magasin_id: clientId,
@@ -588,7 +594,7 @@ export class ClientsMagasinService {
     clientId: string,
     input: CreateClientPrescriptionDto,
   ) {
-    await this.authorize(userId, storeId, 'clients.write');
+    await this.authorizePrescriptionData(userId, storeId, 'clients.write');
     return this.prisma.$transaction(async (tx) => {
       const client = await this.findActiveClient(tx, storeId, clientId);
       this.requireHealthDataConsent(client.consentement_donnees_le);
@@ -627,7 +633,7 @@ export class ClientsMagasinService {
     prescriptionId: string,
     input: UpdateClientPrescriptionDto,
   ) {
-    await this.authorize(userId, storeId, 'clients.write');
+    await this.authorizePrescriptionData(userId, storeId, 'clients.write');
     return this.prisma.$transaction(async (tx) => {
       const client = await this.findActiveClient(tx, storeId, clientId);
       this.requireHealthDataConsent(client.consentement_donnees_le);
@@ -694,7 +700,7 @@ export class ClientsMagasinService {
     clientId: string,
     prescriptionId: string,
   ) {
-    await this.authorize(userId, storeId, 'clients.write');
+    await this.authorizePrescriptionData(userId, storeId, 'clients.write');
     return this.prisma.$transaction(async (tx) => {
       const client = await this.findActiveClient(tx, storeId, clientId);
       const prescription = await tx.ordonnance.findFirst({
@@ -1071,6 +1077,19 @@ export class ClientsMagasinService {
       userId,
       storeId,
       permission,
+    );
+  }
+
+  private async authorizePrescriptionData(
+    userId: string,
+    storeId: string,
+    permission: 'clients.read' | 'clients.write',
+  ) {
+    await this.authorize(userId, storeId, permission);
+    await this.storeAuthorization.requirePermission(
+      userId,
+      storeId,
+      'inventory.view_prescription_data',
     );
   }
 

@@ -51,7 +51,7 @@ export default function LoginForm({
   };
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-4">
+    <form onSubmit={submit} noValidate className="space-y-3">
       <FloatingInput
         id="auth-email"
         label="Adresse e-mail"
@@ -59,8 +59,13 @@ export default function LoginForm({
         inputMode="email"
         autoComplete="email"
         value={email}
-        onChange={setEmail}
-        onBlur={() => setEmailTouched(true)}
+        onChange={(value) => {
+          setEmail(value);
+          setEmailTouched(true);
+        }}
+        onBlur={() => {
+          if (email || emailTouched) setEmailTouched(true);
+        }}
         error={emailError}
         required
         maxLength={255}
@@ -82,9 +87,11 @@ export default function LoginForm({
               type="button"
               onClick={() => setShowPassword((visible) => !visible)}
               aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
-              className="grid h-9 w-9 place-items-center rounded-full text-muted transition hover:bg-accent/10 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+              title={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+              aria-pressed={showPassword}
+              className="grid h-11 w-11 place-items-center rounded-full text-muted transition hover:bg-accent/10 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
             >
-              {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+              {showPassword ? <EyeOff aria-hidden="true" size={20} /> : <Eye aria-hidden="true" size={20} />}
             </button>
           }
         />

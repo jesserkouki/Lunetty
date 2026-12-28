@@ -9,7 +9,9 @@ import {
   ModeInscription,
   PeriodeOffreVendeur,
   Prisma,
+  RoleMembre,
   RolePlateforme,
+  StatutAdhesion,
   StatutOffreVendeur,
 } from '@prisma/client';
 import { createHash } from 'node:crypto';
@@ -207,10 +209,13 @@ describe('SellerPlansService', () => {
     expect(prisma.offreVendeur.findMany).not.toHaveBeenCalled();
   });
 
-  it('lists active offers for authenticated sellers only', async () => {
+  it('lists active offers only for an active store owner', async () => {
     const prisma = {
-      utilisateur: {
-        findUnique: jest.fn().mockResolvedValue({ role: RolePlateforme.VENDEUR }),
+      membreMagasin: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({ id: 'owner-membership' })
+          .mockResolvedValueOnce(null),
       },
       offreVendeur: { findMany: jest.fn().mockResolvedValue([proOffer()]) },
     };
@@ -226,22 +231,32 @@ describe('SellerPlansService', () => {
       },
     ]);
 
-    prisma.utilisateur.findUnique.mockResolvedValue({
-      role: RolePlateforme.CLIENT,
-    });
     await expect(
-      service.availableOffers('client-id'),
+      service.availableOffers('employee-id'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.offreVendeur.findMany).toHaveBeenCalledTimes(1);
   });
 
   it('immediately updates a vendor plan and always enables glasses sales', async () => {
     const update = jest.fn().mockResolvedValue({});
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const transaction = {
+      utilisateur: { update },
+      membreMagasin: {
+        findMany: jest.fn().mockResolvedValue([{ magasin_id: 'store-id' }]),
+      },
+      magasin: { updateMany },
+    };
     const prisma = {
+      membreMagasin: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'owner-membership' }),
+      },
       utilisateur: {
         findUnique: jest.fn().mockResolvedValue({ role: RolePlateforme.VENDEUR }),
-        update,
       },
+      $transaction: jest.fn(
+        (callback: (tx: typeof transaction) => unknown) => callback(transaction),
+      ),
       offreVendeur: {
         findFirst: jest.fn().mockResolvedValue({
           ...proOffer(),
@@ -265,9 +280,28 @@ describe('SellerPlansService', () => {
         ai_assistant: false,
       },
     });
+    expect(transaction.membreMagasin.findMany).toHaveBeenCalledWith({
+      where: {
+        utilisateur_id: 'seller-id',
+        role: RoleMembre.PROPRIETAIRE,
+        statut: StatutAdhesion.ACTIVE,
+      },
+      select: { magasin_id: true },
+    });
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'seller-id' },
+        data: expect.objectContaining({
+          offre_vendeur_id: planId,
+          offre_vendeur_snapshot: expect.objectContaining({
+            features: expect.objectContaining({ glasses_sales: true }),
+          }),
+        }),
+      }),
+    );
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ['store-id'] } },
         data: expect.objectContaining({
           offre_vendeur_id: planId,
           offre_vendeur_snapshot: expect.objectContaining({
@@ -348,6 +382,9 @@ describe('SellerPlansService', () => {
       currency: 'DT',
     };
     const prisma = {
+      membreMagasin: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'owner-membership' }),
+      },
       utilisateur: {
         findUnique: jest.fn().mockResolvedValue({
           role: RolePlateforme.VENDEUR,
@@ -372,6 +409,113 @@ describe('SellerPlansService', () => {
       service.storeOffer('other-user', 'store-id'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.membreMagasin.findFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the offer snapshot attached to the store, not its owner user', async () => {
+    const snapshot = {
+      planId,
+      planName: 'Pro',
+      features: { stock_management: true },
+    };
+    const prisma = {
+      membreMagasin: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'membership-id',
+          role: RoleMembre.PROPRIETAIRE,
+        }),
+      },
+      magasin: {
+        findFirst: jest.fn().mockResolvedValue({
+          offre_vendeur_snapshot: snapshot,
+        }),
+      },
+    };
+    const service = new SellerPlansService(prisma as unknown as PrismaService);
+
+    await expect(service.storeOffer('member-id', 'store-id')).resolves.toEqual(
+      snapshot,
+    );
+    expect(prisma.magasin.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: 'store-id',
+          statut: 'ACTIVE',
+          supprime_le: null,
+        },
+        select: { offre_vendeur_snapshot: true },
+      }),
+    );
+  });
+
+  it('does not expose a store offer to an active collaborator', async () => {
+    const prisma = {
+      membreMagasin: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      magasin: { findFirst: jest.fn() },
+    };
+    const service = new SellerPlansService(prisma as unknown as PrismaService);
+
+    await expect(
+      service.storeOffer('employee-id', 'store-id'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.magasin.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('selects a store offer only for its active owner', async () => {
+    const update = jest.fn().mockResolvedValue({});
+    const prisma = {
+      membreMagasin: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'membership-id' }),
+      },
+      offreVendeur: {
+        findFirst: jest.fn().mockResolvedValue(proOffer()),
+      },
+      magasin: { update },
+    };
+    const service = new SellerPlansService(prisma as unknown as PrismaService);
+
+    await expect(
+      service.selectStoreOffer('owner-id', 'store-id', {
+        planId,
+        addonIds: [addonId],
+      }),
+    ).resolves.toMatchObject({
+      planName: 'Pro',
+      features: { stock_management: true, ai_assistant: true },
+    });
+    expect(prisma.membreMagasin.findFirst).toHaveBeenCalledWith({
+      where: {
+        utilisateur_id: 'owner-id',
+        magasin_id: 'store-id',
+        role: RoleMembre.PROPRIETAIRE,
+        statut: StatutAdhesion.ACTIVE,
+        magasin: {
+          is: { statut: 'ACTIVE', supprime_le: null },
+        },
+      },
+      select: { id: true },
+    });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'store-id' },
+        data: expect.objectContaining({
+          offre_vendeur_id: planId,
+          offre_vendeur_snapshot: expect.objectContaining({
+            features: expect.objectContaining({ ai_assistant: true }),
+          }),
+        }),
+      }),
+    );
+
+    prisma.membreMagasin.findFirst.mockResolvedValue(null);
+    await expect(
+      service.selectStoreOffer('employee-id', 'store-id', {
+        planId,
+        addonIds: [],
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.offreVendeur.findFirst).toHaveBeenCalledTimes(1);
   });
 
   it('validates server-side prices, periods, and case-insensitive plan names', async () => {

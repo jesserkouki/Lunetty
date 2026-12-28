@@ -46,12 +46,17 @@ describe('StoreListingsService', () => {
     );
   });
 
-  it('does not expose listings for archived products or inactive variants', async () => {
+  it('keeps unavailable active variants public without selecting stock data', async () => {
     const prisma = {
       magasin: { findFirst: jest.fn().mockResolvedValue({ id: 'store-id' }) },
       annonceMagasin: {
-        findMany: jest.fn().mockResolvedValue([]),
-        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'listing-id',
+            variantes: [{ id: 'variant-id', est_disponible: false }],
+          },
+        ]),
+        count: jest.fn().mockResolvedValue(1),
       },
       $transaction: jest.fn((operations: Promise<unknown>[]) =>
         Promise.all(operations),
@@ -63,12 +68,18 @@ describe('StoreListingsService', () => {
       { record: jest.fn() } as never,
     );
 
-    await service.listPublic('store-id', {
+    const result = await service.listPublic('store-id', {
       page: 1,
       limit: 20,
       skip: 0,
     });
 
+    expect(result.data).toEqual([
+      {
+        id: 'listing-id',
+        variantes: [{ id: 'variant-id', est_disponible: false }],
+      },
+    ]);
     expect(prisma.annonceMagasin.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -80,12 +91,16 @@ describe('StoreListingsService', () => {
         select: expect.objectContaining({
           variantes: expect.objectContaining({
             where: {
-              est_disponible: true,
               variante: { is: { est_actif: true } },
             },
+            select: expect.objectContaining({
+              est_disponible: true,
+            }),
           }),
         }),
       }),
     );
+    const select = prisma.annonceMagasin.findMany.mock.calls[0][0].select;
+    expect(select.variantes.select).not.toHaveProperty('stocks');
   });
 });

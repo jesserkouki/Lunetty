@@ -24,6 +24,7 @@ import {
   type PermissionDefinition,
   type PermissionPreset,
 } from "../../../services/employee.service";
+import { DashboardStockPermissionControls } from "./DashboardStockPermissionControls";
 import { ApiError } from "../../../services/api";
 
 type PermissionOverride = { code: string; allowed: boolean };
@@ -97,6 +98,12 @@ export function OpticianMembers({
   const permissionGroups = useMemo(() => {
     const groups = new Map<string, PermissionDefinition[]>();
     for (const permission of catalog?.permissions ?? []) {
+      if (
+        permission.module === "dashboard" ||
+        permission.module === "inventory" ||
+        permission.module === "shop" ||
+        permission.module === "employees"
+      ) continue;
       groups.set(permission.module, [
         ...(groups.get(permission.module) ?? []),
         permission,
@@ -317,11 +324,38 @@ export function OpticianMembers({
   }
 
   function togglePermission(code: string, checked: boolean) {
-    setSelectedPermissions((current) =>
-      checked
+    if (!checked && selectedPermissions.includes(code)) {
+      if (!window.confirm(`Retirer le droit « ${permissionLabel(code)} » ?`)) return;
+    }
+    setSelectedPermissions((current) => {
+      if (code === "dashboard.view" && !checked) {
+        return current.filter((value) => !value.startsWith("dashboard."));
+      }
+      if (code === "inventory.view" && !checked) {
+        return current.filter((value) =>
+          value !== "inventory.view" &&
+          ![
+            "inventory.adjust_stock",
+            "inventory.create",
+            "inventory.update",
+            "inventory.delete",
+            "inventory.view_purchase_prices",
+            "inventory.view_margins",
+            "inventory.manage_purchase_orders",
+            "inventory.view_prescription_data",
+          ].includes(value),
+        );
+      }
+      if (code === "dashboard.view_revenue" && !checked && current.includes("dashboard.view_finance")) {
+        return current;
+      }
+      if (code === "dashboard.view_finance" && checked) {
+        return [...new Set([...current, code, "dashboard.view_revenue"])].sort();
+      }
+      return checked
         ? [...new Set([...current, code])].sort()
-        : current.filter((value) => value !== code),
-    );
+        : current.filter((value) => value !== code);
+    });
     setPreset("custom");
     setCustomized(true);
   }
@@ -654,10 +688,10 @@ export function OpticianMembers({
                     </div>
                     <div className="employee-access-models" role="group" aria-label="Modèles d’accès">
                       {[
-                        { code: "read_only", label: "Lecture seule" },
-                        { code: "order_manager", label: "Vente et caisse" },
-                        { code: "stock_manager", label: "Gestion du stock" },
-                        { code: "custom", label: accessModelLabel("custom", customized) },
+                        { code: "read_only", label: "Lecture seule", description: "Consultation des commandes et du stock, sans modification." },
+                        { code: "order_manager", label: "Vente et caisse", description: "Gestion des commandes autorisée, avec consultation du stock." },
+                        { code: "stock_manager", label: "Gestion du stock", description: "Création et gestion du stock, avec consultations associées." },
+                        { code: "custom", label: accessModelLabel("custom", customized), description: "Sélection personnalisée des droits." },
                       ]
                         .filter((model) => model.code === "custom" || presets.some((item) => item.code === model.code))
                         .map((model) => (
@@ -668,12 +702,18 @@ export function OpticianMembers({
                             aria-pressed={preset === model.code}
                             onClick={() => selectAccessModel(model.code)}
                           >
-                            {model.label}
+                            <strong>{model.label}</strong>
+                            <small>{model.description}</small>
                           </button>
                         ))}
                     </div>
                     {catalog && (
-                      <div className="employee-permission-matrix-wrap">
+                      <>
+                        <DashboardStockPermissionControls
+                          selected={selectedPermissions}
+                          onToggle={togglePermission}
+                        />
+                        <div className="employee-permission-matrix-wrap">
                         <table className="employee-permission-matrix">
                           <thead>
                             <tr>
@@ -713,7 +753,7 @@ export function OpticianMembers({
                                   {(["view", "create", "update", "delete", "other"] as const).map((column) => (
                                     <td key={column}>
                                       {byColumn[column].map((permission) => (
-                                        <label className="employee-permission-check" key={permission.code}>
+                                        <label className="employee-permission-check" key={permission.code} title={permissionLabel(permission.code)}>
                                           <input
                                             type="checkbox"
                                             checked={selectedPermissions.includes(permission.code)}
@@ -734,6 +774,7 @@ export function OpticianMembers({
                           </tbody>
                         </table>
                       </div>
+                      </>
                     )}
                     <p className="employee-access-summary">{accessSummary(catalog, selectedPermissions)}</p>
                   </section>
@@ -1047,17 +1088,24 @@ function permissionLabel(code: string): string {
   const labels: Record<string, string> = {
     "dashboard.view": "Tableau de bord",
     "dashboard.view_financials": "Données financières",
+    "dashboard.view_orders": "Voir les commandes",
+    "dashboard.view_stock": "Voir le stock",
+    "dashboard.view_customers": "Voir les clients",
+    "dashboard.view_revenue": "Voir le chiffre d’affaires",
+    "dashboard.view_finance": "Voir remboursements, flux nets et marges",
     "inventory.view": "Stock",
     "inventory.create": "Articles",
     "inventory.update": "Articles",
     "inventory.adjust_stock": "Ajustement du stock",
     "inventory.view_history": "Historique",
     "inventory.manage_locations": "Emplacements",
-    "orders.view": "Commandes",
-    "orders.create": "Commandes",
-    "orders.accept": "Accepter",
-    "orders.update_status": "Statut",
-    "orders.cancel": "Annuler",
+    "inventory.manage_purchase_orders": "Gérer les commandes fournisseurs",
+    "inventory.view_prescription_data": "Voir les données d’ordonnance",
+    "orders.view": "Voir les commandes",
+    "orders.create": "Créer une commande",
+    "orders.accept": "Accepter une commande",
+    "orders.update_status": "Changer le statut d'une commande",
+    "orders.cancel": "Annuler une commande",
     "customers.view": "Clients",
     "customers.view_contact": "Coordonnées",
     "customers.view_order_history": "Historique client",
@@ -1073,14 +1121,22 @@ function permissionLabel(code: string): string {
     "transactions.record_payment": "Encaisser",
     "transactions.view_refunds": "Voir les remboursements",
     "transactions.create_refund": "Rembourser",
+    "invoices.view": "Voir les factures",
+    "invoices.issue": "Émettre les factures",
+    "invoices.create_credit_note": "Créer des avoirs",
     "shop.view": "Boutique",
     "shop.update": "Modifier",
     "shop.manage_products": "Produits",
     "activity.view_all": "Tout l’historique",
     "activity.view_own": "Ses activités",
     "appointments.view": "Rendez-vous",
-    "appointments.update": "Modifier",
-    "appointments.cancel": "Annuler",
+    "appointments.update": "Modifier un rendez-vous",
+    "appointments.cancel": "Annuler un rendez-vous",
+    "loyalty.view": "Voir la fidélité",
+    "loyalty.manage": "Gérer les règles de fidélité",
+    "after_sales.view": "Voir les rappels après-vente",
+    "after_sales.manage_consents": "Gérer les consentements après-vente",
+    "after_sales.manage": "Gérer les règles après-vente",
   };
   return labels[code] ?? code;
 }
@@ -1088,6 +1144,8 @@ function permissionLabel(code: string): string {
 function permissionIsSensitive(code: string): boolean {
   return (
     code === "dashboard.view_financials" ||
+    code.startsWith("loyalty.") ||
+    code.startsWith("after_sales.") ||
     code.startsWith("employees.") ||
     code.startsWith("activity.") ||
     code.startsWith("transactions.") ||

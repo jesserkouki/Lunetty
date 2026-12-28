@@ -12,11 +12,15 @@ import {
 interface OpticianAppointmentsProps {
   appointmentsData: unknown;
   storeId?: string;
+  canUpdate?: boolean;
+  canCancel?: boolean;
   onUpdateStatus: (appointmentId: string, status: string) => Promise<void>;
 }
 
 export function OpticianAppointments({
   appointmentsData,
+  canUpdate = true,
+  canCancel = true,
   onUpdateStatus,
 }: OpticianAppointmentsProps) {
   const [filterStatus, setFilterStatus] = useState<string>("");
@@ -140,8 +144,8 @@ export function OpticianAppointments({
                       ) : null}
                     </div>
 
-                    <div className="opt-appointment-actions">
-                      {apt.statut !== "CONFIRME" && apt.statut !== "TERMINE" && (
+                    {(canUpdate || canCancel) && <div className="opt-appointment-actions">
+                      {canUpdate && apt.statut !== "CONFIRME" && apt.statut !== "TERMINE" && (
                         <button
                           className="button primary small"
                           disabled={isPending}
@@ -151,7 +155,7 @@ export function OpticianAppointments({
                           <IconCheck height={12} width={12} /> Confirmer
                         </button>
                       )}
-                      {apt.statut !== "TERMINE" && (
+                      {canUpdate && apt.statut !== "TERMINE" && (
                         <button
                           className="button secondary small"
                           disabled={isPending}
@@ -161,7 +165,7 @@ export function OpticianAppointments({
                           Marquer Honoré
                         </button>
                       )}
-                      {apt.statut !== "ABSENT" && apt.statut !== "TERMINE" && (
+                      {canUpdate && apt.statut !== "ABSENT" && apt.statut !== "TERMINE" && (
                         <button
                           className="button secondary small"
                           disabled={isPending}
@@ -171,7 +175,7 @@ export function OpticianAppointments({
                           Absent
                         </button>
                       )}
-                      {apt.statut !== "ANNULE" && apt.statut !== "TERMINE" && (
+                      {canCancel && apt.statut !== "ANNULE" && apt.statut !== "TERMINE" && (
                         <button
                           className="button danger small"
                           disabled={isPending}
@@ -185,7 +189,7 @@ export function OpticianAppointments({
                           Annuler
                         </button>
                       )}
-                    </div>
+                    </div>}
                   </div>
                 );
               })}

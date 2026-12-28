@@ -33,7 +33,7 @@ export function useMarketplaceData() {
       const data = await loadMarketplaceData();
       setState({ ...data, isDemo: false, loading: false });
     } catch (cause: unknown) {
-      console.error("Impossible de charger le catalogue marketplace.", cause);
+      console.warn("Impossible de charger le catalogue marketplace.", cause);
       setState({
         frames: DEMO_FRAMES,
         stores: DEMO_STORES,

@@ -19,8 +19,10 @@ import { socialService } from "../../../services/social.service";
 import { storesService } from "../../../services/stores.service";
 import { usersService } from "../../../services/users.service";
 import { backofficeService } from "../../../services/backoffice.service";
+import { invoicingService } from "../../../services/invoicing.service";
 import { employeeService } from "../../../services/employee.service";
 import { ApiError } from "../../../services/api";
+import { canAccessStoreSetup } from "@/lib/store-navigation";
 import { OpticianDashboard } from "../optician/OpticianDashboard";
 import { OpticianOrders } from "../optician/OpticianOrders";
 import { OpticianInventory } from "../optician/OpticianInventory";
@@ -32,6 +34,9 @@ import { OpticianActivity } from "../optician/OpticianActivity";
 import { OpticianChats } from "../optician/OpticianChats";
 import { OpticianLocations } from "../optician/OpticianLocations";
 import { StoreSettingsForm } from "../optician/StoreSettingsForm";
+import { OpticianPurchasing } from "../optician/OpticianPurchasing";
+import { OpticianInvoices } from "../optician/OpticianInvoices";
+import { OpticianAfterSales } from "../optician/OpticianAfterSales";
 import { IconEyeglasses, IconPlus } from "../ui/Icons";
 type DataMap = Record<string, unknown>;
 
@@ -39,12 +44,15 @@ const opticianSectionTitles: Record<string, string> = {
   dashboard: "Tableau de bord de la boutique",
   orders: "Gestion des commandes",
   inventory: "Inventaire & Mouvements de stock",
+  purchasing: "Fournisseurs & commandes d’achat",
   appointments: "Agenda des rendez-vous",
   customers: "Fichier clientèle",
   members: "Équipe & Collaborateurs",
   locations: "Emplacements de stock",
   transactions: "Transactions et paiements",
   activity: "Journal d'audit & Traçabilité",
+  invoices: "Facturation du comptoir",
+  "after-sales": "Fidélité & rappels après-vente",
   setup: "Création d'une boutique",
   chats: "Messages clients",
 };
@@ -76,7 +84,12 @@ const sectionTitles: Record<string, string> = {
 };
 
 const addressFields: Field[] = [
-  { name: "type", label: "Type d’adresse", type: "select", options: ["DOMICILE", "FACTURATION", "LIVRAISON", "AUTRE"] },
+  {
+    name: "type",
+    label: "Type d’adresse",
+    type: "select",
+    options: ["DOMICILE", "FACTURATION", "LIVRAISON", "AUTRE"],
+  },
   { name: "libelle", label: "Libellé" },
   { name: "nom_destinataire", label: "Destinataire" },
   { name: "telephone", label: "Téléphone" },
@@ -104,24 +117,38 @@ export function WorkspacePage({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const loadOrderClientPrescriptions = useCallback(
+    (clientId: string) =>
+      clientsService.storePrescriptions(auth.storeId, clientId),
+    [auth.storeId],
+  );
+  const loadPrescriptionWarningSettings = useCallback(
+    () => backofficeService.prescriptionWarningSettings(auth.storeId),
+    [auth.storeId],
+  );
+  const savePrescriptionWarningSettings = useCallback(
+    (months: number) =>
+      backofficeService.updatePrescriptionWarningSettings(auth.storeId, months),
+    [auth.storeId],
+  );
   const inventoryStatusParam = searchParams.get("etat");
   const inventoryStatus =
     inventoryStatusParam === "STOCK_BAS" || inventoryStatusParam === "RUPTURE"
       ? inventoryStatusParam
       : undefined;
   const orderTypeParam = searchParams.get("type");
-  const orderView = orderTypeParam === "payees" || searchParams.get("payees") === "1"
-    ? "paid"
-    : orderTypeParam === "a_preparer" || searchParams.get("a_preparer") === "1"
-      ? "preparing"
-      : "";
+  const orderView =
+    orderTypeParam === "payees" || searchParams.get("payees") === "1"
+      ? "paid"
+      : orderTypeParam === "a_preparer" ||
+          searchParams.get("a_preparer") === "1"
+        ? "preparing"
+        : "";
   const refundsOnly = searchParams.get("remboursements") === "1" ? "1" : "";
   const isClientPortal = portal === "client";
   const hasEspacePro =
     auth.user?.offre_vendeur_snapshot?.features.stock_management === true;
-  const requiresEspacePro =
-    portal === "optician" &&
-    !hasEspacePro;
+  const requiresEspacePro = portal === "optician" && !hasEspacePro;
   const [data, setData] = useState<DataMap>({});
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
@@ -137,6 +164,10 @@ export function WorkspacePage({
   const [editAddressId, setEditAddressId] = useState("");
   const [dashboardRange, setDashboardRange] = useState("30d");
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [setupAccess, setSetupAccess] = useState<
+    "not-applicable" | "checking" | "allowed" | "blocked" | "error"
+  >(section === "setup" ? "checking" : "not-applicable");
+  const [setupAccessError, setSetupAccessError] = useState("");
   const todayLabel = useMemo(
     () =>
       new Intl.DateTimeFormat("fr-FR", {
@@ -163,7 +194,10 @@ export function WorkspacePage({
     actorId: "",
     action: "",
     entityType: "",
-    from: (searchParams.get("du") ?? searchParams.get("from") ?? "").slice(0, 10),
+    from: (searchParams.get("du") ?? searchParams.get("from") ?? "").slice(
+      0,
+      10,
+    ),
     to: (searchParams.get("au") ?? searchParams.get("to") ?? "").slice(0, 10),
     paidOnly: "",
     preparingOnly: "",
@@ -186,12 +220,82 @@ export function WorkspacePage({
               orderView === "preparing" ? "1" : backofficeFilters.preparingOnly,
           }
         : {}),
-      ...(section === "transactions" && refundsOnly
-        ? { refundsOnly }
-        : {}),
+      ...(section === "transactions" && refundsOnly ? { refundsOnly } : {}),
     }),
     [backofficeFilters, orderView, refundsOnly, section],
   );
+
+  useEffect(() => {
+    let active = true;
+
+    const checkSetupAccess = async () => {
+      if (!active) return;
+      if (portal !== "optician" || section !== "setup") {
+        setSetupAccess("not-applicable");
+        setSetupAccessError("");
+        return;
+      }
+      if (auth.loading) {
+        setSetupAccess("checking");
+        return;
+      }
+
+      const accountType = auth.user?.accountType;
+      if (!auth.user) {
+        setSetupAccess("blocked");
+        router.replace("/sign-in");
+        return;
+      }
+      if (!canAccessStoreSetup(accountType, [])) {
+        setSetupAccess("blocked");
+        const destination =
+          accountType === "COLLABORATEUR"
+            ? "/employee/dashboard"
+            : accountType === "CLIENT"
+              ? "/client/dashboard"
+              : "/optician/dashboard";
+        router.replace(destination);
+        return;
+      }
+
+      setSetupAccess("checking");
+      setSetupAccessError("");
+      try {
+        const { stores } = await storesService.owned();
+        if (!active) return;
+        if (canAccessStoreSetup(accountType, stores)) {
+          setSetupAccess("allowed");
+          return;
+        }
+        const activeOwnedStore = stores.find(
+          (store) => store.status === "ACTIVE" && store.deletedAt === null,
+        );
+        auth.setStoreId(activeOwnedStore?.storeId ?? "");
+        setSetupAccess("blocked");
+        router.replace("/optician/dashboard");
+      } catch (cause: unknown) {
+        if (!active) return;
+        setSetupAccessError(
+          cause instanceof Error
+            ? cause.message
+            : "Impossible de vérifier les boutiques de votre compte.",
+        );
+        setSetupAccess("error");
+      }
+    };
+
+    void Promise.resolve().then(checkSetupAccess);
+    return () => {
+      active = false;
+    };
+  }, [
+    auth.loading,
+    auth.setStoreId,
+    auth.user?.accountType,
+    portal,
+    router,
+    section,
+  ]);
 
   const loadData = useCallback(async () => {
     if (portal === "optician" && section === "orders") {
@@ -226,9 +330,11 @@ export function WorkspacePage({
             ]);
             setData({
               user: user.status === "fulfilled" ? user.value : null,
-              userError: user.status === "rejected" ? messageOf(user.reason) : "",
+              userError:
+                user.status === "rejected" ? messageOf(user.reason) : "",
               client: client.status === "fulfilled" ? client.value : null,
-              clientError: client.status === "rejected" ? messageOf(client.reason) : "",
+              clientError:
+                client.status === "rejected" ? messageOf(client.reason) : "",
             });
             break;
           }
@@ -252,7 +358,13 @@ export function WorkspacePage({
               ]);
               setData({ products: [product, variants], reviews });
             } else {
-              setData({ products: await productsService.list(page, productFilters.q, productFilters.type) });
+              setData({
+                products: await productsService.list(
+                  page,
+                  productFilters.q,
+                  productFilters.type,
+                ),
+              });
             }
             break;
           case "following": {
@@ -274,7 +386,10 @@ export function WorkspacePage({
             setData({ orders: await ordersService.orders(page) });
             break;
           case "social":
-            setData({ feed: await socialService.feed(page), ownPosts: await socialService.myPosts(page) });
+            setData({
+              feed: await socialService.feed(page),
+              ownPosts: await socialService.myPosts(page),
+            });
             break;
           case "appointments":
             setData({ appointments: await featuresService.appointments(page) });
@@ -306,9 +421,13 @@ export function WorkspacePage({
             ]);
             setData({
               policy: policy.status === "fulfilled" ? policy.value : null,
-              policyError: policy.status === "rejected" ? messageOf(policy.reason) : "",
+              policyError:
+                policy.status === "rejected" ? messageOf(policy.reason) : "",
               sessions: sessions.status === "fulfilled" ? sessions.value : null,
-              sessionsError: sessions.status === "rejected" ? messageOf(sessions.reason) : "",
+              sessionsError:
+                sessions.status === "rejected"
+                  ? messageOf(sessions.reason)
+                  : "",
             });
             break;
           }
@@ -320,36 +439,45 @@ export function WorkspacePage({
         switch (section) {
           case "dashboard": {
             if (!storeId) break;
-            const [sellerDashboard, store, locations] = await Promise.allSettled([
-              storesService.sellerDashboard(
-                storeId,
-                dashboardRange === "7d"
-                  ? "7j"
-                  : dashboardRange === "30d"
-                    ? "30j"
-                    : dashboardRange === "90d"
-                      ? "90j"
-                      : "12m",
-              ),
-              storesService.manage(storeId),
-              storesService.locations(storeId),
-            ]);
+            const [sellerDashboard, store, locations] =
+              await Promise.allSettled([
+                storesService.sellerDashboard(
+                  storeId,
+                  dashboardRange === "7d"
+                    ? "7j"
+                    : dashboardRange === "30d"
+                      ? "30j"
+                      : dashboardRange === "90d"
+                        ? "90j"
+                        : "12m",
+                ),
+                storesService.manage(storeId),
+                storesService.locations(storeId),
+              ]);
             setData({
               sellerDashboard:
-                sellerDashboard.status === "fulfilled" ? sellerDashboard.value : null,
+                sellerDashboard.status === "fulfilled"
+                  ? sellerDashboard.value
+                  : null,
               sellerDashboardError:
                 sellerDashboard.status === "rejected"
                   ? messageOf(sellerDashboard.reason)
                   : "",
               store: store.status === "fulfilled" ? store.value : null,
-              storeError: store.status === "rejected" ? messageOf(store.reason) : "",
-              locations: locations.status === "fulfilled" ? locations.value : null,
-              locationsError: locations.status === "rejected" ? messageOf(locations.reason) : "",
+              storeError:
+                store.status === "rejected" ? messageOf(store.reason) : "",
+              locations:
+                locations.status === "fulfilled" ? locations.value : null,
+              locationsError:
+                locations.status === "rejected"
+                  ? messageOf(locations.reason)
+                  : "",
             });
             break;
           }
           case "members":
-            if (storeId) setData({ members: await storesService.members(storeId, page) });
+            if (storeId)
+              setData({ members: await storesService.members(storeId, page) });
             break;
           case "locations":
             if (storeId) {
@@ -369,22 +497,42 @@ export function WorkspacePage({
             setData({ locations, locationTypes });
             break;
           }
+          case "purchasing":
+            break;
           case "appointments":
-            if (storeId) setData({ appointments: await storesService.appointments(storeId, page) });
+            if (storeId)
+              setData({
+                appointments: await storesService.appointments(storeId, page),
+              });
             break;
           case "customers":
             if (storeId) {
               setData({
                 customers: resourceId
                   ? await clientsService.storeDetail(storeId, resourceId)
-                  : await clientsService.storeList(storeId, page, clientFilters),
+                  : await clientsService.storeList(
+                      storeId,
+                      page,
+                      clientFilters,
+                    ),
               });
             }
             break;
           case "orders":
             if (storeId) {
               if (resourceId) {
-                setData({ orderDetail: await backofficeService.order(storeId, resourceId) });
+                const [orderDetail, invoiceDetail] = await Promise.allSettled([
+                  backofficeService.order(storeId, resourceId),
+                  invoicingService.invoiceForOrder(storeId, resourceId),
+                ]);
+                if (orderDetail.status === "rejected") throw orderDetail.reason;
+                setData({
+                  orderDetail: orderDetail.value,
+                  invoiceDetail:
+                    invoiceDetail.status === "fulfilled"
+                      ? invoiceDetail.value
+                      : null,
+                });
               } else {
                 setData({
                   orders: await backofficeService.orders(
@@ -395,6 +543,22 @@ export function WorkspacePage({
                   ),
                 });
               }
+            }
+            break;
+          case "invoices":
+            if (storeId) {
+              const isOwner = auth.user?.accountType !== "COLLABORATEUR";
+              const [invoices, billingProfile, issuableOrders] =
+                await Promise.all([
+                  invoicingService.invoices(storeId),
+                  isOwner
+                    ? invoicingService.billingProfile(storeId)
+                    : Promise.resolve(null),
+                  isOwner
+                    ? invoicingService.ordersAwaitingIssue(storeId)
+                    : Promise.resolve(null),
+                ]);
+              setData({ invoices, billingProfile, issuableOrders });
             }
             break;
           case "transactions":
@@ -476,7 +640,17 @@ export function WorkspacePage({
         orderRequestController.current?.abort();
       }
     };
-  }, [auth.loading, auth.portal, auth.user, loadData, portal, requiresEspacePro, router, section, version]);
+  }, [
+    auth.loading,
+    auth.portal,
+    auth.user,
+    loadData,
+    portal,
+    requiresEspacePro,
+    router,
+    section,
+    version,
+  ]);
 
   useEffect(() => {
     if (portal !== "optician" || section !== "dashboard") return;
@@ -488,51 +662,62 @@ export function WorkspacePage({
   }, [portal, section]);
 
   useEffect(() => {
-    if (portal !== "optician" || section !== "orders") return;
-    const params = new URLSearchParams(searchParams.toString());
-    const typeParam = params.get("type");
-    const type =
-      typeParam === "payees" || typeParam === "a_preparer"
-        ? typeParam
-        : params.get("payees") === "1"
-          ? "payees"
-          : params.get("a_preparer") === "1"
-            ? "a_preparer"
-            : "";
-    const validStatuses = new Set([
-      "EN_ATTENTE_PAIEMENT",
-      "PAYE",
-      "CONFIRME",
-      "EN_TRAITEMENT",
-      "PRET_A_RETIRER",
-      "EXPEDIE",
-      "TERMINE",
-      "ANNULE",
-      "REMBOURSE",
-      "PARTIELLEMENT_REMBOURSE",
-    ]);
-    const nextFilters = {
-      search: params.get("q") ?? params.get("search") ?? "",
-      status: validStatuses.has(params.get("status") ?? "")
-        ? params.get("status") ?? ""
-        : "",
-      type,
-      tri: params.get("tri") === "date" ? "date" : params.get("tri") === "pertinence" ? "pertinence" : "",
-      from: (params.get("du") ?? params.get("from") ?? "").slice(0, 10),
-      to: (params.get("au") ?? params.get("to") ?? "").slice(0, 10),
-      paidOnly: type === "payees" ? "1" : "",
-      preparingOnly: type === "a_preparer" ? "1" : "",
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active || portal !== "optician" || section !== "orders") return;
+      const params = new URLSearchParams(searchParams.toString());
+      const typeParam = params.get("type");
+      const type =
+        typeParam === "payees" || typeParam === "a_preparer"
+          ? typeParam
+          : params.get("payees") === "1"
+            ? "payees"
+            : params.get("a_preparer") === "1"
+              ? "a_preparer"
+              : "";
+      const validStatuses = new Set([
+        "EN_ATTENTE_PAIEMENT",
+        "PAYE",
+        "CONFIRME",
+        "EN_TRAITEMENT",
+        "PRET_A_RETIRER",
+        "EXPEDIE",
+        "TERMINE",
+        "ANNULE",
+        "REMBOURSE",
+        "PARTIELLEMENT_REMBOURSE",
+      ]);
+      const nextFilters = {
+        search: params.get("q") ?? params.get("search") ?? "",
+        status: validStatuses.has(params.get("status") ?? "")
+          ? (params.get("status") ?? "")
+          : "",
+        type,
+        tri:
+          params.get("tri") === "date"
+            ? "date"
+            : params.get("tri") === "pertinence"
+              ? "pertinence"
+              : "",
+        from: (params.get("du") ?? params.get("from") ?? "").slice(0, 10),
+        to: (params.get("au") ?? params.get("to") ?? "").slice(0, 10),
+        paidOnly: type === "payees" ? "1" : "",
+        preparingOnly: type === "a_preparer" ? "1" : "",
+      };
+      setBackofficeFilters((current) =>
+        Object.entries(nextFilters).every(
+          ([key, value]) => current[key as keyof typeof current] === value,
+        )
+          ? current
+          : { ...current, ...nextFilters },
+      );
+      const nextPage = Number(params.get("page"));
+      if (Number.isInteger(nextPage) && nextPage > 0) setPage(nextPage);
+      else setPage(1);
+    });
+    return () => {
+      active = false;
     };
-    // Browser back/forward navigation is external state that must be reflected in the filters.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setBackofficeFilters((current) =>
-      Object.entries(nextFilters).every(([key, value]) => current[key as keyof typeof current] === value)
-        ? current
-        : { ...current, ...nextFilters },
-    );
-    const nextPage = Number(params.get("page"));
-    if (Number.isInteger(nextPage) && nextPage > 0) setPage(nextPage);
-    else setPage(1);
   }, [portal, searchParams, section]);
 
   const handleOrderFilterChange = useCallback(
@@ -593,20 +778,23 @@ export function WorkspacePage({
     [pathname, portal, router, searchParams, section],
   );
 
-  const run = useCallback(async (operation: () => Promise<unknown>, success: string) => {
-    setPending(true);
-    setError("");
-    setNotice("");
-    try {
-      await operation();
-      setNotice(success);
-      setVersion((previous) => previous + 1);
-    } catch (reason) {
-      setPending(false);
-      setError(messageOf(reason));
-      throw reason;
-    }
-  }, []);
+  const run = useCallback(
+    async (operation: () => Promise<unknown>, success: string) => {
+      setPending(true);
+      setError("");
+      setNotice("");
+      try {
+        await operation();
+        setNotice(success);
+        setVersion((previous) => previous + 1);
+      } catch (reason) {
+        setPending(false);
+        setError(messageOf(reason));
+        throw reason;
+      }
+    },
+    [],
+  );
   const runReturning = useCallback(
     async (operation: () => Promise<unknown>, success: string) => {
       setPending(true);
@@ -644,52 +832,77 @@ export function WorkspacePage({
     [],
   );
   const readStockFrameImage = useCallback(
-    (imageId: string) =>
-      inventoryService.readFrameImage(auth.storeId, imageId),
+    (imageId: string) => inventoryService.readFrameImage(auth.storeId, imageId),
     [auth.storeId],
   );
 
-  const title = useMemo(
-    () => {
-      if (portal === "optician") {
-        return opticianSectionTitles[section] ?? (resourceId ? `Détails #${resourceId.slice(0, 8)}` : "Atelier optique");
-      }
-      return sectionTitles[section] ?? (resourceId ? `Détails ${section}` : "Lunetty");
-    },
-    [portal, resourceId, section],
+  const title = useMemo(() => {
+    if (portal === "optician") {
+      return (
+        opticianSectionTitles[section] ??
+        (resourceId ? `Détails #${resourceId.slice(0, 8)}` : "Atelier optique")
+      );
+    }
+    return (
+      sectionTitles[section] ?? (resourceId ? `Détails ${section}` : "Lunetty")
+    );
+  }, [portal, resourceId, section]);
+  const pagedValue = getPaginatedValue(
+    portal,
+    section,
+    data,
+    Boolean(resourceId),
   );
-  const pagedValue = getPaginatedValue(portal, section, data, Boolean(resourceId));
   const pagination = getPagination(pagedValue);
-  const sellerDashboard = data.sellerDashboard as Record<string, unknown> | undefined;
-  const dashboardOrders = sellerDashboard?.commandes as Record<string, unknown> | undefined;
+  const sellerDashboard = data.sellerDashboard as
+    Record<string, unknown> | undefined;
+  const dashboardOrders = sellerDashboard?.commandes as
+    Record<string, unknown> | undefined;
   const pendingOrderCount = Number(dashboardOrders?.a_preparer_total ?? 0);
   if (auth.loading || !auth.user) {
-    return <main className="center-page"><p>Vérification de votre compte…</p></main>;
+    return (
+      <main className="center-page">
+        <p>Vérification de votre compte…</p>
+      </main>
+    );
   }
   if (portal !== auth.portal) {
     return (
       <main className="center-page">
         <section className="panel narrow">
           <h1>Espace non disponible</h1>
-          <p className="muted">Votre compte est redirigé vers son espace attribué.</p>
+          <p className="muted">
+            Votre compte est redirigé vers son espace attribué.
+          </p>
         </section>
       </main>
     );
   }
   if (requiresEspacePro) {
-    return <main className="center-page"><p>Redirection vers l’accueil…</p></main>;
+    return (
+      <main className="center-page">
+        <p>Redirection vers l’accueil…</p>
+      </main>
+    );
   }
   if (portal === "optician" && !auth.user.rib) {
     return (
       <main className="center-page">
         <section className="panel narrow rib-required-notice" role="alert">
-          <span className="rib-required-badge" aria-hidden="true">RIB</span>
+          <span className="rib-required-badge" aria-hidden="true">
+            RIB
+          </span>
           <h1>RIB requis</h1>
           <p>
-            Renseignez votre RIB tunisien de 20 chiffres dans votre profil avant d’accéder aux actions de l’espace vendeur.
+            Renseignez votre RIB tunisien de 20 chiffres dans votre profil avant
+            d’accéder aux actions de l’espace vendeur.
           </p>
           <div className="rib-required-actions">
-            <button type="button" className="button secondary" onClick={() => router.back()}>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => router.back()}
+            >
               Retour
             </button>
             <Link href="/profile" className="button primary">
@@ -705,7 +918,9 @@ export function WorkspacePage({
     <AppShell portal={portal} pendingOrderCount={pendingOrderCount}>
       <header className="page-header">
         <div>
-          <p className="eyebrow">{isClientPortal ? "Espace client" : "Espace vendeur"}</p>
+          <p className="eyebrow">
+            {isClientPortal ? "Espace client" : "Espace vendeur"}
+          </p>
           <h1>{title}</h1>
           {portal === "optician" && todayLabel && (
             <p className="opt-page-date">{todayLabel}</p>
@@ -724,11 +939,18 @@ export function WorkspacePage({
             title="Actualiser les données"
             type="button"
           >
-            <RefreshCw aria-hidden="true" className={pending ? "is-spinning" : ""} size={16} />
+            <RefreshCw
+              aria-hidden="true"
+              className={pending ? "is-spinning" : ""}
+              size={16}
+            />
             <span>
               Dernière mise à jour :{" "}
               {lastUpdatedAt
-                ? lastUpdatedAt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+                ? lastUpdatedAt.toLocaleTimeString("fr-FR", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
                 : "—"}
             </span>
           </button>
@@ -753,7 +975,11 @@ export function WorkspacePage({
         </Notice>
       )}
       {notice && <Notice kind="success">{notice}</Notice>}
-      {pending && section !== "dashboard" && section !== "orders" && <p className="muted" role="status">Chargement des données…</p>}
+      {pending && section !== "dashboard" && section !== "orders" && (
+        <p className="muted" role="status">
+          Chargement des données…
+        </p>
+      )}
       {pagination && pagination.totalPages > 1 && (
         <nav className="pagination" aria-label="Pagination">
           <button
@@ -767,7 +993,10 @@ export function WorkspacePage({
           >
             Précédent
           </button>
-          <span className="muted">Page {pagination.page} sur {pagination.totalPages} ({pagination.total} enregistrements)</span>
+          <span className="muted">
+            Page {pagination.page} sur {pagination.totalPages} (
+            {pagination.total} enregistrements)
+          </span>
           <button
             className="button secondary"
             disabled={page >= pagination.totalPages || pending}
@@ -781,9 +1010,7 @@ export function WorkspacePage({
           </button>
         </nav>
       )}
-      {isClientPortal
-        ? renderClientSection()
-        : renderOpticianSection()}
+      {isClientPortal ? renderClientSection() : renderOpticianSection()}
     </AppShell>
   );
 
@@ -793,17 +1020,34 @@ export function WorkspacePage({
         return (
           <div className="content-grid">
             <Panel title={`Bienvenue, ${auth.user?.prenom ?? "sur Lunetty"}`}>
-              <p>Parcourez les boutiques et produits, mettez à jour votre profil, gérez vos adresses et testez les parcours disponibles.</p>
-              <p className="muted">Rôle du compte depuis l’API : {auth.user?.role}. Aucune statistique simulée n’est affichée.</p>
+              <p>
+                Parcourez les boutiques et produits, mettez à jour votre profil,
+                gérez vos adresses et testez les parcours disponibles.
+              </p>
+              <p className="muted">
+                Rôle du compte depuis l’API : {auth.user?.role}. Aucune
+                statistique simulée n’est affichée.
+              </p>
               {objectData(data.user)}
             </Panel>
             <Panel title="Votre suivi">
-              <p>Ouvrez les abonnements pour voir vos listes réelles d’abonnés et d’abonnements.</p>
-              <Link className="button secondary" href="/client/following">Gérer les abonnements</Link>
+              <p>
+                Ouvrez les abonnements pour voir vos listes réelles d’abonnés et
+                d’abonnements.
+              </p>
+              <Link className="button secondary" href="/client/following">
+                Gérer les abonnements
+              </Link>
             </Panel>
             <Panel title="Statut du backend">
-              <p>Le panier, les commandes, le social, les rendez-vous, les ordonnances, les notifications, les favoris et l’essai virtuel avec consentement sont disponibles à tester.</p>
-              <Link className="button secondary" href="/client/cart">Ouvrir le panier</Link>
+              <p>
+                Le panier, les commandes, le social, les rendez-vous, les
+                ordonnances, les notifications, les favoris et l’essai virtuel
+                avec consentement sont disponibles à tester.
+              </p>
+              <Link className="button secondary" href="/client/cart">
+                Ouvrir le panier
+              </Link>
             </Panel>
           </div>
         );
@@ -811,7 +1055,9 @@ export function WorkspacePage({
         return (
           <div className="content-grid">
             <Panel title="Profil du compte">
-              {Boolean(data.userError) && <Notice kind="error">{String(data.userError)}</Notice>}
+              {Boolean(data.userError) && (
+                <Notice kind="error">{String(data.userError)}</Notice>
+              )}
               {objectData(data.user)}
               <Form
                 fields={[
@@ -819,23 +1065,50 @@ export function WorkspacePage({
                   { name: "nom", label: "Nom" },
                   { name: "nom_utilisateur", label: "Nom d’utilisateur" },
                   { name: "telephone", label: "Téléphone" },
-                  { name: "url_image_profil", label: "URL de l’image de profil", type: "url" },
+                  {
+                    name: "url_image_profil",
+                    label: "URL de l’image de profil",
+                    type: "url",
+                  },
                   { name: "langue_preferee", label: "Langue préférée" },
                 ]}
                 submitLabel="Mettre à jour le profil"
-                onSubmit={(values) => run(() => usersService.updateMe(values), "Profil du compte mis à jour.")}
+                onSubmit={(values) =>
+                  run(
+                    () => usersService.updateMe(values),
+                    "Profil du compte mis à jour.",
+                  )
+                }
               />
             </Panel>
             <Panel title="Profil client spécifique">
-              {Boolean(data.clientError) && <Notice>{String(data.clientError)}. Enregistrez un champ ci-dessous pour créer votre profil client.</Notice>}
+              {Boolean(data.clientError) && (
+                <Notice>
+                  {String(data.clientError)}. Enregistrez un champ ci-dessous
+                  pour créer votre profil client.
+                </Notice>
+              )}
               {objectData(data.client)}
               <Form
                 fields={[
-                  { name: "date_naissance", label: "Date de naissance", type: "date" },
-                  { name: "accepte_marketing", label: "Accepte le marketing", type: "checkbox" },
+                  {
+                    name: "date_naissance",
+                    label: "Date de naissance",
+                    type: "date",
+                  },
+                  {
+                    name: "accepte_marketing",
+                    label: "Accepte le marketing",
+                    type: "checkbox",
+                  },
                 ]}
                 submitLabel="Enregistrer le profil client"
-                onSubmit={(values) => run(() => clientsService.updateMe(values), "Profil client enregistré.")}
+                onSubmit={(values) =>
+                  run(
+                    () => clientsService.updateMe(values),
+                    "Profil client enregistré.",
+                  )
+                }
               />
             </Panel>
           </div>
@@ -844,41 +1117,95 @@ export function WorkspacePage({
         if (resourceId) {
           return (
             <div className="content-grid">
-              <Panel title="Détails de la boutique">{objectData(data.store)}</Panel>
+              <Panel title="Détails de la boutique">
+                {objectData(data.store)}
+              </Panel>
               <Panel title="Avis publiés">
                 {objectData(data.storeReviews)}
                 <Form
                   fields={[
-                    { name: "note", label: "Note (1–5)", type: "number", required: true },
+                    {
+                      name: "note",
+                      label: "Note (1–5)",
+                      type: "number",
+                      required: true,
+                    },
                     { name: "titre", label: "Titre" },
                     { name: "contenu", label: "Avis", type: "textarea" },
                   ]}
                   submitLabel="Soumettre un avis"
-                  onSubmit={(values) => run(() => featuresService.createStoreReview(resourceId, values), "Avis soumis pour modération.")}
+                  onSubmit={(values) =>
+                    run(
+                      () =>
+                        featuresService.createStoreReview(resourceId, values),
+                      "Avis soumis pour modération.",
+                    )
+                  }
                 />
               </Panel>
               <Panel title="Actions boutique">
-                <ActionButton label="Suivre la boutique" onClick={() => run(() => socialService.followStore(resourceId), "Boutique suivie.")} />
-                <ActionButton label="Ne plus suivre" onClick={() => run(() => socialService.unfollowStore(resourceId), "Boutique non suivie.")} />
-                <ActionButton label="Ajouter aux favoris" onClick={() => run(() => featuresService.favorite("stores", resourceId), "Boutique ajoutée aux favoris.")} />
+                <ActionButton
+                  label="Suivre la boutique"
+                  onClick={() =>
+                    run(
+                      () => socialService.followStore(resourceId),
+                      "Boutique suivie.",
+                    )
+                  }
+                />
+                <ActionButton
+                  label="Ne plus suivre"
+                  onClick={() =>
+                    run(
+                      () => socialService.unfollowStore(resourceId),
+                      "Boutique non suivie.",
+                    )
+                  }
+                />
+                <ActionButton
+                  label="Ajouter aux favoris"
+                  onClick={() =>
+                    run(
+                      () => featuresService.favorite("stores", resourceId),
+                      "Boutique ajoutée aux favoris.",
+                    )
+                  }
+                />
               </Panel>
               <Panel title="Demander un rendez-vous">
                 <Form
                   fields={[
                     { name: "type_service", label: "Service", required: true },
-                    { name: "commence_le", label: "Début", type: "datetime-local", required: true },
-                    { name: "termine_le", label: "Fin", type: "datetime-local", required: true },
+                    {
+                      name: "commence_le",
+                      label: "Début",
+                      type: "datetime-local",
+                      required: true,
+                    },
+                    {
+                      name: "termine_le",
+                      label: "Fin",
+                      type: "datetime-local",
+                      required: true,
+                    },
                     { name: "note_client", label: "Note", type: "textarea" },
                   ]}
                   submitLabel="Demander un rendez-vous"
                   onSubmit={async (values) => {
                     const payload = {
                       ...values,
-                      commence_le: new Date(String(values.commence_le)).toISOString(),
-                      termine_le: new Date(String(values.termine_le)).toISOString(),
+                      commence_le: new Date(
+                        String(values.commence_le),
+                      ).toISOString(),
+                      termine_le: new Date(
+                        String(values.termine_le),
+                      ).toISOString(),
                       magasin_id: resourceId,
                     };
-                    return run(() => featuresService.createAppointment(payload), "Rendez-vous demandé.");
+                    return run(
+                      () => featuresService.createAppointment(payload),
+                      "Rendez-vous demandé.",
+                    );
                   }}
                 />
               </Panel>
@@ -886,8 +1213,15 @@ export function WorkspacePage({
           );
         }
         return (
-          <Panel title="Boutiques actives" description="Chargées depuis GET /stores. Les adresses des boutiques ne sont pas incluses dans la réponse backend.">
-            {entityCards(data.stores, (id) => `/client/stores/${id}`, "Ouvrir la boutique")}
+          <Panel
+            title="Boutiques actives"
+            description="Chargées depuis GET /stores. Les adresses des boutiques ne sont pas incluses dans la réponse backend."
+          >
+            {entityCards(
+              data.stores,
+              (id) => `/client/stores/${id}`,
+              "Ouvrir la boutique",
+            )}
           </Panel>
         );
       case "products":
@@ -899,15 +1233,34 @@ export function WorkspacePage({
               <Panel title="Variantes">{objectData(pair[1])}</Panel>
               <Panel title="Avis publiés">{objectData(data.reviews)}</Panel>
               <Panel title="Actions produit">
-                <ActionButton label="Ajouter aux favoris" onClick={() => run(() => featuresService.favorite("products", resourceId), "Produit ajouté aux favoris.")} />
+                <ActionButton
+                  label="Ajouter aux favoris"
+                  onClick={() =>
+                    run(
+                      () => featuresService.favorite("products", resourceId),
+                      "Produit ajouté aux favoris.",
+                    )
+                  }
+                />
                 <Form
                   fields={[
-                    { name: "note", label: "Note (1–5)", type: "number", required: true },
+                    {
+                      name: "note",
+                      label: "Note (1–5)",
+                      type: "number",
+                      required: true,
+                    },
                     { name: "titre", label: "Titre" },
                     { name: "contenu", label: "Avis", type: "textarea" },
                   ]}
                   submitLabel="Soumettre un avis"
-                  onSubmit={(values) => run(() => featuresService.createProductReview(resourceId, values), "Avis soumis pour modération.")}
+                  onSubmit={(values) =>
+                    run(
+                      () =>
+                        featuresService.createProductReview(resourceId, values),
+                      "Avis soumis pour modération.",
+                    )
+                  }
                 />
               </Panel>
             </div>
@@ -918,7 +1271,17 @@ export function WorkspacePage({
             <Form
               fields={[
                 { name: "q", label: "Terme de recherche" },
-                { name: "type", label: "Type", type: "select", options: ["MONTURE", "VERRE", "LENTILLE_CONTACT", "ACCESSOIRE"] },
+                {
+                  name: "type",
+                  label: "Type",
+                  type: "select",
+                  options: [
+                    "MONTURE",
+                    "VERRE",
+                    "LENTILLE_CONTACT",
+                    "ACCESSOIRE",
+                  ],
+                },
               ]}
               submitLabel="Rechercher dans le catalogue"
               onSubmit={async (values) => {
@@ -931,36 +1294,92 @@ export function WorkspacePage({
                 });
               }}
             />
-            {entityCards(data.products, (id) => `/client/products/${id}`, "Voir le produit")}
+            {entityCards(
+              data.products,
+              (id) => `/client/products/${id}`,
+              "Voir le produit",
+            )}
           </Panel>
         );
       case "following":
         return (
           <div className="content-grid">
             <Panel title="Utilisateurs publics">
-              {entityCards(data.users, (id) => `/client/following/${id}`, "Voir le profil")}
-              <Form fields={[{ name: "user_id", label: "ID utilisateur à suivre", required: true }]} submitLabel="Suivre l’utilisateur"
-                onSubmit={(values) => run(() => usersService.follow(String(values.user_id)), "Utilisateur suivi.")} />
-              <Form fields={[{ name: "user_id", label: "ID utilisateur à ne plus suivre", required: true }]} submitLabel="Ne plus suivre l’utilisateur"
-                onSubmit={(values) => run(() => usersService.unfollow(String(values.user_id)), "Utilisateur ne suit plus.")} />
+              {entityCards(
+                data.users,
+                (id) => `/client/following/${id}`,
+                "Voir le profil",
+              )}
+              <Form
+                fields={[
+                  {
+                    name: "user_id",
+                    label: "ID utilisateur à suivre",
+                    required: true,
+                  },
+                ]}
+                submitLabel="Suivre l’utilisateur"
+                onSubmit={(values) =>
+                  run(
+                    () => usersService.follow(String(values.user_id)),
+                    "Utilisateur suivi.",
+                  )
+                }
+              />
+              <Form
+                fields={[
+                  {
+                    name: "user_id",
+                    label: "ID utilisateur à ne plus suivre",
+                    required: true,
+                  },
+                ]}
+                submitLabel="Ne plus suivre l’utilisateur"
+                onSubmit={(values) =>
+                  run(
+                    () => usersService.unfollow(String(values.user_id)),
+                    "Utilisateur ne suit plus.",
+                  )
+                }
+              />
             </Panel>
             <Panel title="Abonnements">{objectData(data.following)}</Panel>
             <Panel title="Abonnés">{objectData(data.followers)}</Panel>
-            {resourceId && <Panel title="Profil public"><ProfileDetail userId={resourceId} run={run} /></Panel>}
+            {resourceId && (
+              <Panel title="Profil public">
+                <ProfileDetail userId={resourceId} run={run} />
+              </Panel>
+            )}
           </div>
         );
       case "addresses":
         return (
           <div className="content-grid">
             <Panel title="Adresses enregistrées">
-              {addressCards(data.addresses, (id) => setEditAddressId(id), (id) => {
-                if (!window.confirm("Supprimer cette adresse ?")) return Promise.resolve();
-                return run(() => addressesService.remove(id), "Adresse supprimée.");
-              })}
+              {addressCards(
+                data.addresses,
+                (id) => setEditAddressId(id),
+                (id) => {
+                  if (!window.confirm("Supprimer cette adresse ?"))
+                    return Promise.resolve();
+                  return run(
+                    () => addressesService.remove(id),
+                    "Adresse supprimée.",
+                  );
+                },
+              )}
             </Panel>
-            <Panel title={editAddressId ? "Modifier l’adresse" : "Créer une adresse"}>
+            <Panel
+              title={editAddressId ? "Modifier l’adresse" : "Créer une adresse"}
+            >
               {editAddressId && (
-                <button className="button secondary" onClick={() => setEditAddressId("")} type="button">Annuler la modification</button>
+                <button
+                  className="button secondary"
+                  onClick={() => setEditAddressId("")}
+                  type="button"
+                >
+                  Annuler la modification
+                </button>
               )}
               <Form
                 key={editAddressId || "new-address"}
@@ -972,19 +1391,23 @@ export function WorkspacePage({
                   const value = address[field.name];
                   return {
                     ...field,
-                    defaultValue: typeof value === "string" || typeof value === "number"
-                      ? value
-                      : field.type === "checkbox"
-                        ? Boolean(value)
-                        : undefined,
+                    defaultValue:
+                      typeof value === "string" || typeof value === "number"
+                        ? value
+                        : field.type === "checkbox"
+                          ? Boolean(value)
+                          : undefined,
                   };
                 })}
-                submitLabel={editAddressId ? "Mettre à jour l’adresse" : "Créer l’adresse"}
+                submitLabel={
+                  editAddressId ? "Mettre à jour l’adresse" : "Créer l’adresse"
+                }
                 onSubmit={async (values) => {
                   await run(
-                    () => editAddressId
-                      ? addressesService.update(editAddressId, values)
-                      : addressesService.create(values),
+                    () =>
+                      editAddressId
+                        ? addressesService.update(editAddressId, values)
+                        : addressesService.create(values),
                     editAddressId ? "Adresse mise à jour." : "Adresse créée.",
                   );
                   setEditAddressId("");
@@ -996,35 +1419,93 @@ export function WorkspacePage({
       case "cart":
         return (
           <div className="content-grid">
-            <Panel title="Panier actif" description="Ajoutez un identifiant de variante de boutique ; les prix et les stocks sont résolus côté backend.">
+            <Panel
+              title="Panier actif"
+              description="Ajoutez un identifiant de variante de boutique ; les prix et les stocks sont résolus côté backend."
+            >
               {objectData(data.cart)}
-              <Form fields={[
-                { name: "variante_annonce_id", label: "ID de variante de boutique", required: true },
-                { name: "quantite", label: "Quantité", type: "number", required: true, defaultValue: 1 },
-              ]} submitLabel="Ajouter / mettre à jour l’article"
-              onSubmit={(values) => run(() => ordersService.addCartItem(values), "Panier mis à jour.")} />
-              <Form fields={[
-                { name: "adresse_facturation_id", label: "ID de l’adresse de facturation" },
-                { name: "adresse_livraison_id", label: "ID de l’adresse de livraison" },
-                { name: "note_client", label: "Note de commande" },
-              ]} submitLabel="Créer une commande en attente de paiement"
-              onSubmit={(values) => run(() => ordersService.checkout(values), "Commande créée. Le paiement n’est pas disponible tant qu’un fournisseur n’est pas configuré.")} />
-              <Form fields={[{ name: "item_id", label: "ID de l’article du panier à retirer", required: true }]} submitLabel="Retirer l’article"
-                onSubmit={(values) => run(() => ordersService.removeCartItem(String(values.item_id)), "Article du panier retiré.")} />
-              <ActionButton label="Vider le panier" onClick={async () => {
-                if (!window.confirm("Vider le panier actif ?")) return;
-                await run(() => ordersService.clearCart(), "Panier vidé.");
-              }} />
+              <Form
+                fields={[
+                  {
+                    name: "variante_annonce_id",
+                    label: "ID de variante de boutique",
+                    required: true,
+                  },
+                  {
+                    name: "quantite",
+                    label: "Quantité",
+                    type: "number",
+                    required: true,
+                    defaultValue: 1,
+                  },
+                ]}
+                submitLabel="Ajouter / mettre à jour l’article"
+                onSubmit={(values) =>
+                  run(
+                    () => ordersService.addCartItem(values),
+                    "Panier mis à jour.",
+                  )
+                }
+              />
+              <Form
+                fields={[
+                  {
+                    name: "adresse_facturation_id",
+                    label: "ID de l’adresse de facturation",
+                  },
+                  {
+                    name: "adresse_livraison_id",
+                    label: "ID de l’adresse de livraison",
+                  },
+                  { name: "note_client", label: "Note de commande" },
+                ]}
+                submitLabel="Créer une commande en attente de paiement"
+                onSubmit={(values) =>
+                  run(
+                    () => ordersService.checkout(values),
+                    "Commande créée. Le paiement n’est pas disponible tant qu’un fournisseur n’est pas configuré.",
+                  )
+                }
+              />
+              <Form
+                fields={[
+                  {
+                    name: "item_id",
+                    label: "ID de l’article du panier à retirer",
+                    required: true,
+                  },
+                ]}
+                submitLabel="Retirer l’article"
+                onSubmit={(values) =>
+                  run(
+                    () => ordersService.removeCartItem(String(values.item_id)),
+                    "Article du panier retiré.",
+                  )
+                }
+              />
+              <ActionButton
+                label="Vider le panier"
+                onClick={async () => {
+                  if (!window.confirm("Vider le panier actif ?")) return;
+                  await run(() => ordersService.clearCart(), "Panier vidé.");
+                }}
+              />
             </Panel>
           </div>
         );
       case "orders":
         return (
           <Panel title="Vos commandes">
-            {entityCards(data.orders, (id) => `/client/orders/${id}`, "Ouvrir la commande")}
+            {entityCards(
+              data.orders,
+              (id) => `/client/orders/${id}`,
+              "Ouvrir la commande",
+            )}
             {resourceId && (
               <div className="content-grid">
-                <Panel title="Détails de la commande"><OrderDetails orderId={resourceId} run={run} /></Panel>
+                <Panel title="Détails de la commande">
+                  <OrderDetails orderId={resourceId} run={run} />
+                </Panel>
               </div>
             )}
           </Panel>
@@ -1033,14 +1514,35 @@ export function WorkspacePage({
         return (
           <div className="content-grid">
             <Panel title="Fil public">
-              <Form fields={[
-                { name: "legende", label: "Texte de publication", type: "textarea", required: true },
-                { name: "visibilite", label: "Visibilité", type: "select", options: ["PUBLIC", "PRIVE"], defaultValue: "PUBLIC" },
-              ]} submitLabel="Publier"
-              onSubmit={(values) => run(() => socialService.createPost(values), "Publication créée.")} />
+              <Form
+                fields={[
+                  {
+                    name: "legende",
+                    label: "Texte de publication",
+                    type: "textarea",
+                    required: true,
+                  },
+                  {
+                    name: "visibilite",
+                    label: "Visibilité",
+                    type: "select",
+                    options: ["PUBLIC", "PRIVE"],
+                    defaultValue: "PUBLIC",
+                  },
+                ]}
+                submitLabel="Publier"
+                onSubmit={(values) =>
+                  run(
+                    () => socialService.createPost(values),
+                    "Publication créée.",
+                  )
+                }
+              />
               {postCards(data.feed, run)}
             </Panel>
-            <Panel title="Vos publications">{postCards(data.ownPosts, run, true)}</Panel>
+            <Panel title="Vos publications">
+              {postCards(data.ownPosts, run, true)}
+            </Panel>
           </div>
         );
       case "appointments":
@@ -1048,8 +1550,25 @@ export function WorkspacePage({
           <div className="content-grid">
             <Panel title="Mes rendez-vous">
               {objectData(data.appointments)}
-              <Form fields={[{ name: "appointment_id", label: "ID du rendez-vous à annuler", required: true }]} submitLabel="Annuler le rendez-vous"
-                onSubmit={(values) => run(() => featuresService.cancelAppointment(String(values.appointment_id)), "Rendez-vous annulé.")} />
+              <Form
+                fields={[
+                  {
+                    name: "appointment_id",
+                    label: "ID du rendez-vous à annuler",
+                    required: true,
+                  },
+                ]}
+                submitLabel="Annuler le rendez-vous"
+                onSubmit={(values) =>
+                  run(
+                    () =>
+                      featuresService.cancelAppointment(
+                        String(values.appointment_id),
+                      ),
+                    "Rendez-vous annulé.",
+                  )
+                }
+              />
             </Panel>
           </div>
         );
@@ -1058,21 +1577,68 @@ export function WorkspacePage({
           <div className="content-grid">
             <Panel title="Mes ordonnances">
               {objectData(data.prescriptions)}
-              <Form fields={[
-                { name: "titre", label: "Titre" },
-                { name: "prescrit_le", label: "Date de prescription", type: "date" },
-                { name: "expire_le", label: "Date d’expiration", type: "date" },
-                { name: "notes", label: "Notes", type: "textarea" },
-                { name: "yeux", label: 'Détails des yeux JSON (ex. [{"cote":"DROIT"},{"cote":"GAUCHE"}])', type: "textarea", required: true },
-              ]} submitLabel="Enregistrer l’ordonnance"
-              onSubmit={async (values) => {
-                let yeux: unknown;
-                try { yeux = JSON.parse(String(values.yeux)); } catch { throw new Error("Les détails des yeux doivent être un JSON valide."); }
-                if (!Array.isArray(yeux)) throw new Error("Les détails des yeux doivent être un tableau JSON.");
-                return run(() => clientsService.createPrescription({ ...values, yeux }), "Ordonnance créée.");
-              }} />
-              <Form fields={[{ name: "prescription_id", label: "ID de l’ordonnance à supprimer", required: true }]} submitLabel="Supprimer l’ordonnance"
-                onSubmit={(values) => run(() => clientsService.removePrescription(String(values.prescription_id)), "Ordonnance supprimée.")} />
+              <Form
+                fields={[
+                  { name: "titre", label: "Titre" },
+                  {
+                    name: "prescrit_le",
+                    label: "Date de prescription",
+                    type: "date",
+                  },
+                  {
+                    name: "expire_le",
+                    label: "Date d’expiration",
+                    type: "date",
+                  },
+                  { name: "notes", label: "Notes", type: "textarea" },
+                  {
+                    name: "yeux",
+                    label:
+                      'Détails des yeux JSON (ex. [{"cote":"DROIT"},{"cote":"GAUCHE"}])',
+                    type: "textarea",
+                    required: true,
+                  },
+                ]}
+                submitLabel="Enregistrer l’ordonnance"
+                onSubmit={async (values) => {
+                  let yeux: unknown;
+                  try {
+                    yeux = JSON.parse(String(values.yeux));
+                  } catch {
+                    throw new Error(
+                      "Les détails des yeux doivent être un JSON valide.",
+                    );
+                  }
+                  if (!Array.isArray(yeux))
+                    throw new Error(
+                      "Les détails des yeux doivent être un tableau JSON.",
+                    );
+                  return run(
+                    () =>
+                      clientsService.createPrescription({ ...values, yeux }),
+                    "Ordonnance créée.",
+                  );
+                }}
+              />
+              <Form
+                fields={[
+                  {
+                    name: "prescription_id",
+                    label: "ID de l’ordonnance à supprimer",
+                    required: true,
+                  },
+                ]}
+                submitLabel="Supprimer l’ordonnance"
+                onSubmit={(values) =>
+                  run(
+                    () =>
+                      clientsService.removePrescription(
+                        String(values.prescription_id),
+                      ),
+                    "Ordonnance supprimée.",
+                  )
+                }
+              />
             </Panel>
           </div>
         );
@@ -1081,37 +1647,141 @@ export function WorkspacePage({
           <div className="content-grid">
             <Panel title="Produits favoris">
               {objectData(data.favoriteProducts)}
-              <Form fields={[{ name: "product_id", label: "ID du produit à retirer", required: true }]} submitLabel="Retirer des favoris"
-                onSubmit={(values) => run(() => featuresService.unfavorite("products", String(values.product_id)), "Produit retiré des favoris.")} />
+              <Form
+                fields={[
+                  {
+                    name: "product_id",
+                    label: "ID du produit à retirer",
+                    required: true,
+                  },
+                ]}
+                submitLabel="Retirer des favoris"
+                onSubmit={(values) =>
+                  run(
+                    () =>
+                      featuresService.unfavorite(
+                        "products",
+                        String(values.product_id),
+                      ),
+                    "Produit retiré des favoris.",
+                  )
+                }
+              />
             </Panel>
             <Panel title="Boutiques favorites">
               {objectData(data.favoriteStores)}
-              <Form fields={[{ name: "store_id", label: "ID de la boutique à retirer", required: true }]} submitLabel="Retirer la boutique des favoris"
-                onSubmit={(values) => run(() => featuresService.unfavorite("stores", String(values.store_id)), "Boutique retirée des favoris.")} />
+              <Form
+                fields={[
+                  {
+                    name: "store_id",
+                    label: "ID de la boutique à retirer",
+                    required: true,
+                  },
+                ]}
+                submitLabel="Retirer la boutique des favoris"
+                onSubmit={(values) =>
+                  run(
+                    () =>
+                      featuresService.unfavorite(
+                        "stores",
+                        String(values.store_id),
+                      ),
+                    "Boutique retirée des favoris.",
+                  )
+                }
+              />
             </Panel>
           </div>
         );
       case "notifications":
         return (
           <div className="content-grid">
-            <Panel title="Notifications" action={<span className="badge">Non lus : {String(recordOf(data.unread).count ?? "—")}</span>}>
+            <Panel
+              title="Notifications"
+              action={
+                <span className="badge">
+                  Non lus : {String(recordOf(data.unread).count ?? "—")}
+                </span>
+              }
+            >
               {objectData(data.notifications)}
-              <Form fields={[{ name: "notification_id", label: "ID de la notification", required: true }]} submitLabel="Marquer comme lu"
-                onSubmit={(values) => run(() => featuresService.markNotificationRead(String(values.notification_id)), "Notification marquée comme lue.")} />
-              <ActionButton label="Tout marquer comme lu" onClick={() => run(() => featuresService.markAllNotificationsRead(), "Toutes les notifications en attente ont été marquées comme lues.")} />
+              <Form
+                fields={[
+                  {
+                    name: "notification_id",
+                    label: "ID de la notification",
+                    required: true,
+                  },
+                ]}
+                submitLabel="Marquer comme lu"
+                onSubmit={(values) =>
+                  run(
+                    () =>
+                      featuresService.markNotificationRead(
+                        String(values.notification_id),
+                      ),
+                    "Notification marquée comme lue.",
+                  )
+                }
+              />
+              <ActionButton
+                label="Tout marquer comme lu"
+                onClick={() =>
+                  run(
+                    () => featuresService.markAllNotificationsRead(),
+                    "Toutes les notifications en attente ont été marquées comme lues.",
+                  )
+                }
+              />
             </Panel>
             <Panel title="Préférences de notification">
               {objectData(data.preferences)}
-              <Form fields={[
-                { name: "type", label: "Type de notification", type: "select", options: ["MISE_A_JOUR_COMMANDE", "MISE_A_JOUR_PAIEMENT", "MISE_A_JOUR_RENDEZ_VOUS", "NOUVEL_ABONNE", "INTERACTION_PUBLICATION", "PROMOTION", "SYSTEME"], required: true },
-                { name: "canal", label: "Canal", type: "select", options: [
-                  { value: "DANS_APPLICATION", label: "Dans l’application" },
-                  { value: "EMAIL", label: "E-mail" },
-                  { value: "PUSH", label: "Notification sur l’appareil" },
-                ], required: true },
-                { name: "active", label: "Activé", type: "checkbox", defaultValue: true },
-              ]} submitLabel="Enregistrer la préférence"
-              onSubmit={(values) => run(() => featuresService.updateNotificationPreference(values), "Préférence enregistrée.")} />
+              <Form
+                fields={[
+                  {
+                    name: "type",
+                    label: "Type de notification",
+                    type: "select",
+                    options: [
+                      "MISE_A_JOUR_COMMANDE",
+                      "MISE_A_JOUR_PAIEMENT",
+                      "MISE_A_JOUR_RENDEZ_VOUS",
+                      "NOUVEL_ABONNE",
+                      "INTERACTION_PUBLICATION",
+                      "PROMOTION",
+                      "SYSTEME",
+                    ],
+                    required: true,
+                  },
+                  {
+                    name: "canal",
+                    label: "Canal",
+                    type: "select",
+                    options: [
+                      {
+                        value: "DANS_APPLICATION",
+                        label: "Dans l’application",
+                      },
+                      { value: "EMAIL", label: "E-mail" },
+                      { value: "PUSH", label: "Notification sur l’appareil" },
+                    ],
+                    required: true,
+                  },
+                  {
+                    name: "active",
+                    label: "Activé",
+                    type: "checkbox",
+                    defaultValue: true,
+                  },
+                ]}
+                submitLabel="Enregistrer la préférence"
+                onSubmit={(values) =>
+                  run(
+                    () => featuresService.updateNotificationPreference(values),
+                    "Préférence enregistrée.",
+                  )
+                }
+              />
             </Panel>
           </div>
         );
@@ -1119,17 +1789,43 @@ export function WorkspacePage({
         return (
           <div className="content-grid">
             <Panel title="Politique de consentement">
-              {Boolean(data.policyError) && <Notice kind="error">{String(data.policyError)}</Notice>}
+              {Boolean(data.policyError) && (
+                <Notice kind="error">{String(data.policyError)}</Notice>
+              )}
               {objectData(data.policy)}
-              <p className="muted">L’essai virtuel enregistre uniquement le consentement et une session. Aucun téléchargement d’image, stockage ou traitement IA n’est connecté.</p>
-              <Form fields={[
-                { name: "accepte", label: "J’accepte la politique ci-dessus", type: "checkbox", defaultValue: true, required: true },
-                { name: "variante_produit_id", label: "Identifiant facultatif de la variante active du produit" },
-              ]} submitLabel="Créer une session consentie"
-              onSubmit={(values) => run(() => featuresService.createTryOn(values), "Session d’essai virtuel créée.")} />
+              <p className="muted">
+                L’essai virtuel enregistre uniquement le consentement et une
+                session. Aucun téléchargement d’image, stockage ou traitement IA
+                n’est connecté.
+              </p>
+              <Form
+                fields={[
+                  {
+                    name: "accepte",
+                    label: "J’accepte la politique ci-dessus",
+                    type: "checkbox",
+                    defaultValue: true,
+                    required: true,
+                  },
+                  {
+                    name: "variante_produit_id",
+                    label:
+                      "Identifiant facultatif de la variante active du produit",
+                  },
+                ]}
+                submitLabel="Créer une session consentie"
+                onSubmit={(values) =>
+                  run(
+                    () => featuresService.createTryOn(values),
+                    "Session d’essai virtuel créée.",
+                  )
+                }
+              />
             </Panel>
             <Panel title="Mes sessions">
-              {Boolean(data.sessionsError) && <Notice kind="error">{String(data.sessionsError)}</Notice>}
+              {Boolean(data.sessionsError) && (
+                <Notice kind="error">{String(data.sessionsError)}</Notice>
+              )}
               {objectData(data.sessions)}
             </Panel>
           </div>
@@ -1140,6 +1836,28 @@ export function WorkspacePage({
   }
 
   function renderOpticianSection() {
+    if (section === "setup" && setupAccess !== "allowed") {
+      return (
+        <div className="opt-onboarding-wrap">
+          <div className="opt-card opt-onboarding-card">
+            <h2>
+              {setupAccess === "error"
+                ? "Vérification impossible"
+                : "Vérification de votre boutique"}
+            </h2>
+            {setupAccess === "error" ? (
+              <p className="muted" role="alert">
+                {setupAccessError}
+              </p>
+            ) : (
+              <p className="muted" role="status">
+                Nous vérifions que votre compte peut créer sa première boutique.
+              </p>
+            )}
+          </div>
+        </div>
+      );
+    }
     if (section !== "setup" && !auth.storeId) {
       return (
         <div className="opt-onboarding-wrap">
@@ -1149,13 +1867,9 @@ export function WorkspacePage({
             </div>
             <h2>Sélectionnez une boutique pour continuer</h2>
             <p className="muted">
-              Aucune boutique associée à votre compte. Créez une boutique pour accéder à votre espace de gestion.
+              Aucune boutique active n’est sélectionnée. Choisissez une boutique
+              dans la barre latérale ou réactivez une boutique fermée.
             </p>
-            <div className="opt-onboarding-buttons">
-              <Link className="button primary" href="/optician/setup">
-                <IconPlus height={16} width={16} /> Créer une nouvelle boutique
-              </Link>
-            </div>
           </div>
         </div>
       );
@@ -1175,6 +1889,79 @@ export function WorkspacePage({
           />
         );
 
+      case "invoices":
+        return (
+          <OpticianInvoices
+            key={`${auth.storeId}-${pending ? "loading" : "loaded"}`}
+            storeId={auth.storeId}
+            invoicesData={data.invoices}
+            issuableOrdersData={data.issuableOrders}
+            billingProfileData={data.billingProfile}
+            isOwner={auth.user?.accountType !== "COLLABORATEUR"}
+            canIssueInvoices={auth.user?.accountType !== "COLLABORATEUR"}
+            canCreateCreditNotes={auth.user?.accountType !== "COLLABORATEUR"}
+            onLoadOrdersAwaitingIssue={() =>
+              invoicingService.ordersAwaitingIssue(auth.storeId)
+            }
+            onPreviewInvoice={(orderId) =>
+              invoicingService.previewInvoice(auth.storeId, orderId)
+            }
+            onIssueInvoice={(orderId, previewHash) =>
+              runReturning(
+                () => invoicingService.issue(auth.storeId, orderId, previewHash),
+                "Facture émise et figée.",
+              )
+            }
+            onPreviewRegularization={(orderId) =>
+              invoicingService.previewRegularization(auth.storeId, orderId)
+            }
+            onConfirmRegularization={async (orderId, input) => {
+              return invoicingService.confirmRegularization(
+                auth.storeId,
+                orderId,
+                input,
+              );
+            }}
+            onUpdateBillingProfile={(input) =>
+              runReturning(
+                () =>
+                  invoicingService.updateBillingProfile(auth.storeId, input),
+                "Configuration fiscale enregistrée.",
+              )
+            }
+            onValidateBillingProfile={(input) =>
+              runReturning(
+                () =>
+                  invoicingService.validateBillingProfile(auth.storeId, input),
+                "Configuration comptable validée.",
+              )
+            }
+            onLoadInvoice={(invoiceId) =>
+              invoicingService.invoice(auth.storeId, invoiceId)
+            }
+            onCreateCreditNote={(invoiceId, input) =>
+              invoicingService.createCreditNote(auth.storeId, invoiceId, input)
+            }
+            onDownloadInvoice={(invoiceId) =>
+              invoicingService.invoicePdf(auth.storeId, invoiceId)
+            }
+            onDownloadCreditNote={(creditNoteId) =>
+              invoicingService.creditNotePdf(auth.storeId, creditNoteId)
+            }
+          />
+        );
+
+      case "after-sales":
+        return (
+          <OpticianAfterSales
+            storeId={auth.storeId}
+            isOwner
+            canViewLoyalty
+            canViewReminders
+            canManageConsents
+          />
+        );
+
       case "setup":
         return (
           <div className="opt-card">
@@ -1182,7 +1969,8 @@ export function WorkspacePage({
               <div>
                 <h3>Créer votre boutique</h3>
                 <p className="opt-card-sub">
-                  Remplissez les informations ci-dessous. Les champs marqués d’un astérisque sont obligatoires.
+                  Remplissez les informations ci-dessous. Les champs marqués
+                  d’un astérisque sont obligatoires.
                 </p>
               </div>
             </div>
@@ -1190,67 +1978,134 @@ export function WorkspacePage({
               <Form
                 className="store-create-form"
                 fields={[
-                  { name: "nom", label: "Nom de la boutique", required: true, placeholder: "Ex. : Optique du Centre" },
-                  { name: "code_enregistrement", label: "Code RNE (facultatif)", placeholder: "Saisissez le code RNE de votre entreprise" },
-                  { name: "adresse_ligne_1", label: "Rue et numéro", required: true, placeholder: "Ex. : 10, avenue Habib Bourguiba" },
-                  { name: "adresse_ville", label: "Ville", required: true, placeholder: "Ex. : Tunis" },
-                  { name: "adresse_region", label: "Gouvernorat (facultatif)", placeholder: "Ex. : Tunis" },
-                  { name: "adresse_code_postal", label: "Code postal (facultatif)", placeholder: "Ex. : 1000" },
-                  { name: "description", label: "Quelques mots sur votre boutique (facultatif)", type: "textarea", placeholder: "Présentez vos services et votre boutique en quelques mots." },
-                  { name: "email", label: "Adresse e-mail de contact (facultatif)", type: "email", placeholder: "contact@votreboutique.tn" },
-                  { name: "telephone", label: "Téléphone (facultatif)", placeholder: "+216 71 000 000" },
-                  { name: "url_site_web", label: "Site internet (facultatif)", type: "url", placeholder: "https://votreboutique.tn" },
-                  { name: "url_logo", label: "Lien du logo (facultatif)", type: "url", placeholder: "Collez ici le lien de votre logo", upload: { name: "logoFile", label: "Téléverser", accept: "image/png,image/jpeg,image/webp,image/avif" } },
-                  { name: "url_image_couverture", label: "Lien de l’image de présentation (facultatif)", type: "url", placeholder: "Collez ici le lien de votre image", upload: { name: "coverFile", label: "Téléverser", accept: "image/png,image/jpeg,image/webp,image/avif" } },
+                  {
+                    name: "nom",
+                    label: "Nom de la boutique",
+                    required: true,
+                    placeholder: "Ex. : Optique du Centre",
+                  },
+                  {
+                    name: "code_enregistrement",
+                    label: "Code RNE (facultatif)",
+                    placeholder: "Saisissez le code RNE de votre entreprise",
+                  },
+                  {
+                    name: "adresse_ligne_1",
+                    label: "Rue et numéro",
+                    required: true,
+                    placeholder: "Ex. : 10, avenue Habib Bourguiba",
+                  },
+                  {
+                    name: "adresse_ville",
+                    label: "Ville",
+                    required: true,
+                    placeholder: "Ex. : Tunis",
+                  },
+                  {
+                    name: "adresse_region",
+                    label: "Gouvernorat (facultatif)",
+                    placeholder: "Ex. : Tunis",
+                  },
+                  {
+                    name: "adresse_code_postal",
+                    label: "Code postal (facultatif)",
+                    placeholder: "Ex. : 1000",
+                  },
+                  {
+                    name: "description",
+                    label: "Quelques mots sur votre boutique (facultatif)",
+                    type: "textarea",
+                    placeholder:
+                      "Présentez vos services et votre boutique en quelques mots.",
+                  },
+                  {
+                    name: "email",
+                    label: "Adresse e-mail de contact (facultatif)",
+                    type: "email",
+                    placeholder: "contact@votreboutique.tn",
+                  },
+                  {
+                    name: "telephone",
+                    label: "Téléphone (facultatif)",
+                    placeholder: "+216 71 000 000",
+                  },
+                  {
+                    name: "url_site_web",
+                    label: "Site internet (facultatif)",
+                    type: "url",
+                    placeholder: "https://votreboutique.tn",
+                  },
+                  {
+                    name: "url_logo",
+                    label: "Lien du logo (facultatif)",
+                    type: "url",
+                    placeholder: "Collez ici le lien de votre logo",
+                    upload: {
+                      name: "logoFile",
+                      label: "Téléverser",
+                      accept: "image/png,image/jpeg,image/webp,image/avif",
+                    },
+                  },
+                  {
+                    name: "url_image_couverture",
+                    label: "Lien de l’image de présentation (facultatif)",
+                    type: "url",
+                    placeholder: "Collez ici le lien de votre image",
+                    upload: {
+                      name: "coverFile",
+                      label: "Téléverser",
+                      accept: "image/png,image/jpeg,image/webp,image/avif",
+                    },
+                  },
                 ]}
                 submitLabel="Créer ma boutique"
-                onSubmit={async (values) => run(async () => {
-                  const payload: Record<string, unknown> = { ...values };
-                  const logoFile = payload.logoFile instanceof File ? payload.logoFile : undefined;
-                  const coverFile = payload.coverFile instanceof File ? payload.coverFile : undefined;
-                  delete payload.logoFile;
-                  delete payload.coverFile;
+                onSubmit={async (values) =>
+                  run(async () => {
+                    const payload: Record<string, unknown> = { ...values };
+                    const logoFile =
+                      payload.logoFile instanceof File
+                        ? payload.logoFile
+                        : undefined;
+                    const coverFile =
+                      payload.coverFile instanceof File
+                        ? payload.coverFile
+                        : undefined;
+                    delete payload.logoFile;
+                    delete payload.coverFile;
 
-                  const store = await storesService.create(payload);
-                  const id = recordOf(store).id;
-                  if (typeof id === "string") {
-                    const uploadedImages: Record<string, string> = {};
-                    if (logoFile) {
-                      const result = await storesService.uploadBrandingImage(id, "logo", logoFile);
-                      if (typeof result.url === "string") uploadedImages.url_logo = result.url;
+                    const store = await storesService.create(payload);
+                    const id = recordOf(store).id;
+                    if (typeof id === "string") {
+                      const uploadedImages: Record<string, string> = {};
+                      if (logoFile) {
+                        const result = await storesService.uploadBrandingImage(
+                          id,
+                          "logo",
+                          logoFile,
+                        );
+                        if (typeof result.url === "string")
+                          uploadedImages.url_logo = result.url;
+                      }
+                      if (coverFile) {
+                        const result = await storesService.uploadBrandingImage(
+                          id,
+                          "cover",
+                          coverFile,
+                        );
+                        if (typeof result.url === "string")
+                          uploadedImages.url_image_couverture = result.url;
+                      }
+                      if (Object.keys(uploadedImages).length > 0) {
+                        await storesService.update(id, uploadedImages);
+                      }
+                      auth.setStoreId(id);
+                      router.push("/optician/dashboard");
                     }
-                    if (coverFile) {
-                      const result = await storesService.uploadBrandingImage(id, "cover", coverFile);
-                      if (typeof result.url === "string") uploadedImages.url_image_couverture = result.url;
-                    }
-                    if (Object.keys(uploadedImages).length > 0) {
-                      await storesService.update(id, uploadedImages);
-                    }
-                    auth.setStoreId(id);
-                    router.push("/optician/dashboard");
-                  }
-                }, "Votre boutique a bien été créée. Vous pouvez maintenant gérer ses informations et ses services.")}
+                  }, "Votre boutique a bien été créée. Vous pouvez maintenant gérer ses informations et ses services.")
+                }
               />
             </div>
           </div>
-        );
-
-      case "store":
-        return (
-          <StoreSettingsForm
-            key={`${auth.storeId}-${version}-${JSON.stringify(data.store ?? null)}`}
-            storeData={data.store}
-            storeId={auth.storeId}
-            onUpdateStore={(values) => run(() => storesService.update(auth.storeId, values), "Informations de la boutique mises à jour.")}
-            onUploadImage={async (type, file) => {
-              const result = await storesService.uploadBrandingImage(auth.storeId, type, file);
-              const url = result.url;
-              if (typeof url !== "string") {
-                throw new Error("Le serveur n’a pas renvoyé l’URL de l’image.");
-              }
-              return url;
-            }}
-          />
         );
 
       case "members":
@@ -1258,9 +2113,24 @@ export function WorkspacePage({
           <OpticianMembers
             membersData={data.members}
             storeId={auth.storeId}
-            onCreateEmployee={(input) => runReturning(() => storesService.createEmployee(auth.storeId, input), "Compte employé créé. Transmettez ses identifiants à l’employé.")}
-            onUpdateMember={(memberId, input) => run(() => storesService.updateMember(auth.storeId, memberId, input), "Rôle/statut du membre mis à jour.")}
-            onRemoveMember={(memberId) => run(() => storesService.removeMember(auth.storeId, memberId), "Collaborateur retiré de l'équipe.")}
+            onCreateEmployee={(input) =>
+              runReturning(
+                () => storesService.createEmployee(auth.storeId, input),
+                "Compte employé créé. Transmettez ses identifiants à l’employé.",
+              )
+            }
+            onUpdateMember={(memberId, input) =>
+              run(
+                () => storesService.updateMember(auth.storeId, memberId, input),
+                "Rôle/statut du membre mis à jour.",
+              )
+            }
+            onRemoveMember={(memberId) =>
+              run(
+                () => storesService.removeMember(auth.storeId, memberId),
+                "Collaborateur retiré de l'équipe.",
+              )
+            }
             onLoadPermissions={async (memberId) => {
               const [catalog, permissions] = await Promise.all([
                 employeeService.catalog(auth.storeId),
@@ -1269,7 +2139,11 @@ export function WorkspacePage({
               return { catalog, permissions };
             }}
             onSavePermissions={async (memberId, input) => {
-              const updated = await employeeService.updateMemberPermissions(auth.storeId, memberId, input);
+              const updated = await employeeService.updateMemberPermissions(
+                auth.storeId,
+                memberId,
+                input,
+              );
               setVersion((previous) => previous + 1);
               return updated;
             }}
@@ -1281,6 +2155,10 @@ export function WorkspacePage({
           <OpticianOrders
             ordersData={data.orders}
             orderDetailData={data.orderDetail}
+            invoiceData={data.invoiceDetail}
+            onDownloadInvoice={(invoiceId) =>
+              invoicingService.invoicePdf(auth.storeId, invoiceId)
+            }
             resourceId={resourceId}
             storeId={auth.storeId}
             filters={{
@@ -1295,19 +2173,33 @@ export function WorkspacePage({
             onFilterChange={handleOrderFilterChange}
             onUpdateStatus={(orderId, status, note) =>
               run(
-                () => backofficeService.updateOrderStatus(auth.storeId, orderId, { status, note }),
+                () =>
+                  backofficeService.updateOrderStatus(auth.storeId, orderId, {
+                    status,
+                    note,
+                  }),
                 "Statut de la commande mis à jour.",
               )
             }
             onRecordPayment={(orderId, input) =>
               run(
-                () => backofficeService.recordCounterPayment(auth.storeId, orderId, input),
+                () =>
+                  backofficeService.recordCounterPayment(
+                    auth.storeId,
+                    orderId,
+                    input,
+                  ),
                 "Encaissement enregistré.",
               )
             }
             onCreateRefund={(orderId, input) =>
               run(
-                () => backofficeService.createCounterRefund(auth.storeId, orderId, input),
+                () =>
+                  backofficeService.createCounterRefund(
+                    auth.storeId,
+                    orderId,
+                    input,
+                  ),
                 "Remboursement enregistré.",
               )
             }
@@ -1338,6 +2230,21 @@ export function WorkspacePage({
                 "Client ajouté.",
               )
             }
+            canCreateStock={portal === "optician"}
+            onLoadInventoryLocations={() =>
+              storesService.locations(auth.storeId)
+            }
+            onCreateQuickStock={(input) =>
+              runReturning(
+                () => inventoryService.create(auth.storeId, input),
+                "Fiche Stock créée à quantité zéro.",
+              )
+            }
+            canViewPrescriptionData={portal === "optician"}
+            canConfigurePrescriptionWarning={portal === "optician"}
+            onLoadClientPrescriptions={loadOrderClientPrescriptions}
+            onLoadPrescriptionWarningMonths={loadPrescriptionWarningSettings}
+            onSavePrescriptionWarningMonths={savePrescriptionWarningSettings}
           />
         );
 
@@ -1389,30 +2296,14 @@ export function WorkspacePage({
               }));
               setPending(true);
             }}
-            onLoadDetails={(activityId) => backofficeService.activityDetails(auth.storeId, activityId)}
+            onLoadDetails={(activityId) =>
+              backofficeService.activityDetails(auth.storeId, activityId)
+            }
           />
         );
 
       case "chats":
         return <OpticianChats />;
-
-      case "settings":
-        return (
-          <StoreSettingsForm
-            key={`${auth.storeId}-${version}-${JSON.stringify(data.store ?? null)}`}
-            storeData={data.store}
-            storeId={auth.storeId}
-            onUpdateStore={(values) => run(() => storesService.update(auth.storeId, values), "Paramètres de la boutique enregistrés.")}
-            onUploadImage={async (type, file) => {
-              const result = await storesService.uploadBrandingImage(auth.storeId, type, file);
-              const url = result.url;
-              if (typeof url !== "string") {
-                throw new Error("Le serveur n’a pas renvoyé l’URL de l’image.");
-              }
-              return url;
-            }}
-          />
-        );
 
       case "locations":
         return (
@@ -1442,13 +2333,26 @@ export function WorkspacePage({
               setVersion((previous) => previous + 1);
             }}
             onCreateLocationType={async (input) => {
-              const type = await storesService.createLocationType(auth.storeId, input);
+              const type = await storesService.createLocationType(
+                auth.storeId,
+                input,
+              );
               setNotice("Type d’emplacement créé.");
               setVersion((previous) => previous + 1);
               return type;
             }}
-            onUpdateLocation={(locId, values) => run(() => storesService.updateLocation(auth.storeId, locId, values), "Emplacement mis à jour.")}
-            onDeleteLocation={(locId) => run(() => storesService.deleteLocation(auth.storeId, locId), "Emplacement supprimé.")}
+            onUpdateLocation={(locId, values) =>
+              run(
+                () => storesService.updateLocation(auth.storeId, locId, values),
+                "Emplacement mis à jour.",
+              )
+            }
+            onDeleteLocation={(locId) =>
+              run(
+                () => storesService.deleteLocation(auth.storeId, locId),
+                "Emplacement supprimé.",
+              )
+            }
             onLoadLocationStock={(locationId, page) =>
               inventoryService.list(auth.storeId, page, locationId)
             }
@@ -1469,7 +2373,13 @@ export function WorkspacePage({
             initialStatus={inventoryStatus}
             inventoryData={data.inventory}
             onSearchInventory={(page, filters, signal) =>
-              inventoryService.list(auth.storeId, page, undefined, filters, signal)
+              inventoryService.list(
+                auth.storeId,
+                page,
+                undefined,
+                filters,
+                signal,
+              )
             }
             onFindByBarcode={(ean) =>
               inventoryService.findByBarcode(auth.storeId, ean)
@@ -1477,7 +2387,9 @@ export function WorkspacePage({
             onFindDuplicateStock={(input) =>
               inventoryService.findDuplicate(auth.storeId, input)
             }
-            onLoadInventorySummary={() => inventoryService.summary(auth.storeId)}
+            onLoadInventorySummary={() =>
+              inventoryService.summary(auth.storeId)
+            }
             onLoadFrameSuggestions={(input) =>
               inventoryService.suggestions(auth.storeId, input)
             }
@@ -1511,7 +2423,11 @@ export function WorkspacePage({
               )
             }
             onApplyMovement={(stockId, input) =>
-              run(() => inventoryService.createMovement(auth.storeId, stockId, input), "Mouvement de stock enregistré.")
+              run(
+                () =>
+                  inventoryService.createMovement(auth.storeId, stockId, input),
+                "Mouvement de stock enregistré.",
+              )
             }
             onExportCsv={async () => {
               const blob = await inventoryService.exportCsv(auth.storeId);
@@ -1534,7 +2450,13 @@ export function WorkspacePage({
               )
             }
             onUpdateThreshold={(stockId, seuil) =>
-              run(() => inventoryService.update(auth.storeId, stockId, { seuil_reapprovisionnement: seuil }), "Seuil de réapprovisionnement mis à jour.")
+              run(
+                () =>
+                  inventoryService.update(auth.storeId, stockId, {
+                    seuil_reapprovisionnement: seuil,
+                  }),
+                "Seuil de réapprovisionnement mis à jour.",
+              )
             }
             onUpdateStock={(stockId, input) =>
               runInventoryWrite(
@@ -1562,36 +2484,65 @@ export function WorkspacePage({
               catalogueService.externalImageSuggestions(auth.storeId, search)
             }
             onSearchPaidCatalogue={(search) =>
-              catalogueService.paidExternalImageSuggestions(auth.storeId, search)
+              catalogueService.paidExternalImageSuggestions(
+                auth.storeId,
+                search,
+              )
             }
             onScanReference={(image) =>
               inventoryService.scanReference(auth.storeId, image)
             }
             onCreateLocation={async (input) => {
-              const location = await storesService.createLocation(auth.storeId, input);
+              const location = await storesService.createLocation(
+                auth.storeId,
+                input,
+              );
               setNotice("Emplacement créé.");
               setVersion((previous) => previous + 1);
               return location;
             }}
             onUpdateLocation={async (locationId, input) => {
-              const location = await storesService.updateLocation(auth.storeId, locationId, input);
+              const location = await storesService.updateLocation(
+                auth.storeId,
+                locationId,
+                input,
+              );
               setNotice("Emplacement mis à jour.");
               setVersion((previous) => previous + 1);
               return location;
             }}
             onCreateLocationType={async (input) => {
-              const type = await storesService.createLocationType(auth.storeId, input);
+              const type = await storesService.createLocationType(
+                auth.storeId,
+                input,
+              );
               setNotice("Type d’emplacement créé.");
               setVersion((previous) => previous + 1);
               return type;
             }}
             onUpdateLocationType={async (typeId, input) => {
-              const type = await storesService.updateLocationType(auth.storeId, typeId, input);
+              const type = await storesService.updateLocationType(
+                auth.storeId,
+                typeId,
+                input,
+              );
               setNotice("Type d’emplacement mis à jour.");
               setVersion((previous) => previous + 1);
               return type;
             }}
-            onLoadMovements={(stockId) => inventoryService.movements(auth.storeId, stockId)}
+            onLoadMovements={(stockId) =>
+              inventoryService.movements(auth.storeId, stockId)
+            }
+          />
+        );
+
+      case "purchasing":
+        return (
+          <OpticianPurchasing
+            storeId={auth.storeId}
+            canCreateStock={portal === "optician"}
+            canViewCustomerOrders={portal === "optician"}
+            canViewPrescriptionData={portal === "optician"}
           />
         );
 
@@ -1601,7 +2552,13 @@ export function WorkspacePage({
             appointmentsData={data.appointments}
             storeId={auth.storeId}
             onUpdateStatus={(appointmentId, statut) =>
-              run(() => storesService.updateAppointment(auth.storeId, appointmentId, { statut }), "Statut du rendez-vous mis à jour.")
+              run(
+                () =>
+                  storesService.updateAppointment(auth.storeId, appointmentId, {
+                    statut,
+                  }),
+                "Statut du rendez-vous mis à jour.",
+              )
             }
           />
         );
@@ -1626,7 +2583,12 @@ export function WorkspacePage({
             }
             onUpdateClient={(clientId, input) =>
               run(
-                () => clientsService.updateStoreClient(auth.storeId, clientId, input),
+                () =>
+                  clientsService.updateStoreClient(
+                    auth.storeId,
+                    clientId,
+                    input,
+                  ),
                 "Fiche client mise à jour.",
               )
             }
@@ -1637,7 +2599,10 @@ export function WorkspacePage({
               )
             }
             onImportClients={async (file) => {
-              const report = await clientsService.importStoreClients(auth.storeId, file);
+              const report = await clientsService.importStoreClients(
+                auth.storeId,
+                file,
+              );
               setNotice(`${report.created} client(s) importé(s).`);
               setVersion((previous) => previous + 1);
               return report;
@@ -1647,7 +2612,12 @@ export function WorkspacePage({
             }
             onCreatePrescription={(clientId, input) =>
               run(
-                () => clientsService.createStorePrescription(auth.storeId, clientId, input),
+                () =>
+                  clientsService.createStorePrescription(
+                    auth.storeId,
+                    clientId,
+                    input,
+                  ),
                 "Ordonnance enregistrée.",
               )
             }
@@ -1705,11 +2675,24 @@ function ActionButton({
   const [failure, setFailure] = useState("");
   return (
     <div className="action-control">
-      <button className={`button ${danger ? "danger" : "secondary"}`} disabled={pending} onClick={async () => {
-        setPending(true);
-        setFailure("");
-        try { await onClick(); } catch (error) { setFailure(messageOf(error)); } finally { setPending(false); }
-      }} type="button">{pending ? "Traitement…" : label}</button>
+      <button
+        className={`button ${danger ? "danger" : "secondary"}`}
+        disabled={pending}
+        onClick={async () => {
+          setPending(true);
+          setFailure("");
+          try {
+            await onClick();
+          } catch (error) {
+            setFailure(messageOf(error));
+          } finally {
+            setPending(false);
+          }
+        }}
+        type="button"
+      >
+        {pending ? "Traitement…" : label}
+      </button>
       {failure && <small className="error-message">{failure}</small>}
     </div>
   );
@@ -1725,14 +2708,27 @@ function ProfileDetail({
   const [profile, setProfile] = useState<unknown>(null);
   const [failure, setFailure] = useState("");
   useEffect(() => {
-    usersService.publicProfile(userId).then(setProfile).catch((error) => setFailure(messageOf(error)));
+    usersService
+      .publicProfile(userId)
+      .then(setProfile)
+      .catch((error) => setFailure(messageOf(error)));
   }, [userId]);
   return (
     <>
       {failure && <Notice kind="error">{failure}</Notice>}
       <DataView value={profile} />
-      <ActionButton label="Suivre cet utilisateur" onClick={() => run(() => usersService.follow(userId), "Utilisateur suivi.")} />
-      <ActionButton label="Ne plus suivre" onClick={() => run(() => usersService.unfollow(userId), "Utilisateur ne suit plus.")} />
+      <ActionButton
+        label="Suivre cet utilisateur"
+        onClick={() =>
+          run(() => usersService.follow(userId), "Utilisateur suivi.")
+        }
+      />
+      <ActionButton
+        label="Ne plus suivre"
+        onClick={() =>
+          run(() => usersService.unfollow(userId), "Utilisateur ne suit plus.")
+        }
+      />
     </>
   );
 }
@@ -1765,12 +2761,20 @@ function OrderDetails({
     <>
       {failure && <Notice kind="error">{failure}</Notice>}
       <DataView value={order} />
-      <Panel title="Historique de paiement (lecture seule)"><DataView value={payments} /></Panel>
-      <Panel title="Historique de remboursement (lecture seule)"><DataView value={refunds} /></Panel>
-      <ActionButton label="Annuler la commande impayée" danger onClick={async () => {
-        if (!window.confirm("Annuler cette commande impayée ?")) return;
-        await run(() => ordersService.cancel(orderId), "Commande annulée.");
-      }} />
+      <Panel title="Historique de paiement (lecture seule)">
+        <DataView value={payments} />
+      </Panel>
+      <Panel title="Historique de remboursement (lecture seule)">
+        <DataView value={refunds} />
+      </Panel>
+      <ActionButton
+        label="Annuler la commande impayée"
+        danger
+        onClick={async () => {
+          if (!window.confirm("Annuler cette commande impayée ?")) return;
+          await run(() => ordersService.cancel(orderId), "Commande annulée.");
+        }}
+      />
     </>
   );
 }
@@ -1781,7 +2785,8 @@ function postCards(
   owned = false,
 ) {
   const posts = pageItems(value);
-  if (!posts.length) return <p className="muted">Aucune publication publique pour le moment.</p>;
+  if (!posts.length)
+    return <p className="muted">Aucune publication publique pour le moment.</p>;
   return (
     <div className="entity-list">
       {posts.map((post, index) => {
@@ -1791,29 +2796,116 @@ function postCards(
           <article className="entity-card" key={id || index}>
             <h3>{stringOf(record.legende) || "Publication"}</h3>
             <DataView value={record.auteur} />
-            {id && <div className="button-row">
-              <ActionButton label="J’aime" onClick={() => run(() => socialService.like(id), "Publication aimée.")} />
-              <ActionButton label="Je n’aime plus" onClick={() => run(() => socialService.unlike(id), "Publication désaimée.")} />
-              <ActionButton label="Reposter" onClick={() => run(() => socialService.repost(id), "Publication repartagée.")} />
-              <ActionButton label="Retirer le repost" onClick={() => run(() => socialService.unrepost(id), "Repost retiré.")} />
-              {owned && <ActionButton label="Supprimer la publication" danger onClick={async () => {
-                if (!window.confirm("Supprimer cette publication ?")) return;
-                await run(() => socialService.deletePost(id), "Publication supprimée.");
-              }} />}
-              <ActionButton label="Voir les commentaires" onClick={async () => {
-                const comments = await socialService.comments(id);
-                window.alert(JSON.stringify(comments, null, 2));
-              }} />
-            </div>}
-            {id && owned && <Form fields={[
-              { name: "legende", label: "Texte de publication mis à jour", required: true },
-              { name: "visibilite", label: "Visibilité", type: "select", options: ["PUBLIC", "PRIVE"], defaultValue: "PUBLIC" },
-            ]} submitLabel="Mettre à jour la publication"
-            onSubmit={(values) => run(() => socialService.updatePost(id, values), "Publication mise à jour.")} />}
-            {id && <Form fields={[{ name: "contenu", label: "Commentaire", required: true }]} submitLabel="Commenter"
-              onSubmit={(values) => run(() => socialService.addComment(id, values), "Commentaire ajouté.")} />}
-            {id && owned && <Form fields={[{ name: "comment_id", label: "ID du commentaire à supprimer", required: true }]} submitLabel="Supprimer le commentaire"
-              onSubmit={(values) => run(() => socialService.deleteComment(String(values.comment_id)), "Commentaire supprimé.")} />}
+            {id && (
+              <div className="button-row">
+                <ActionButton
+                  label="J’aime"
+                  onClick={() =>
+                    run(() => socialService.like(id), "Publication aimée.")
+                  }
+                />
+                <ActionButton
+                  label="Je n’aime plus"
+                  onClick={() =>
+                    run(() => socialService.unlike(id), "Publication désaimée.")
+                  }
+                />
+                <ActionButton
+                  label="Reposter"
+                  onClick={() =>
+                    run(
+                      () => socialService.repost(id),
+                      "Publication repartagée.",
+                    )
+                  }
+                />
+                <ActionButton
+                  label="Retirer le repost"
+                  onClick={() =>
+                    run(() => socialService.unrepost(id), "Repost retiré.")
+                  }
+                />
+                {owned && (
+                  <ActionButton
+                    label="Supprimer la publication"
+                    danger
+                    onClick={async () => {
+                      if (!window.confirm("Supprimer cette publication ?"))
+                        return;
+                      await run(
+                        () => socialService.deletePost(id),
+                        "Publication supprimée.",
+                      );
+                    }}
+                  />
+                )}
+                <ActionButton
+                  label="Voir les commentaires"
+                  onClick={async () => {
+                    const comments = await socialService.comments(id);
+                    window.alert(JSON.stringify(comments, null, 2));
+                  }}
+                />
+              </div>
+            )}
+            {id && owned && (
+              <Form
+                fields={[
+                  {
+                    name: "legende",
+                    label: "Texte de publication mis à jour",
+                    required: true,
+                  },
+                  {
+                    name: "visibilite",
+                    label: "Visibilité",
+                    type: "select",
+                    options: ["PUBLIC", "PRIVE"],
+                    defaultValue: "PUBLIC",
+                  },
+                ]}
+                submitLabel="Mettre à jour la publication"
+                onSubmit={(values) =>
+                  run(
+                    () => socialService.updatePost(id, values),
+                    "Publication mise à jour.",
+                  )
+                }
+              />
+            )}
+            {id && (
+              <Form
+                fields={[
+                  { name: "contenu", label: "Commentaire", required: true },
+                ]}
+                submitLabel="Commenter"
+                onSubmit={(values) =>
+                  run(
+                    () => socialService.addComment(id, values),
+                    "Commentaire ajouté.",
+                  )
+                }
+              />
+            )}
+            {id && owned && (
+              <Form
+                fields={[
+                  {
+                    name: "comment_id",
+                    label: "ID du commentaire à supprimer",
+                    required: true,
+                  },
+                ]}
+                submitLabel="Supprimer le commentaire"
+                onSubmit={(values) =>
+                  run(
+                    () =>
+                      socialService.deleteComment(String(values.comment_id)),
+                    "Commentaire supprimé.",
+                  )
+                }
+              />
+            )}
           </article>
         );
       })}
@@ -1827,22 +2919,49 @@ function addressCards(
   remove: (id: string) => Promise<void>,
 ) {
   const addresses = pageItems(value);
-  if (!addresses.length) return <p className="muted">Aucune adresse enregistrée.</p>;
-  return <div className="entity-list">{addresses.map((address, index) => {
-    const record = recordOf(address);
-    const id = stringOf(record.id);
-    return (
-      <article className="entity-card" key={id || index}>
-        <h3>{stringOf(record.libelle) || "Adresse"} {record.est_par_defaut ? <span className="badge">Par défaut</span> : null}</h3>
-        <p>{stringOf(record.ligne_1)} {stringOf(record.ligne_2)} · {stringOf(record.ville)}</p>
-        <p className="muted">{stringOf(record.code_pays)} {stringOf(record.code_postal)}</p>
-        {id && <div className="button-row">
-          <button className="button secondary" onClick={() => edit(id)} type="button">Modifier</button>
-          <ActionButton danger label="Supprimer" onClick={() => remove(id)} />
-        </div>}
-      </article>
-    );
-  })}</div>;
+  if (!addresses.length)
+    return <p className="muted">Aucune adresse enregistrée.</p>;
+  return (
+    <div className="entity-list">
+      {addresses.map((address, index) => {
+        const record = recordOf(address);
+        const id = stringOf(record.id);
+        return (
+          <article className="entity-card" key={id || index}>
+            <h3>
+              {stringOf(record.libelle) || "Adresse"}{" "}
+              {record.est_par_defaut ? (
+                <span className="badge">Par défaut</span>
+              ) : null}
+            </h3>
+            <p>
+              {stringOf(record.ligne_1)} {stringOf(record.ligne_2)} ·{" "}
+              {stringOf(record.ville)}
+            </p>
+            <p className="muted">
+              {stringOf(record.code_pays)} {stringOf(record.code_postal)}
+            </p>
+            {id && (
+              <div className="button-row">
+                <button
+                  className="button secondary"
+                  onClick={() => edit(id)}
+                  type="button"
+                >
+                  Modifier
+                </button>
+                <ActionButton
+                  danger
+                  label="Supprimer"
+                  onClick={() => remove(id)}
+                />
+              </div>
+            )}
+          </article>
+        );
+      })}
+    </div>
+  );
 }
 
 function entityCards(
@@ -1852,25 +2971,45 @@ function entityCards(
 ) {
   const items = pageItems(value);
   if (!items.length) return <p className="muted">Aucune donnée trouvée.</p>;
-  return <div className="entity-list">{items.map((item, index) => {
-    const record = recordOf(item);
-    const id = stringOf(record.id);
-    const name = stringOf(record.nom) || stringOf(record.name) || stringOf(record.titre) || stringOf(record.nom_utilisateur) || `Enregistrement ${index + 1}`;
-    return (
-      <article className="entity-card" key={id || index}>
-        <h3>{name}</h3>
-        <p className="muted">{stringOf(record.description) || stringOf(record.slug) || stringOf(record.type) || ""}</p>
-        {hrefFor && id && <Link className="button secondary" href={hrefFor(id)}>{actionLabel}</Link>}
-        {!hrefFor && <DataView value={item} />}
-      </article>
-    );
-  })}</div>;
+  return (
+    <div className="entity-list">
+      {items.map((item, index) => {
+        const record = recordOf(item);
+        const id = stringOf(record.id);
+        const name =
+          stringOf(record.nom) ||
+          stringOf(record.name) ||
+          stringOf(record.titre) ||
+          stringOf(record.nom_utilisateur) ||
+          `Enregistrement ${index + 1}`;
+        return (
+          <article className="entity-card" key={id || index}>
+            <h3>{name}</h3>
+            <p className="muted">
+              {stringOf(record.description) ||
+                stringOf(record.slug) ||
+                stringOf(record.type) ||
+                ""}
+            </p>
+            {hrefFor && id && (
+              <Link className="button secondary" href={hrefFor(id)}>
+                {actionLabel}
+              </Link>
+            )}
+            {!hrefFor && <DataView value={item} />}
+          </article>
+        );
+      })}
+    </div>
+  );
 }
 
 function objectData(value: unknown) {
-  return value === null || value === undefined
-    ? <p className="muted">Aucune donnée disponible.</p>
-    : <DataView value={value} />;
+  return value === null || value === undefined ? (
+    <p className="muted">Aucune donnée disponible.</p>
+  ) : (
+    <DataView value={value} />
+  );
 }
 
 function pageItems(value: unknown): unknown[] {
@@ -1887,34 +3026,56 @@ function getPaginatedValue(
 ): unknown {
   if (portal === "client") {
     switch (section) {
-      case "stores": return hasResourceId ? null : data.stores;
-      case "products": return hasResourceId ? null : data.products;
-      case "following": return data.users;
-      case "orders": return data.orders;
-      case "social": return data.feed;
-      case "appointments": return data.appointments;
-      case "favorites": return data.favoriteProducts;
-      case "notifications": return data.notifications;
-      case "try-on": return data.sessions;
-      default: return null;
+      case "stores":
+        return hasResourceId ? null : data.stores;
+      case "products":
+        return hasResourceId ? null : data.products;
+      case "following":
+        return data.users;
+      case "orders":
+        return data.orders;
+      case "social":
+        return data.feed;
+      case "appointments":
+        return data.appointments;
+      case "favorites":
+        return data.favoriteProducts;
+      case "notifications":
+        return data.notifications;
+      case "try-on":
+        return data.sessions;
+      default:
+        return null;
     }
   }
   switch (section) {
-    case "members": return data.members;
-    case "products": return data.inventory;
-    case "inventory": return data.inventory;
-    case "appointments": return data.appointments;
-    case "customers": return data.customers;
-    case "orders": return data.orders;
-    case "transactions": return data.transactions;
-    case "activity": return data.activity;
-    default: return null;
+    case "members":
+      return data.members;
+    case "products":
+      return data.inventory;
+    case "inventory":
+      return data.inventory;
+    case "appointments":
+      return data.appointments;
+    case "customers":
+      return data.customers;
+    case "orders":
+      return data.orders;
+    case "transactions":
+      return data.transactions;
+    case "activity":
+      return data.activity;
+    default:
+      return null;
   }
 }
 
-function getPagination(value: unknown): { page: number; totalPages: number; total: number } | null {
+function getPagination(
+  value: unknown,
+): { page: number; totalPages: number; total: number } | null {
   const meta = recordOf(recordOf(value).meta);
-  if (typeof meta.page !== "number" || typeof meta.totalPages !== "number") return null;
+  if (typeof meta.page !== "number" || typeof meta.totalPages !== "number")
+    return null;
   return {
     page: meta.page,
     totalPages: meta.totalPages,
@@ -1924,12 +3085,14 @@ function getPagination(value: unknown): { page: number; totalPages: number; tota
 
 function recordOf(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null
-    ? value as Record<string, unknown>
+    ? (value as Record<string, unknown>)
     : {};
 }
 
 function stringOf(value: unknown): string {
-  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+  return typeof value === "string" || typeof value === "number"
+    ? String(value)
+    : "";
 }
 
 function messageOf(value: unknown): string {
@@ -1937,5 +3100,9 @@ function messageOf(value: unknown): string {
 }
 
 function NotAvailable() {
-  return <Panel title="Page indisponible"><p>Cette page ne fait pas partie du frontend actuel.</p></Panel>;
+  return (
+    <Panel title="Page indisponible">
+      <p>Cette page ne fait pas partie du frontend actuel.</p>
+    </Panel>
+  );
 }

@@ -1,5 +1,20 @@
 /* Styles isolés (CSS Module) – alignés sur le globals.css du site :
    fond #fbfaf7, texte #1c1917, police héritée (Arial), mode sombre piloté par la classe .dark */
+.advisorTheme {
+  --background: #fbfaf7;
+  --foreground: #1c1917;
+  --muted: #57534e;
+  --line: rgba(28, 25, 23, 0.14);
+  --accent: #8a6a2f;
+}
+:global(.dark) .advisorTheme {
+  --background: #1c1917;
+  --foreground: #fbfaf7;
+  --muted: #c6bbab;
+  --line: rgba(251, 250, 247, 0.15);
+  --accent: #d7b76d;
+}
+
 .root {
   --adv-bg: var(--background, #fbfaf7);
   --adv-ink: var(--foreground, #1c1917);

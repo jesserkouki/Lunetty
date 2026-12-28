@@ -18,7 +18,7 @@ import {
 } from '@prisma/client';
 import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { extname, resolve } from 'node:path';
 import { PasswordHasher } from '../auth/password-hasher.service';
 import { ClerkIdentityService } from '../auth/clerk-identity.service';
@@ -27,6 +27,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PaginationDto, paginated } from '../common/dto/pagination.dto';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
 import {
+  isCollaboratorPermissionCode,
   isStorePermissionCode,
   isStorePermissionPreset,
   canAssignStoreRole,
@@ -38,6 +39,7 @@ import { UpdateStoreDto } from './dto/update-store.dto';
 import { UpdateStoreMemberDto } from './dto/update-store-member.dto';
 import { RneVerificationService } from './rne-verification.service';
 import { createStoreSlug } from './store-slug';
+import { assertCanCreateOwnedStore } from './store-owner-create.guard';
 
 const publicStoreSelect = {
   id: true,
@@ -139,9 +141,46 @@ export class StoresService {
     return paginated(data, total, pagination.page, pagination.limit);
   }
 
+  async owned(userId: string) {
+    const memberships = await this.prisma.membreMagasin.findMany({
+      where: {
+        utilisateur_id: userId,
+        role: RoleMembre.PROPRIETAIRE,
+      },
+      select: {
+        id: true,
+        magasin: {
+          select: {
+            id: true,
+            nom: true,
+            slug: true,
+            statut: true,
+            supprime_le: true,
+          },
+        },
+      },
+      orderBy: { cree_le: 'asc' },
+    });
+
+    return {
+      stores: memberships.map(({ id, magasin }) => ({
+        membershipId: id,
+        storeId: magasin.id,
+        store: {
+          id: magasin.id,
+          nom: magasin.nom,
+          slug: magasin.slug,
+        },
+        status: magasin.statut,
+        deletedAt: magasin.supprime_le,
+      })),
+    };
+  }
+
   async create(userId: string, input: CreateStoreDto) {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await assertCanCreateOwnedStore(tx, userId);
         const platformControls = await tx.parametresPlateforme.findUnique({
           where: { id: 'global' },
           select: { inscriptions_magasins: true },
@@ -151,6 +190,13 @@ export class StoresService {
             'Les nouvelles inscriptions de boutiques sont temporairement désactivées.',
           );
         }
+        const ownerOffer = await tx.utilisateur.findUnique({
+          where: { id: userId },
+          select: {
+            offre_vendeur_id: true,
+            offre_vendeur_snapshot: true,
+          },
+        });
         const store = await tx.magasin.create({
           data: {
             nom: input.nom,
@@ -165,6 +211,12 @@ export class StoresService {
             url_image_couverture: input.url_image_couverture,
             fuseau_horaire: input.fuseau_horaire,
             devise: input.devise,
+            offre_vendeur_id: ownerOffer?.offre_vendeur_id ?? null,
+            offre_vendeur_snapshot:
+              ownerOffer?.offre_vendeur_snapshot !== null &&
+              ownerOffer?.offre_vendeur_snapshot !== undefined
+                ? (ownerOffer.offre_vendeur_snapshot as Prisma.InputJsonValue)
+                : Prisma.JsonNull,
           },
           select: managedStoreSelect,
         });
@@ -265,11 +317,16 @@ export class StoresService {
   }
 
   async update(userId: string, storeId: string, input: UpdateStoreDto) {
-    await this.storeAuthorization.requirePermission(
+    const membership = await this.storeAuthorization.requirePermission(
       userId,
       storeId,
       'shop.update',
     );
+    if (membership.role !== RoleMembre.PROPRIETAIRE) {
+      throw new ForbiddenException(
+        'Seuls les propriétaires peuvent modifier les paramètres de la boutique.',
+      );
+    }
     try {
       return await this.prisma.$transaction(async (tx) => {
         const before = await tx.magasin.findFirst({
@@ -416,11 +473,16 @@ export class StoresService {
     imageType: string,
     file: StoreImageFile,
   ) {
-    await this.storeAuthorization.requirePermission(
+    const membership = await this.storeAuthorization.requirePermission(
       userId,
       storeId,
       'shop.update',
     );
+    if (membership.role !== RoleMembre.PROPRIETAIRE) {
+      throw new ForbiddenException(
+        'Seul le propriétaire peut modifier les images de la boutique.',
+      );
+    }
     if (imageType !== 'logo' && imageType !== 'cover') {
       throw new BadRequestException('Le type d’image doit être logo ou cover.');
     }
@@ -512,16 +574,110 @@ export class StoresService {
     return { success: true };
   }
 
+  async reactivate(userId: string, storeId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const membership = await tx.membreMagasin.findFirst({
+        where: {
+          utilisateur_id: userId,
+          magasin_id: storeId,
+          role: RoleMembre.PROPRIETAIRE,
+        },
+        select: {
+          id: true,
+          statut: true,
+          magasin: {
+            select: {
+              id: true,
+              nom: true,
+              statut: true,
+              supprime_le: true,
+            },
+          },
+        },
+      });
+      if (!membership) {
+        throw new ForbiddenException(
+          'Seul le propriétaire peut réactiver cette boutique.',
+        );
+      }
+
+      const { magasin } = membership;
+      if (magasin.statut === StatutMagasin.SUSPENDU) {
+        throw new ForbiddenException(
+          'Cette boutique a été suspendue par un administrateur.',
+        );
+      }
+      if (magasin.statut !== StatutMagasin.FERME) {
+        throw new ConflictException('Cette boutique n’est pas fermée.');
+      }
+
+      const closure = await tx.journalAudit.findFirst({
+        where: {
+          magasin_id: storeId,
+          type_entite: 'store',
+          entite_id: storeId,
+          action: { in: ['store.archived', 'store.status_changed'] },
+        },
+        orderBy: { cree_le: 'desc' },
+        select: { action: true, acteur_id: true },
+      });
+      if (closure?.action !== 'store.archived' || closure.acteur_id !== userId) {
+        throw new ForbiddenException(
+          'Seul le propriétaire ayant fermé cette boutique peut la réactiver.',
+        );
+      }
+
+      const updatedStore = await tx.magasin.update({
+        where: { id: storeId },
+        data: {
+          statut: StatutMagasin.ACTIVE,
+          supprime_le: null,
+        },
+        select: {
+          id: true,
+          nom: true,
+          slug: true,
+          statut: true,
+        },
+      });
+      if (membership.statut !== StatutAdhesion.ACTIVE) {
+        await tx.membreMagasin.update({
+          where: { id: membership.id },
+          data: { statut: StatutAdhesion.ACTIVE },
+        });
+      }
+      await this.audit.record(tx, {
+        storeId,
+        actorId: userId,
+        action: 'store.reactivated',
+        entityType: 'store',
+        entityId: storeId,
+        description: 'Boutique réactivée',
+        before: {
+          status: magasin.statut,
+          deletedAt: magasin.supprime_le,
+        },
+        after: { status: StatutMagasin.ACTIVE, deletedAt: null },
+      });
+      return updatedStore;
+    });
+  }
+
   async listMembers(
     userId: string,
     storeId: string,
     pagination: PaginationDto,
   ) {
-    await this.storeAuthorization.requirePermission(
+    const membership = await this.storeAuthorization.requirePermission(
       userId,
       storeId,
       'employees.view',
     );
+    if (membership.role !== RoleMembre.PROPRIETAIRE) {
+      throw new ForbiddenException(
+        'Seul le propriétaire peut gérer les collaborateurs.',
+      );
+    }
     const where = { magasin_id: storeId };
     const employeeWhere = {
       magasin_id: storeId,
@@ -580,11 +736,17 @@ export class StoresService {
     storeId: string,
     input: CreateStoreMemberDto,
   ) {
-    const actor = await this.storeAuthorization.requirePermission(
+    const membership = await this.storeAuthorization.requirePermission(
       actorId,
       storeId,
       'employees.create',
     );
+    if (membership.role !== RoleMembre.PROPRIETAIRE) {
+      throw new ForbiddenException(
+        'Seul le propriétaire peut créer des collaborateurs.',
+      );
+    }
+    const actor = membership;
     if (!canAssignStoreRole(actor.role, input.role)) {
       throw new ForbiddenException(
         'Vous ne pouvez pas attribuer un rôle égal ou supérieur au vôtre.',
@@ -599,6 +761,11 @@ export class StoresService {
     for (const override of overrides) {
       if (!isStorePermissionCode(override.code)) {
         throw new BadRequestException(`Autorisation inconnue : ${override.code}`);
+      }
+      if (!isCollaboratorPermissionCode(override.code)) {
+        throw new BadRequestException(
+          `Cette autorisation ne peut pas être attribuée à un collaborateur : ${override.code}`,
+        );
       }
       if (seenPermissions.has(override.code)) {
         throw new BadRequestException(
@@ -809,10 +976,8 @@ export class StoresService {
       : await this.storeAuthorization.requireActiveMembership(actorId, storeId);
     if (!isSelfAcceptingInvite) {
       if (actor?.role !== RoleMembre.PROPRIETAIRE) {
-        await this.storeAuthorization.requirePermission(
-          actorId,
-          storeId,
-          'employees.update',
+        throw new ForbiddenException(
+          'Seul le propriétaire peut gérer les adhésions des collaborateurs.',
         );
       }
       if (
@@ -878,6 +1043,86 @@ export class StoresService {
     });
   }
 
+  async resetMemberAccess(
+    actorId: string,
+    storeId: string,
+    memberId: string,
+  ) {
+    const actor =
+      await this.storeAuthorization.requireActiveMembership(actorId, storeId);
+    if (actor.role !== RoleMembre.PROPRIETAIRE) {
+      throw new ForbiddenException(
+        'Seul le propriétaire peut réinitialiser l’accès d’un collaborateur.',
+      );
+    }
+    const member = await this.prisma.membreMagasin.findFirst({
+      where: {
+        id: memberId,
+        magasin_id: storeId,
+        role: { not: RoleMembre.PROPRIETAIRE },
+        statut: { not: StatutAdhesion.RETIRE },
+      },
+      select: {
+        id: true,
+        utilisateur: {
+          select: {
+            id: true,
+            clerk_user_id: true,
+            statut: true,
+            doit_changer_mot_de_passe: true,
+          },
+        },
+      },
+    });
+    if (!member) {
+      throw new NotFoundException('Collaborateur introuvable dans cette boutique.');
+    }
+    if (member.utilisateur.statut !== StatutUtilisateur.ACTIVE) {
+      throw new ForbiddenException(
+        'Le compte utilisateur est désactivé et ne peut pas être réinitialisé ici.',
+      );
+    }
+    const temporaryPassword = randomBytes(32).toString('base64url');
+    const passwordHash = await this.passwordHasher.hash(temporaryPassword);
+    if (member.utilisateur.clerk_user_id) {
+      if (!this.clerkIdentity) {
+        throw new InternalServerErrorException(
+          'Le service de réinitialisation des comptes de connexion est indisponible.',
+        );
+      }
+      await this.clerkIdentity.resetEmployeePassword(
+        member.utilisateur.clerk_user_id,
+        temporaryPassword,
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.utilisateur.update({
+        where: { id: member.utilisateur.id },
+        data: {
+          empreinte_mot_de_passe: passwordHash,
+          doit_changer_mot_de_passe: true,
+        },
+      });
+      await this.audit.record(tx, {
+        storeId,
+        actorId,
+        action: 'employee.access_reset',
+        entityType: 'store_membership',
+        entityId: member.id,
+        description: 'Accès du collaborateur réinitialisé',
+        before: {
+          mustChangePassword: member.utilisateur.doit_changer_mot_de_passe,
+        },
+        after: { mustChangePassword: true },
+      });
+      return {
+        memberId: member.id,
+        temporaryPassword,
+      };
+    });
+  }
+
   async removeMember(actorId: string, storeId: string, memberId: string) {
     const actorMembership =
       await this.storeAuthorization.requireActiveMembership(actorId, storeId);
@@ -892,10 +1137,8 @@ export class StoresService {
       member.utilisateur_id !== actorId &&
       actorMembership.role !== RoleMembre.PROPRIETAIRE
     ) {
-      await this.storeAuthorization.requirePermission(
-        actorId,
-        storeId,
-        'employees.remove',
+      throw new ForbiddenException(
+        'Seul le propriétaire peut retirer un collaborateur.',
       );
     }
     if (

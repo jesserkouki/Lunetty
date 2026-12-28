@@ -6,6 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  CanalVenteCommande,
+  CoteOeil,
   FournisseurPaiement,
   Prisma,
   RoleMembre,
@@ -13,9 +15,11 @@ import {
   StatutCommande,
   StatutPaiement,
   StatutRemboursement,
+  TypeArticleStock,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
+import { AfterSalesService } from '../after-sales/after-sales.service';
 import { StoreAuthorizationService } from '../common/guards/store-authorization.service';
 import { StorePermissionCode } from '../common/guards/store-permissions';
 import { PaginationDto, paginated } from '../common/dto/pagination.dto';
@@ -26,12 +30,14 @@ import { UpdateStoreOrderStatusDto } from './dto/update-store-order-status.dto';
 import { CreateCounterOrderDto } from './dto/create-counter-order.dto';
 import { RecordCounterPaymentDto } from './dto/record-counter-payment.dto';
 import { CreateCounterRefundDto } from './dto/create-counter-refund.dto';
+import { UpdatePrescriptionWarningSettingsDto } from './dto/update-prescription-warning-settings.dto';
 import {
   buildOrderNameMatch,
   buildOrderWordMatch,
   prepareOrderSearch,
   escapeOrderLike,
 } from './order-search';
+import { splitTaxIncludedAmount } from '../invoicing/fiscal-math';
 
 const orderDetails = {
   id: true,
@@ -57,10 +63,12 @@ const orderDetails = {
       instantane_variante: true,
       instantane_reference: true,
       quantite: true,
+      quantite_a_approvisionner: true,
       stock_id: true,
       stock: { select: { quantite_disponible: true, quantite_reservee: true } },
       prix_unitaire: true,
       total_ligne: true,
+      options_techniques_verre: true,
     },
   },
   paiements: {
@@ -120,6 +128,7 @@ const sellerProfileOrderSelect = {
 const orderStatusDatabaseValue: Record<StatutCommande, string> = {
   [StatutCommande.EN_ATTENTE_PAIEMENT]: 'PENDING_PAYMENT',
   [StatutCommande.PAYE]: 'PAID',
+  [StatutCommande.EN_ATTENTE_APPROVISIONNEMENT]: 'AWAITING_SUPPLY',
   [StatutCommande.CONFIRME]: 'CONFIRMED',
   [StatutCommande.EN_TRAITEMENT]: 'PROCESSING',
   [StatutCommande.PRET_A_RETIRER]: 'READY_FOR_PICKUP',
@@ -141,9 +150,23 @@ function orderDetailsFor(
   includeDeliveryAddress: boolean,
   includeClientContact = false,
   includeRefunds = false,
+  includePrescriptionData = false,
 ): Prisma.CommandeSelect {
   return {
     ...orderDetails,
+    ...(includePrescriptionData
+      ? {
+          ordonnance_id: true,
+          instantane_ordonnance: true,
+          articles: {
+            select: {
+              ...orderDetails.articles.select,
+              ordonnance_id: true,
+              caracteristiques_verre: true,
+            },
+          },
+        }
+      : {}),
     instantane_adresse_livraison: includeDeliveryAddress,
     utilisateur: {
       select: {
@@ -166,6 +189,173 @@ function orderDetailsFor(
   };
 }
 
+type PrescriptionEyeSnapshot = {
+  cote: string;
+  sphere: Prisma.Decimal | null;
+  cylindre: Prisma.Decimal | null;
+  axe: number | null;
+  addition: Prisma.Decimal | null;
+  prisme: Prisma.Decimal | null;
+  base: string | null;
+  ecart_pupillaire: Prisma.Decimal | null;
+};
+
+type PrescriptionSnapshot = {
+  id: string;
+  titre: string | null;
+  prescrit_le: Date | null;
+  expire_le: Date | null;
+  yeux: PrescriptionEyeSnapshot[];
+};
+
+type CounterTaxSnapshot = {
+  categorie: TypeArticleStock;
+  devise: 'TND';
+  mode_prix: 'TTC';
+  taux_tva: string;
+  total_ht: string;
+  total_tva: string;
+  total_ttc: string;
+  version_configuration: number;
+};
+
+function subtractCalendarMonths(date: Date, months: number) {
+  const result = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
+  );
+  const day = result.getUTCDate();
+  result.setUTCDate(1);
+  result.setUTCMonth(result.getUTCMonth() - months);
+  const lastDay = new Date(
+    Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  result.setUTCDate(Math.min(day, lastDay));
+  return result;
+}
+
+function dateOnly(value: Date | null) {
+  return value?.toISOString().slice(0, 10) ?? null;
+}
+
+function prescriptionWarningReasons(
+  prescription: PrescriptionSnapshot,
+  warningMonths: number,
+  now: Date,
+) {
+  const reasons: string[] = [];
+  if (!prescription.prescrit_le) {
+    reasons.push('DATE_MANQUANTE');
+  } else if (
+    prescription.prescrit_le < subtractCalendarMonths(now, warningMonths)
+  ) {
+    reasons.push('ANCIENNE');
+  }
+  const today = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  if (prescription.expire_le && prescription.expire_le < today) {
+    reasons.push('EXPIREE');
+  }
+  return reasons;
+}
+
+function toPrescriptionSnapshot(
+  prescription: PrescriptionSnapshot,
+): Prisma.InputJsonObject {
+  return {
+    id: prescription.id,
+    ...(prescription.titre ? { titre: prescription.titre } : {}),
+    ...(dateOnly(prescription.prescrit_le)
+      ? { prescrit_le: dateOnly(prescription.prescrit_le)! }
+      : {}),
+    ...(dateOnly(prescription.expire_le)
+      ? { expire_le: dateOnly(prescription.expire_le)! }
+      : {}),
+    yeux: prescription.yeux.map((eye) => ({
+      cote: eye.cote,
+      ...(eye.sphere !== null ? { sphere: eye.sphere.toString() } : {}),
+      ...(eye.cylindre !== null ? { cylindre: eye.cylindre.toString() } : {}),
+      ...(eye.axe !== null ? { axe: eye.axe } : {}),
+      ...(eye.addition !== null ? { addition: eye.addition.toString() } : {}),
+      ...(eye.prisme !== null ? { prisme: eye.prisme.toString() } : {}),
+      ...(eye.base !== null ? { base: eye.base } : {}),
+      ...(eye.ecart_pupillaire !== null
+        ? { ecart_pupillaire: eye.ecart_pupillaire.toString() }
+        : {}),
+    })),
+  } satisfies Prisma.InputJsonObject;
+}
+
+function toLensSnapshot(
+  prescription: PrescriptionSnapshot,
+  sides: CoteOeil[] = [CoteOeil.DROIT, CoteOeil.GAUCHE],
+): Prisma.InputJsonObject {
+  return {
+    yeux: prescription.yeux
+      .filter((eye) => sides.includes(eye.cote as CoteOeil))
+      .map((eye) => ({
+      cote: eye.cote,
+      ...(eye.sphere !== null ? { sphere: eye.sphere.toString() } : {}),
+      ...(eye.cylindre !== null ? { cylindre: eye.cylindre.toString() } : {}),
+      ...(eye.axe !== null ? { axe: eye.axe } : {}),
+      ...(eye.addition !== null ? { addition: eye.addition.toString() } : {}),
+      ...(eye.prisme !== null ? { prisme: eye.prisme.toString() } : {}),
+      ...(eye.base !== null ? { base: eye.base } : {}),
+      ...(eye.ecart_pupillaire !== null
+        ? { ecart_pupillaire: eye.ecart_pupillaire.toString() }
+        : {}),
+      })),
+  } satisfies Prisma.InputJsonObject;
+}
+
+function toLensTechnicalSnapshot(stock: {
+  conception_verre: string | null;
+  traitement_verre: string | null;
+}, sides: CoteOeil[], selected?: {
+  yeux: Array<{
+    cote: CoteOeil;
+    conception_verre?: string;
+    traitement_verre?: string;
+    materiau?: string;
+    indice_refraction?: number;
+  }>;
+}): Prisma.InputJsonObject | undefined {
+  if (
+    !stock.conception_verre &&
+    !stock.traitement_verre &&
+    !selected?.yeux.some(
+      (eye) =>
+        eye.conception_verre ||
+        eye.traitement_verre ||
+        eye.materiau ||
+        eye.indice_refraction !== undefined,
+    )
+  ) {
+    return undefined;
+  }
+  const selectedBySide = new Map(
+    selected?.yeux.map((eye) => [eye.cote, eye] as const) ?? [],
+  );
+  return {
+    yeux: sides.map((cote) => {
+      const options = selectedBySide.get(cote);
+      return {
+      cote,
+      ...(options?.conception_verre ?? stock.conception_verre
+        ? { conception_verre: options?.conception_verre ?? stock.conception_verre! }
+        : {}),
+      ...(options?.traitement_verre ?? stock.traitement_verre
+        ? { traitement_verre: options?.traitement_verre ?? stock.traitement_verre! }
+        : {}),
+      ...(options?.materiau ? { materiau: options.materiau } : {}),
+      ...(options?.indice_refraction !== undefined
+        ? { indice_refraction: options.indice_refraction }
+        : {}),
+    };
+    }),
+  } satisfies Prisma.InputJsonObject;
+}
+
 @Injectable()
 export class StoreOrdersService {
   constructor(
@@ -173,7 +363,51 @@ export class StoreOrdersService {
     private readonly storeAuthorization: StoreAuthorizationService,
     private readonly audit: AuditService,
     private readonly stockService: StockService,
+    private readonly afterSales: AfterSalesService,
   ) {}
+
+  async getPrescriptionWarningSettings(userId: string, storeId: string) {
+    await this.storeAuthorization.requireMembership(userId, storeId, [
+      RoleMembre.PROPRIETAIRE,
+    ]);
+    return this.prisma.magasin.findUniqueOrThrow({
+      where: { id: storeId },
+      select: { duree_avertissement_ordonnance_mois: true },
+    });
+  }
+
+  async updatePrescriptionWarningSettings(
+    userId: string,
+    storeId: string,
+    input: UpdatePrescriptionWarningSettingsDto,
+  ) {
+    await this.storeAuthorization.requireMembership(userId, storeId, [
+      RoleMembre.PROPRIETAIRE,
+    ]);
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.magasin.update({
+        where: { id: storeId },
+        data: {
+          duree_avertissement_ordonnance_mois:
+            input.duree_avertissement_ordonnance_mois,
+        },
+        select: { duree_avertissement_ordonnance_mois: true },
+      });
+      await this.audit.record(tx, {
+        storeId,
+        actorId: userId,
+        action: 'store.prescription_warning_period_updated',
+        entityType: 'store',
+        entityId: storeId,
+        description: 'Durée d’avertissement des ordonnances modifiée',
+        after: {
+          duree_avertissement_ordonnance_mois:
+            updated.duree_avertissement_ordonnance_mois,
+        },
+      });
+      return updated;
+    });
+  }
 
   async list(
     userId: string,
@@ -317,6 +551,7 @@ export class StoreOrdersService {
             includeDeliveryAddress,
             permissions.has('clients.read'),
             permissions.has('transactions.view_refunds'),
+            permissions.has('inventory.view_prescription_data'),
           ),
         })
       : [];
@@ -339,11 +574,73 @@ export class StoreOrdersService {
   ) {
     await this.authorize(userId, storeId, 'orders.create');
     await this.authorize(userId, storeId, 'clients.read');
+    if (input.ordonnance_id) {
+      await this.authorize(userId, storeId, 'inventory.view_prescription_data');
+    }
     if (input.paiement_initial) {
       await this.authorize(userId, storeId, 'transactions.record_payment');
     }
-    if (new Set(input.articles.map((item) => item.stock_id)).size !== input.articles.length) {
+    const stockIds = input.articles.flatMap((item) =>
+      item.stock_id ? [item.stock_id] : [],
+    );
+    if (new Set(stockIds).size !== stockIds.length) {
       throw new BadRequestException('Chaque produit ne peut apparaître qu’une seule fois.');
+    }
+    if (
+      input.articles.some(
+        (item) => Boolean(item.stock_id) === Boolean(item.monture_apportee),
+      )
+    ) {
+      throw new BadRequestException(
+        'Chaque ligne doit correspondre à un article en stock ou à une monture apportée.',
+      );
+    }
+    if (
+      input.articles.some(
+        (item) =>
+          item.monture_apportee &&
+          (item.cotes || item.options_techniques_verre),
+      )
+    ) {
+      throw new BadRequestException(
+        'Les options par œil ne peuvent pas être appliquées à une monture apportée.',
+      );
+    }
+    if (
+      input.articles.some(
+        (item) =>
+          item.cotes &&
+          (new Set(item.cotes).size !== item.cotes.length ||
+            item.quantite !== item.cotes.length),
+      )
+    ) {
+      throw new BadRequestException(
+        'La quantité de verres doit correspondre aux yeux sélectionnés.',
+      );
+    }
+    if (
+      input.articles.some(
+        (item) =>
+          item.options_techniques_verre &&
+          (new Set(
+            item.options_techniques_verre.yeux.map((eye) => eye.cote),
+          ).size !== item.options_techniques_verre.yeux.length ||
+            (item.cotes &&
+              item.options_techniques_verre.yeux.some(
+                (eye) => !item.cotes?.includes(eye.cote),
+              ))),
+      )
+    ) {
+      throw new BadRequestException(
+        'Les options techniques doivent correspondre à un seul exemplaire de chaque œil sélectionné.',
+      );
+    }
+    if (
+      input.articles.filter((item) => item.monture_apportee).length > 1
+    ) {
+      throw new BadRequestException(
+        'Une seule monture apportée par le client peut être ajoutée à une commande.',
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -358,13 +655,101 @@ export class StoreOrdersService {
           profil_client_id: true,
           prenom: true,
           nom: true,
+          consentement_donnees_le: true,
         },
       });
       if (!client) throw new NotFoundException('Client introuvable.');
 
+      let prescription: PrescriptionSnapshot | null = null;
+      let warningMonths = 12;
+      let warningReasons: string[] = [];
+      if (input.ordonnance_id) {
+        if (!client.consentement_donnees_le) {
+          throw new ForbiddenException(
+            'Le consentement du client est requis pour utiliser ses données d’ordonnance.',
+          );
+        }
+        const storeSettings = await tx.magasin.findUnique({
+          where: { id: storeId },
+          select: { duree_avertissement_ordonnance_mois: true },
+        });
+        if (!storeSettings) throw new NotFoundException('Boutique introuvable.');
+        warningMonths = storeSettings.duree_avertissement_ordonnance_mois;
+        const selectedPrescription = await tx.ordonnance.findFirst({
+          where: {
+            id: input.ordonnance_id,
+            client_magasin_id: client.id,
+            magasin_prescripteur_id: storeId,
+          },
+          select: {
+            id: true,
+            titre: true,
+            prescrit_le: true,
+            expire_le: true,
+            yeux: {
+              select: {
+                cote: true,
+                sphere: true,
+                cylindre: true,
+                axe: true,
+                addition: true,
+                prisme: true,
+                base: true,
+                ecart_pupillaire: true,
+              },
+              orderBy: { cote: 'asc' },
+            },
+          },
+        });
+        if (!selectedPrescription) {
+          throw new NotFoundException(
+            'L’ordonnance sélectionnée ne correspond pas au client de cette commande.',
+          );
+        }
+        prescription = selectedPrescription;
+        warningReasons = prescriptionWarningReasons(
+          prescription,
+          warningMonths,
+          new Date(),
+        );
+        if (
+          warningReasons.length > 0 &&
+          input.confirmation_avertissement_ordonnance !== true
+        ) {
+          throw new BadRequestException({
+            code: 'PRESCRIPTION_WARNING_CONFIRMATION_REQUIRED',
+            message:
+              'Confirmez l’avertissement lié à la date ou à l’expiration de l’ordonnance pour continuer.',
+            raisons: warningReasons,
+          });
+        }
+      } else if (input.confirmation_avertissement_ordonnance) {
+        throw new BadRequestException(
+          'Aucune ordonnance ne peut être confirmée sans sélection.',
+        );
+      }
+
+      for (const stockId of [...stockIds].sort()) {
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT stocks."id"
+          FROM "stocks" AS stocks
+          INNER JOIN "emplacements_stock" AS locations
+            ON locations."id" = stocks."location_id"
+          WHERE stocks."id" = ${stockId}::uuid
+            AND locations."magasin_id" = ${storeId}::uuid
+            AND locations."est_actif" = true
+          FOR UPDATE OF stocks
+        `;
+        if (locked.length === 0) {
+          throw new NotFoundException(
+            'Un ou plusieurs produits ne sont pas disponibles dans cette boutique.',
+          );
+        }
+      }
+
       const stocks = await tx.stock.findMany({
         where: {
-          id: { in: input.articles.map((item) => item.stock_id) },
+          id: { in: stockIds },
           location: { magasin_id: storeId, est_actif: true },
         },
         select: {
@@ -372,18 +757,80 @@ export class StoreOrdersService {
           type_article: true,
           marque_reference: true,
           prix_vente: true,
+          quantite_disponible: true,
+          quantite_reservee: true,
+          conception_verre: true,
+          traitement_verre: true,
         },
       });
-      if (stocks.length !== input.articles.length) {
+      if (stocks.length !== stockIds.length) {
         throw new NotFoundException(
           'Un ou plusieurs produits ne sont pas disponibles dans cette boutique.',
         );
       }
       const stockById = new Map(stocks.map((stock) => [stock.id, stock]));
-      const lines = input.articles.map((item) => {
+      const preparedLines = input.articles.map((item) => {
+        if (item.monture_apportee) {
+          if (item.quantite !== undefined && item.quantite !== 1) {
+            throw new BadRequestException(
+              'Une monture apportée par le client ne peut être ajoutée qu’en un seul exemplaire.',
+            );
+          }
+          const unitPrice = new Prisma.Decimal(
+            item.monture_apportee.prix_vente,
+          );
+          if (unitPrice.lte(0)) {
+            throw new BadRequestException(
+              'Le prix de vente de la monture apportée doit être supérieur à zéro.',
+            );
+          }
+          const frameName = item.monture_apportee.nom.trim();
+          return {
+            stock: null,
+            quantity: 1,
+            quantityReserved: 0,
+            quantityToSupply: 0,
+            unitPrice,
+            lineTotal: unitPrice,
+            productName: frameName,
+            reference: item.monture_apportee.reference?.trim() || null,
+            variantSnapshot: {
+              origine: 'APPORTEE_PAR_LE_CLIENT',
+              type_article: TypeArticleStock.MONTURE,
+              nom: frameName,
+              ...(item.monture_apportee.marque?.trim()
+                ? { marque: item.monture_apportee.marque.trim() }
+                : {}),
+              ...(item.monture_apportee.modele?.trim()
+                ? { modele: item.monture_apportee.modele.trim() }
+                : {}),
+            } satisfies Prisma.InputJsonObject,
+            ordonnanceId: null,
+            lensSnapshot: undefined,
+            technicalSnapshot: undefined,
+          };
+        }
+        if (!item.stock_id || !item.quantite) {
+          throw new BadRequestException(
+            'Un produit en stock doit avoir une quantité valide.',
+          );
+        }
         const stock = stockById.get(item.stock_id);
         if (!stock) {
           throw new NotFoundException('Produit introuvable dans cette boutique.');
+        }
+        if (
+          (item.cotes || item.options_techniques_verre) &&
+          stock.type_article !== TypeArticleStock.VERRE_VUE
+        ) {
+          throw new BadRequestException(
+            'Les options par œil ne sont disponibles que pour les verres correcteurs.',
+          );
+        }
+        if (stock.type_article === TypeArticleStock.VERRE_VUE && !prescription) {
+          throw new BadRequestException(
+            'Une ordonnance est obligatoire pour commander des verres correcteurs.',
+          );
         }
         if (stock.prix_vente === null) {
           throw new BadRequestException(
@@ -391,17 +838,178 @@ export class StoreOrdersService {
           );
         }
         const unitPrice = new Prisma.Decimal(stock.prix_vente);
+        const available = Math.max(
+          0,
+          stock.quantite_disponible - stock.quantite_reservee,
+        );
+        const quantityReserved = Math.min(item.quantite, available);
+        const selectedSides =
+          item.cotes ?? [CoteOeil.DROIT, CoteOeil.GAUCHE];
         return {
           stock,
           quantity: item.quantite,
+          quantityReserved,
+          quantityToSupply: item.quantite - quantityReserved,
           unitPrice,
           lineTotal: unitPrice.mul(item.quantite),
+          productName:
+            stock.marque_reference ?? stock.type_article ?? 'Produit',
+          reference: stock.marque_reference,
+          variantSnapshot: {
+            type_article: stock.type_article,
+            reference: stock.marque_reference,
+          } satisfies Prisma.InputJsonObject,
+          ordonnanceId:
+            stock.type_article === TypeArticleStock.VERRE_VUE
+              ? prescription!.id
+              : null,
+          lensSnapshot:
+            stock.type_article === TypeArticleStock.VERRE_VUE && prescription
+              ? toLensSnapshot(prescription, selectedSides)
+              : undefined,
+          technicalSnapshot:
+            stock.type_article === TypeArticleStock.VERRE_VUE
+              ? toLensTechnicalSnapshot(
+                  stock,
+                  selectedSides,
+                  item.options_techniques_verre,
+                )
+              : undefined,
         };
       });
-      const subtotal = lines.reduce(
+      const fiscalProfile =
+        await tx.configurationFacturationMagasin.findUnique({
+          where: { magasin_id: storeId },
+          select: {
+            id: true,
+            version: true,
+            montant_timbre: true,
+          },
+        });
+      const effectiveDay = new Date();
+      effectiveDay.setUTCHours(0, 0, 0, 0);
+      const vatRates = fiscalProfile
+        ? await tx.tauxTvaMagasin.findMany({
+            where: {
+              profil_id: fiscalProfile.id,
+              effectif_le: { lte: effectiveDay },
+              OR: [{ termine_le: null }, { termine_le: { gte: effectiveDay } }],
+            },
+            select: { categorie: true, taux: true, effectif_le: true },
+            orderBy: { effectif_le: 'desc' },
+          })
+        : [];
+      const rateByCategory = new Map<TypeArticleStock, Prisma.Decimal>();
+      for (const rate of vatRates) {
+        if (!rateByCategory.has(rate.categorie)) {
+          rateByCategory.set(rate.categorie, rate.taux);
+        }
+      }
+      const taxationReady =
+        fiscalProfile !== null &&
+        preparedLines.every((line) =>
+          rateByCategory.has(
+            line.stock?.type_article ?? TypeArticleStock.MONTURE,
+          ),
+        );
+      const missingVatCategories = [
+        ...new Set(
+          preparedLines
+            .map((line) => line.stock?.type_article ?? TypeArticleStock.MONTURE)
+            .filter((category) => !rateByCategory.has(category)),
+        ),
+      ];
+      const lines = preparedLines.map((line) => {
+        let taxSnapshot: CounterTaxSnapshot | undefined;
+        if (taxationReady && fiscalProfile) {
+          const category =
+            line.stock?.type_article ?? TypeArticleStock.MONTURE;
+          const rate = rateByCategory.get(category);
+          if (rate) {
+            const { amountHt, amountVat } = splitTaxIncludedAmount(
+              line.lineTotal,
+              rate,
+            );
+            taxSnapshot = {
+              categorie: category,
+              devise: 'TND',
+              mode_prix: 'TTC',
+              taux_tva: rate.toString(),
+              total_ht: amountHt.toString(),
+              total_tva: amountVat.toString(),
+              total_ttc: line.lineTotal.toString(),
+              version_configuration: fiscalProfile.version,
+            };
+          }
+        }
+        return {
+          ...line,
+          taxSnapshot,
+        };
+      });
+      if (
+        prescription &&
+        !lines.some(
+          (line) =>
+            line.stock?.type_article === TypeArticleStock.VERRE_VUE,
+        )
+      ) {
+        throw new BadRequestException(
+          'L’ordonnance ne peut être liée qu’à une commande de verres correcteurs.',
+        );
+      }
+      const needsSupply = lines.some((line) => line.quantityToSupply > 0);
+      const grossTotal = lines.reduce(
         (sum, line) => sum.add(line.lineTotal),
         new Prisma.Decimal(0),
       );
+      const subtotal = taxationReady
+        ? lines.reduce(
+            (sum, line) =>
+              sum.add(new Prisma.Decimal(line.taxSnapshot!.total_ht)),
+            new Prisma.Decimal(0),
+          )
+        : grossTotal;
+      const totalVat = taxationReady
+        ? lines.reduce(
+            (sum, line) =>
+            sum.add(new Prisma.Decimal(line.taxSnapshot!.total_tva)),
+            new Prisma.Decimal(0),
+          )
+        : new Prisma.Decimal(0);
+      const fiscalStamp =
+        taxationReady && fiscalProfile
+          ? fiscalProfile.montant_timbre
+          : new Prisma.Decimal(0);
+      const totalGeneral = grossTotal.add(fiscalStamp);
+      const taxBreakdown = taxationReady
+        ? ({
+            mode_prix: 'TTC',
+            version_configuration: fiscalProfile.version,
+            lignes: lines.map((line, index) => ({
+              ordre: index + 1,
+              categorie:
+                line.stock?.type_article ?? TypeArticleStock.MONTURE,
+              taux_tva: line.taxSnapshot!.taux_tva,
+              total_ht: line.taxSnapshot!.total_ht,
+              total_tva: line.taxSnapshot!.total_tva,
+              total_ttc: line.lineTotal.toString(),
+            })),
+            total_ht: subtotal.toString(),
+            total_tva: totalVat.toString(),
+            total_timbre: fiscalStamp.toString(),
+            total_ttc: totalGeneral.toString(),
+          } satisfies Prisma.InputJsonObject)
+        : ({
+            mode_prix: 'TTC',
+            statut: 'NON_FACTURABLE',
+            raisons: [
+              ...(fiscalProfile ? [] : ['PROFIL_FISCAL_ABSENT']),
+              ...(missingVatCategories.length > 0
+                ? ['TAUX_TVA_ABSENT']
+                : []),
+            ],
+          } satisfies Prisma.InputJsonObject);
       const orderNumber = `LUN-${randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase()}`;
       const order = await tx.commande.create({
         data: {
@@ -410,25 +1018,34 @@ export class StoreOrdersService {
           profil_client_id: client.profil_client_id,
           client_magasin_id: client.id,
           magasin_id: storeId,
-          statut: StatutCommande.CONFIRME,
+          canal_vente: CanalVenteCommande.COMPTOIR,
+          ordonnance_id: prescription?.id,
+          instantane_ordonnance: prescription
+            ? toPrescriptionSnapshot(prescription)
+            : undefined,
+          statut: needsSupply
+            ? StatutCommande.EN_ATTENTE_APPROVISIONNEMENT
+            : StatutCommande.CONFIRME,
           devise: 'TND',
           sous_total: subtotal,
-          total_general: subtotal,
+          total_taxes: totalVat,
+          total_timbre_fiscal: fiscalStamp,
+          ventilation_taxes: taxBreakdown,
+          total_general: totalGeneral,
           note_client: input.note_client,
           passee_le: new Date(),
           articles: {
             create: lines.map((line) => ({
-              stock_id: line.stock.id,
-              instantane_nom_produit:
-                line.stock.marque_reference ??
-                line.stock.type_article ??
-                'Produit',
-              instantane_variante: {
-                type_article: line.stock.type_article,
-                reference: line.stock.marque_reference,
-              } satisfies Prisma.InputJsonValue,
-              instantane_reference: line.stock.marque_reference,
+              stock_id: line.stock?.id ?? null,
+              ordonnance_id: line.ordonnanceId,
+              caracteristiques_verre: line.lensSnapshot,
+              options_techniques_verre: line.technicalSnapshot,
+              instantane_taxe: line.taxSnapshot,
+              instantane_nom_produit: line.productName,
+              instantane_variante: line.variantSnapshot,
+              instantane_reference: line.reference,
               quantite: line.quantity,
+              quantite_a_approvisionner: line.quantityToSupply,
               prix_unitaire: line.unitPrice,
               total_ligne: line.lineTotal,
             })),
@@ -436,8 +1053,12 @@ export class StoreOrdersService {
           historique_statuts: {
             create: {
               statut_precedent: null,
-              statut_suivant: StatutCommande.CONFIRME,
-              note: 'Commande créée au comptoir; règlement restant dû.',
+              statut_suivant: needsSupply
+                ? StatutCommande.EN_ATTENTE_APPROVISIONNEMENT
+                : StatutCommande.CONFIRME,
+              note: needsSupply
+                ? 'Commande créée au comptoir avec des articles en attente d’approvisionnement.'
+                : 'Commande créée au comptoir; règlement restant dû.',
               modifie_par_id: userId,
             },
           },
@@ -445,11 +1066,12 @@ export class StoreOrdersService {
         select: { id: true },
       });
       for (const line of lines) {
+        if (!line.stock || line.quantityReserved === 0) continue;
         await this.stockService.reserverDansTransaction(tx, {
           userId,
           storeId,
           stockId: line.stock.id,
-          quantity: line.quantity,
+          quantity: line.quantityReserved,
           reference: orderNumber,
           note: 'Réservation pour une commande créée au comptoir',
         });
@@ -458,7 +1080,7 @@ export class StoreOrdersService {
         const paymentAmount = new Prisma.Decimal(
           input.paiement_initial.montant,
         );
-        if (paymentAmount.lte(0) || paymentAmount.gt(subtotal)) {
+        if (paymentAmount.lte(0) || paymentAmount.gt(totalGeneral)) {
           throw new BadRequestException(
             'Le paiement initial doit être positif et ne peut pas dépasser le total de la commande.',
           );
@@ -486,7 +1108,7 @@ export class StoreOrdersService {
             amount: paymentAmount.toString(),
             currency: 'TND',
             method: input.paiement_initial.mode_encaissement,
-            fullyPaid: paymentAmount.gte(subtotal),
+            fullyPaid: paymentAmount.gte(totalGeneral),
           },
         });
       }
@@ -498,15 +1120,39 @@ export class StoreOrdersService {
         entityId: order.id,
         description: `Commande ${orderNumber} créée pour ${client.prenom} ${client.nom}`,
         after: {
-          status: StatutCommande.CONFIRME,
+          status: needsSupply
+            ? StatutCommande.EN_ATTENTE_APPROVISIONNEMENT
+            : StatutCommande.CONFIRME,
           total: subtotal.toString(),
           currency: 'TND',
           clientId: client.id,
         },
       });
+      if (prescription && warningReasons.length > 0) {
+        await this.audit.record(tx, {
+          storeId,
+          actorId: userId,
+          action: 'order.prescription_warning_confirmed',
+          entityType: 'order',
+          entityId: order.id,
+          description: `Avertissement d’ordonnance confirmé pour la commande ${orderNumber}`,
+          after: {
+            prescriptionId: prescription.id,
+            warningMonths,
+            reasons: warningReasons,
+            prescribedAt: dateOnly(prescription.prescrit_le),
+            expiresAt: dateOnly(prescription.expire_le),
+          },
+        });
+      }
       return tx.commande.findFirstOrThrow({
         where: { id: order.id, magasin_id: storeId },
-        select: orderDetails,
+        select: orderDetailsFor(
+          false,
+          false,
+          false,
+          Boolean(prescription),
+        ),
       });
     });
   }
@@ -558,6 +1204,7 @@ export class StoreOrdersService {
         includeDeliveryAddress,
         permissions.has('clients.read'),
         permissions.has('transactions.view_refunds'),
+        permissions.has('inventory.view_prescription_data'),
       ),
     });
     if (!order) throw new NotFoundException('Commande introuvable.');
@@ -634,6 +1281,12 @@ export class StoreOrdersService {
           paye_le: new Date(),
         },
       });
+      await this.afterSales.onCounterPaymentRecorded(
+        tx,
+        orderId,
+        payment.id,
+        amount,
+      );
       const fullyPaid = paidTotal.add(amount).gte(order.total_general);
       if (fullyPaid && order.statut === StatutCommande.EN_ATTENTE_PAIEMENT) {
         await tx.commande.update({
@@ -810,6 +1463,7 @@ export class StoreOrdersService {
             : undefined,
         },
       });
+      await this.afterSales.onRefundRecorded(tx, orderId, userId);
 
       for (const line of returnLines) {
         const article = articles.find(
@@ -1023,6 +1677,27 @@ export class StoreOrdersService {
           current.numero_commande,
           userId,
         );
+        if (
+          current.statut ===
+          StatutCommande.EN_ATTENTE_APPROVISIONNEMENT
+        ) {
+          await tx.articleCommande.updateMany({
+            where: {
+              commande_id: current.id,
+              quantite_a_approvisionner: { gt: 0 },
+            },
+            data: { quantite_a_approvisionner: 0 },
+          });
+        }
+        await tx.ligneCommandeAchat.updateMany({
+          where: {
+            article_commande: {
+              is: { commande_id: current.id },
+            },
+            commande_client_annulee_le: null,
+          },
+          data: { commande_client_annulee_le: new Date() },
+        });
       }
       if (input.status === StatutCommande.TERMINE) {
         await this.stockService.vendreReservationsDansTransaction(
@@ -1042,6 +1717,9 @@ export class StoreOrdersService {
       });
       if (update.count !== 1) {
         throw new ConflictException('Le statut de la commande a été modifié entre-temps. Rechargez la page et réessayez.');
+      }
+      if (input.status === StatutCommande.ANNULE) {
+        await this.afterSales.onOrderCancelled(tx, current.id, userId);
       }
       await tx.historiqueStatutCommande.create({
         data: {
@@ -1074,6 +1752,9 @@ export class StoreOrdersService {
     const transitions: Partial<Record<StatutCommande, StatutCommande[]>> = {
       [StatutCommande.EN_ATTENTE_PAIEMENT]: [StatutCommande.ANNULE],
       [StatutCommande.PAYE]: [StatutCommande.CONFIRME, StatutCommande.ANNULE],
+      [StatutCommande.EN_ATTENTE_APPROVISIONNEMENT]: [
+        StatutCommande.ANNULE,
+      ],
       [StatutCommande.CONFIRME]: [
         StatutCommande.EN_TRAITEMENT,
         StatutCommande.ANNULE,

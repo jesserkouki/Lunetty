@@ -39,6 +39,7 @@ describe('OpticianAssistantService', () => {
       requireMembership,
       requirePermission: jest.fn(),
       requireFeature: jest.fn().mockResolvedValue(undefined),
+      requireAssistantAccess: jest.fn().mockResolvedValue(member),
     };
     const prisma = {
       magasin: { findFirst: jest.fn().mockResolvedValue({ nom: 'Lunetty' }) },
@@ -106,6 +107,9 @@ describe('OpticianAssistantService', () => {
         permissions: [],
       }),
       requireFeature,
+      requireAssistantAccess: jest.fn((_userId: string, storeId: string) =>
+        requireFeature(storeId, 'ai_assistant'),
+      ),
     };
     const service = new OpticianAssistantService(
       {} as PrismaService,

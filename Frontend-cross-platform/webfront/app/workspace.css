@@ -181,26 +181,6 @@
   color: var(--workspace-text);
 }
 
-.opt-store-create-link {
-  display: flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 8px 11px;
-  font-size: 12px;
-  font-weight: 700;
-  text-decoration: none;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
-}
-
-.opt-store-create-link:focus-visible {
-  outline: 2px solid #f1d49e;
-  outline-offset: 2px;
-}
-
 .opt-nav-link:hover,
 .opt-nav-link.active {
   color: var(--workspace-accent);
@@ -2031,32 +2011,11 @@
   width: 76px;
 }
 
-.opt-store-settings-dialog,
 .opt-seller-profile-dialog {
   display: flex;
   max-height: min(94vh, 1000px);
   flex-direction: column;
   overflow: hidden;
-}
-
-.opt-store-settings-body {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.opt-store-settings-link {
-  width: 100%;
-  justify-content: flex-start;
-  border: 1px solid var(--workspace-border);
-  background: rgba(255, 255, 255, 0.04);
-  color: inherit;
-  cursor: pointer;
-}
-
-.opt-store-settings-link:hover {
-  border-color: var(--workspace-accent);
-  color: var(--workspace-accent);
 }
 
 .inventory-catalogue-modal {
@@ -4711,11 +4670,6 @@
   font-size: 14px;
 }
 
-.opt-shell .opt-store-create-link {
-  color: #70552f;
-  font-size: 12px;
-}
-
 .opt-shell .opt-user-name {
   color: #39332c;
   font-size: 13px;
@@ -5134,18 +5088,6 @@
 
 .opt-shell.optician-portal .opt-brand-eyebrow {
   color: #d7b77d;
-}
-
-.opt-shell.optician-portal .opt-store-create-link {
-  border-color: #d7b77d;
-  background: #d7b77d;
-  color: #25231f;
-}
-
-.opt-shell.optician-portal .opt-store-create-link:hover {
-  border-color: #ebcb8c;
-  background: #ebcb8c;
-  color: #25231f;
 }
 
 .opt-shell.optician-portal .opt-sidebar-toggle {
@@ -6551,6 +6493,14 @@
   color: var(--opt-sidebar-section-text);
 }
 
+.opt-shell.optician-portal .opt-store-name {
+  overflow: hidden;
+  color: #f5f0e7;
+  font-size: 13px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+}
+
 .opt-shell.optician-portal .opt-store-widget select {
   min-height: 40px;
   border: 1px solid var(--opt-sidebar-select-border);
@@ -6565,20 +6515,22 @@
   color: #f5f0e7;
 }
 
-.opt-shell.optician-portal .opt-store-create-link {
+.opt-shell.optician-portal .opt-store-reactivate {
   min-height: 36px;
-  justify-content: flex-start;
   border: 1px solid rgba(215, 183, 125, 0.55);
   border-radius: var(--opt-radius-control);
   padding: 7px 10px;
-  background: transparent;
-  color: var(--opt-sidebar-gold);
-}
-
-.opt-shell.optician-portal .opt-store-create-link:hover {
-  border-color: var(--opt-sidebar-gold);
   background: rgba(215, 183, 125, 0.1);
   color: #f1d9a8;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.opt-shell.optician-portal .opt-store-reactivate:disabled {
+  cursor: wait;
+  opacity: 0.7;
 }
 
 .opt-shell.optician-portal .side-nav.opt-nav {
@@ -6679,7 +6631,6 @@
 
 .opt-shell.optician-portal .opt-nav-link:focus-visible,
 .opt-shell.optician-portal .opt-store-widget select:focus-visible,
-.opt-shell.optician-portal .opt-store-create-link:focus-visible,
 .opt-shell.optician-portal .opt-sidebar-toggle:focus-visible,
 .opt-shell.optician-portal .opt-profile-logout:focus-visible,
 .opt-shell.optician-portal .opt-footer-link:focus-visible {
@@ -8978,7 +8929,9 @@
 
 .employee-permission-matrix-wrap {
   max-width: 100%;
+  max-height: 70vh;
   overflow-x: auto;
+  overflow-y: auto;
   border: 1px solid var(--workspace-border);
   border-radius: 12px;
   background: #fffdfa;
@@ -8986,7 +8939,7 @@
 
 .employee-permission-matrix {
   width: 100%;
-  min-width: 640px;
+  min-width: 760px;
   border-collapse: collapse;
   font-size: 12px;
 }
@@ -9002,6 +8955,7 @@
 .employee-permission-matrix thead th {
   position: sticky;
   top: 0;
+  z-index: 2;
   background: #f1ece4;
   color: #342d24;
   font-size: 12px;
@@ -9011,6 +8965,73 @@
   width: 135px;
   color: var(--workspace-text);
   font-weight: 700;
+}
+
+.employee-dashboard-stock-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.employee-permission-section {
+  border: 1px solid #ded6ca;
+  border-radius: 10px;
+  padding: 12px;
+  background: #fffdfa;
+}
+
+.employee-permission-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 8px 0;
+}
+
+.employee-permission-choice span {
+  display: grid;
+  gap: 3px;
+}
+
+.employee-permission-choice small {
+  color: #72685d;
+}
+
+.employee-permission-choice.is-disabled {
+  opacity: 0.55;
+}
+
+.permission-sensitive-badge {
+  width: fit-content;
+  border-radius: 999px;
+  background: #f6dfd8;
+  color: #8a3026;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.employee-finance-dependency {
+  margin: 8px 0 0;
+  color: #70542d;
+  font-size: 12px;
+}
+
+.employee-permission-summary {
+  grid-column: 1 / -1;
+  border-top: 1px solid #e8e2d9;
+  padding-top: 10px;
+}
+
+@media (max-width: 760px) {
+  .employee-dashboard-stock-controls {
+    grid-template-columns: 1fr;
+  }
+  .employee-permission-matrix-wrap {
+    max-height: 60vh;
+  }
 }
 
 .employee-select-row {
@@ -9243,5 +9264,289 @@
   .employee-permission-matrix th,
   .employee-permission-matrix td {
     font-size: 16px;
+  }
+}
+.locked-item {
+  position: relative;
+  cursor: not-allowed;
+  opacity: 0.58;
+  filter: grayscale(0.25);
+}
+
+.locked-item-icon {
+  flex: 0 0 auto;
+  margin-right: 6px;
+}
+
+.locked-item-message {
+  position: absolute;
+  z-index: 30;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  width: max-content;
+  max-width: 240px;
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: #241f19;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.3;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+}
+
+.opt-invoices-page {
+  display: grid;
+  gap: 20px;
+}
+
+.opt-invoice-profile {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.opt-invoice-field-error {
+  display: block;
+  margin-top: 5px;
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.opt-invoice-preview {
+  flex: 1 1 100%;
+  border: 1px solid #e6dfd2;
+  border-radius: 12px;
+  background: #fcfbf8;
+  padding: 16px;
+}
+
+.opt-invoice-preview-heading,
+.opt-invoice-preview-parties {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.opt-invoice-preview-heading h3,
+.opt-invoice-preview h4 {
+  margin: 0 0 6px;
+}
+
+.opt-invoice-preview-parties {
+  margin: 14px 0;
+  border-block: 1px solid #ece8e1;
+  padding: 12px 0;
+}
+
+.opt-invoice-preview-parties > div,
+.opt-invoice-preview-payments {
+  display: grid;
+  gap: 4px;
+}
+
+.opt-invoice-preview-parties > div {
+  flex: 1 1 220px;
+}
+
+.opt-invoice-preview-payments {
+  margin-top: 8px;
+  color: #5e594f;
+  font-size: 13px;
+}
+
+.opt-invoice-missing-fields {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  color: #8b332c;
+  font-size: 13px;
+}
+
+.opt-client-billing-details {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  border-top: 1px solid #ece8e1;
+  padding-top: 12px;
+}
+
+.opt-invoice-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.opt-invoice-checkbox input {
+  width: auto;
+}
+
+.opt-invoice-rates {
+  grid-column: 1 / -1;
+  border-top: 1px solid #e8e4dc;
+  padding-top: 16px;
+}
+
+.opt-invoice-rates h3,
+.opt-invoice-validation p {
+  margin: 0 0 10px;
+}
+
+.opt-invoice-rate-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) repeat(2, minmax(150px, 0.75fr));
+  align-items: end;
+  gap: 12px;
+  border-top: 1px solid #f0ede7;
+  padding: 12px 0;
+}
+
+.opt-invoice-rate-row strong {
+  padding-bottom: 10px;
+}
+
+.opt-invoice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.opt-invoice-validation {
+  border-top: 1px solid #e8e4dc;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.opt-invoice-validation .field {
+  flex: 1 1 240px;
+}
+
+.opt-invoice-row {
+  border-bottom: 1px solid #ece8e1;
+  padding: 14px 0;
+}
+
+.opt-invoice-row:last-child {
+  border-bottom: 0;
+}
+
+.opt-invoice-summary,
+.opt-invoice-actions,
+.opt-invoice-line,
+.opt-counter-invoice-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.opt-invoice-summary {
+  justify-content: space-between;
+}
+
+.opt-invoice-summary p {
+  margin: 5px 0 0;
+}
+
+.opt-invoice-total {
+  display: grid;
+  gap: 4px;
+  text-align: right;
+}
+
+.opt-invoice-total span {
+  color: #77736c;
+  font-size: 12px;
+}
+
+.opt-invoice-detail {
+  margin-top: 14px;
+  border-top: 1px solid #ece8e1;
+  padding-top: 14px;
+}
+
+.opt-regularization-preview {
+  flex: 1 1 100%;
+}
+
+.opt-invoice-detail h3 {
+  margin: 14px 0 8px;
+}
+
+.opt-invoice-detail-totals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px 20px;
+  padding: 12px 0;
+  color: #77736c;
+  font-size: 13px;
+}
+
+.opt-invoice-detail-totals strong {
+  margin-left: 4px;
+  color: #29251f;
+}
+
+.opt-invoice-line {
+  border-bottom: 1px solid #f0ede7;
+  padding: 8px 0;
+}
+
+.opt-invoice-line > span {
+  flex: 1 1 240px;
+}
+
+.opt-credit-note-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-top: 16px;
+  border-top: 1px solid #ece8e1;
+  padding-top: 14px;
+}
+
+.opt-credit-note-form h3,
+.opt-credit-note-form .field:last-of-type {
+  grid-column: 1 / -1;
+}
+
+.opt-counter-invoice-strip {
+  justify-content: space-between;
+  margin-top: 14px;
+  border-top: 1px solid #ece8e1;
+  padding-top: 12px;
+  color: #5e594f;
+  font-size: 13px;
+}
+
+@media (max-width: 700px) {
+  .opt-invoice-profile,
+  .opt-credit-note-form {
+    grid-template-columns: 1fr;
+  }
+
+  .opt-invoice-rates,
+  .opt-credit-note-form h3,
+  .opt-credit-note-form .field:last-of-type {
+    grid-column: auto;
+  }
+
+  .opt-invoice-rate-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .opt-invoice-rate-row strong {
+    grid-column: 1 / -1;
+    padding-bottom: 0;
+  }
+
+  .opt-invoice-total {
+    text-align: left;
   }
 }

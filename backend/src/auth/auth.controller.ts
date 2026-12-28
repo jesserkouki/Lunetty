@@ -351,6 +351,18 @@ export class AuthController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Put('stores/:storeId/seller-offer')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Select an offer for a store you own' })
+  selectStoreSellerOffer(
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Req() request: AuthenticatedRequest,
+    @Body() input: unknown,
+  ) {
+    return this.sellerPlans.selectStoreOffer(request.user.id, storeId, input);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get('me')
   @ApiBearerAuth()
   @AllowInitialPasswordChange()

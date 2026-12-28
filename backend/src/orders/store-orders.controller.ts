@@ -11,6 +11,7 @@ import { CreateCounterOrderDto } from './dto/create-counter-order.dto';
 import { RecordCounterPaymentDto } from './dto/record-counter-payment.dto';
 import { CreateCounterRefundDto } from './dto/create-counter-refund.dto';
 import { AcceptOrderDto } from './dto/accept-order.dto';
+import { UpdatePrescriptionWarningSettingsDto } from './dto/update-prescription-warning-settings.dto';
 
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth()
@@ -49,6 +50,29 @@ export class StoreOrdersController {
     @Query() pagination: PaginationDto,
   ) {
     return this.orders.listForSellerProfile(user.id, storeId, pagination);
+  }
+
+  @Get('prescription-settings')
+  @ApiOperation({ summary: 'Get the store prescription warning period' })
+  getPrescriptionWarningSettings(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+  ) {
+    return this.orders.getPrescriptionWarningSettings(user.id, storeId);
+  }
+
+  @Patch('prescription-settings')
+  @ApiOperation({ summary: 'Update the store prescription warning period' })
+  updatePrescriptionWarningSettings(
+    @CurrentUser() user: AuthenticatedRequest['user'],
+    @Param('storeId', ParseUUIDPipe) storeId: string,
+    @Body() input: UpdatePrescriptionWarningSettingsDto,
+  ) {
+    return this.orders.updatePrescriptionWarningSettings(
+      user.id,
+      storeId,
+      input,
+    );
   }
 
   @Get(':orderId')

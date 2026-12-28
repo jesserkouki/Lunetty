@@ -162,9 +162,13 @@ export class ProductsService {
     } else if (input.target === CibleSignalementProduit.STOCK) {
       const stock = await this.prisma.stock.findFirst({
         where: {
-          id: productId,
+          OR: [
+            { id: productId },
+            { storeListingVariantId: productId },
+          ],
           est_publie: true,
           location: {
+            est_actif: true,
             magasin: {
               is: { statut: StatutMagasin.ACTIVE, supprime_le: null },
             },

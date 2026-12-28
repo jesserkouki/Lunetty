@@ -1,18 +1,5 @@
-import {
-  BadRequestException,
-  ConflictException,
-  GoneException,
-  HttpException,
-  UnauthorizedException,
-} from '@nestjs/common';
-import {
-  CanalCodeVerification,
-  EtapeInscription,
-  ModeInscription,
-  Prisma,
-  RolePlateforme,
-  StatutUtilisateur,
-} from '@prisma/client';
+import { BadRequestException, ConflictException, GoneException, HttpException, UnauthorizedException } from '@nestjs/common';
+import { CanalCodeVerification, EtapeInscription, ModeInscription, Prisma, RolePlateforme, StatutUtilisateur } from '@prisma/client';
 import { createHmac } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { PasswordHasher } from './password-hasher.service';
@@ -62,20 +49,20 @@ function makeHarness({
     etape: EtapeInscription.EMAIL,
     modifie_le: new Date(),
   };
-  const savedRegistration = registration
-    ? { ...defaultRegistration, ...registration }
-    : defaultRegistration;
+  const savedRegistration = registration ? { ...defaultRegistration, ...registration } : defaultRegistration;
   const transaction = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
     utilisateur: {
       findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockImplementation(({ data }) =>
-        Promise.resolve({ id: 'created-user', ...data }),
-      ),
+      create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 'created-user', ...data })),
     },
     inscriptionEnCours: { delete: jest.fn().mockResolvedValue({}) },
     magasin: { create: jest.fn().mockResolvedValue({ id: 'created-store' }) },
     adresse: { create: jest.fn().mockResolvedValue({}) },
-    membreMagasin: { create: jest.fn().mockResolvedValue({}) },
+    membreMagasin: {
+      count: jest.fn().mockResolvedValue(0),
+      create: jest.fn().mockResolvedValue({}),
+    },
     demandeVendeur: { create: jest.fn().mockResolvedValue({}) },
     limiteEnvoiCode: {
       findUnique: quotaFindUnique,
@@ -88,13 +75,9 @@ function makeHarness({
       findFirst: jest.fn().mockResolvedValue(existingUser),
     },
     inscriptionEnCours: {
-      create: jest.fn().mockImplementation(({ data }) =>
-        Promise.resolve({ ...defaultRegistration, ...data }),
-      ),
+      create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...defaultRegistration, ...data })),
       findFirst: jest.fn().mockResolvedValue(savedRegistration),
-      update: jest.fn().mockImplementation(({ data }) =>
-        Promise.resolve({ ...savedRegistration, ...data }),
-      ),
+      update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...savedRegistration, ...data })),
       delete: jest.fn().mockResolvedValue({}),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
@@ -103,9 +86,7 @@ function makeHarness({
       upsert: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    $transaction: jest.fn((callback: (transaction: unknown) => unknown) =>
-      callback(transaction),
-    ),
+    $transaction: jest.fn((callback: (transaction: unknown) => unknown) => callback(transaction)),
   };
   const delivery = {
     sendEmailCode: jest.fn().mockImplementation((_email: string, code: string) => {
@@ -116,8 +97,12 @@ function makeHarness({
   };
   const service = new RegistrationService(
     prisma as unknown as PrismaService,
-    { hash: jest.fn().mockResolvedValue('password-hash') } as unknown as PasswordHasher,
-    { issue: jest.fn().mockReturnValue('access-token') } as unknown as JwtTokenService,
+    {
+      hash: jest.fn().mockResolvedValue('password-hash'),
+    } as unknown as PasswordHasher,
+    {
+      issue: jest.fn().mockReturnValue('access-token'),
+    } as unknown as JwtTokenService,
     (clerkIdentity ?? {}) as unknown as ClerkIdentityService,
     delivery as unknown as VerificationDeliveryService,
   );
@@ -204,16 +189,11 @@ describe('RegistrationService', () => {
       }),
     );
     expect(getDeliveredEmailCode()).toMatch(/^\d{6}$/);
-    expect(delivery.sendEmailCode).toHaveBeenCalledWith(
-      'lun.user@example.test',
-      getDeliveredEmailCode(),
-    );
+    expect(delivery.sendEmailCode).toHaveBeenCalledWith('lun.user@example.test', getDeliveredEmailCode());
     const savedCode = prisma.codeVerification.upsert.mock.calls[0][0].create;
     expect(savedCode.empreinte_code).toBe(codeHash(getDeliveredEmailCode()));
     expect(savedCode.empreinte_code).not.toBe(getDeliveredEmailCode());
-    expect(savedCode.expire_le.getTime() - savedCode.envoye_le.getTime()).toBe(
-      10 * 60 * 1000,
-    );
+    expect(savedCode.expire_le.getTime() - savedCode.envoye_le.getTime()).toBe(10 * 60 * 1000);
     expect(quotaFindUnique).toHaveBeenCalledTimes(3);
   });
 
@@ -284,9 +264,7 @@ describe('RegistrationService', () => {
         }),
       }),
     );
-    expect(
-      prisma.inscriptionEnCours.create.mock.calls[0][0].data.email_verifie_le,
-    ).toBeUndefined();
+    expect(prisma.inscriptionEnCours.create.mock.calls[0][0].data.email_verifie_le).toBeUndefined();
     expect(quotaFindUnique).not.toHaveBeenCalled();
   });
 
@@ -338,10 +316,7 @@ describe('RegistrationService', () => {
       registration: { emailVerifie: false, step: EtapeInscription.TELEPHONE },
     });
     expect(delivery.sendEmailCode).not.toHaveBeenCalled();
-    expect(delivery.sendSmsCode).toHaveBeenCalledWith(
-      '+21620123456',
-      expect.stringMatching(/^\d{6}$/),
-    );
+    expect(delivery.sendSmsCode).toHaveBeenCalledWith('+21620123456', expect.stringMatching(/^\d{6}$/));
     expect(quotaFindUnique).toHaveBeenCalledTimes(3);
   });
 
@@ -356,13 +331,7 @@ describe('RegistrationService', () => {
       },
     });
 
-    await expect(
-      service.continueRegistration(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        '127.0.0.1',
-      ),
-    ).resolves.toMatchObject({
+    await expect(service.continueRegistration(REGISTRATION_ID, REGISTRATION_TOKEN, '127.0.0.1')).resolves.toMatchObject({
       nextStep: 'VENDEUR',
       registration: {
         emailVerifie: false,
@@ -427,9 +396,7 @@ describe('RegistrationService', () => {
       },
     });
 
-    await expect(
-      service.getRegistration(REGISTRATION_ID, REGISTRATION_TOKEN),
-    ).resolves.toMatchObject({
+    await expect(service.getRegistration(REGISTRATION_ID, REGISTRATION_TOKEN)).resolves.toMatchObject({
       role: 'vendeur',
       step: EtapeInscription.OFFRE,
       offerSnapshot: snapshot,
@@ -455,9 +422,7 @@ describe('RegistrationService', () => {
       },
     });
 
-    await expect(
-      service.getRegistration(REGISTRATION_ID, REGISTRATION_TOKEN),
-    ).rejects.toBeInstanceOf(GoneException);
+    await expect(service.getRegistration(REGISTRATION_ID, REGISTRATION_TOKEN)).rejects.toBeInstanceOf(GoneException);
     expect(prisma.inscriptionEnCours.deleteMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -471,17 +436,13 @@ describe('RegistrationService', () => {
   it('cancels a draft only when its registration token matches', async () => {
     const { service, prisma } = makeHarness();
 
-    await expect(
-      service.cancelRegistration(REGISTRATION_ID, REGISTRATION_TOKEN),
-    ).resolves.toEqual({ cancelled: true });
+    await expect(service.cancelRegistration(REGISTRATION_ID, REGISTRATION_TOKEN)).resolves.toEqual({ cancelled: true });
     expect(prisma.inscriptionEnCours.delete).toHaveBeenCalledWith({
       where: { id: REGISTRATION_ID },
     });
 
     prisma.inscriptionEnCours.findFirst.mockResolvedValueOnce(null);
-    await expect(
-      service.cancelRegistration(REGISTRATION_ID, 'wrong-token'),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.cancelRegistration(REGISTRATION_ID, 'wrong-token')).rejects.toBeInstanceOf(UnauthorizedException);
     expect(prisma.inscriptionEnCours.delete).toHaveBeenCalledTimes(1);
   });
 
@@ -515,18 +476,21 @@ describe('RegistrationService', () => {
     });
 
     const result = await service.submitSellerApplication(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        {
-          nom_magasin: 'Lunetty Optique',
-          adresse_ligne_1: 'Rue de Tunis',
-          adresse_ville: 'Tunis',
-          without_offer: 'true',
-        },
-        [],
-      );
+      REGISTRATION_ID,
+      REGISTRATION_TOKEN,
+      {
+        nom_magasin: 'Lunetty Optique',
+        adresse_ligne_1: 'Rue de Tunis',
+        adresse_ville: 'Tunis',
+        without_offer: 'true',
+      },
+      [],
+    );
 
-    expect(result).toMatchObject({ result: 'ACTIVE', user: { role: RolePlateforme.VENDEUR } });
+    expect(result).toMatchObject({
+      result: 'ACTIVE',
+      user: { role: RolePlateforme.VENDEUR },
+    });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(transaction.magasin.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -578,14 +542,7 @@ describe('RegistrationService', () => {
       },
     });
 
-    await expect(
-      service.submitSellerApplication(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        { without_offer: 'true' },
-        [],
-      ),
-    ).resolves.toMatchObject({
+    await expect(service.submitSellerApplication(REGISTRATION_ID, REGISTRATION_TOKEN, { without_offer: 'true' }, [])).resolves.toMatchObject({
       result: 'ACTIVE',
       user: { role: RolePlateforme.VENDEUR },
     });
@@ -619,11 +576,7 @@ describe('RegistrationService', () => {
     };
     const { service, prisma, delivery } = makeHarness({ clerkIdentity });
 
-    const result = await service.startGoogleRegistration(
-      'verified-clerk-token',
-      { role: 'client' },
-      '127.0.0.1',
-    );
+    const result = await service.startGoogleRegistration('verified-clerk-token', { role: 'client' }, '127.0.0.1');
 
     expect(result).toMatchObject({
       nextStep: 'DETAILS',
@@ -668,11 +621,7 @@ describe('RegistrationService', () => {
       id: REGISTRATION_ID,
     });
 
-    const result = await service.startGoogleRegistration(
-      'verified-clerk-token',
-      { role: 'client' },
-      '127.0.0.1',
-    );
+    const result = await service.startGoogleRegistration('verified-clerk-token', { role: 'client' }, '127.0.0.1');
 
     expect(result).toMatchObject({
       registrationId: REGISTRATION_ID,
@@ -692,7 +641,9 @@ describe('RegistrationService', () => {
   });
 
   it('rejects duplicate e-mail or phone before creating a registration', async () => {
-    const { service, prisma } = makeHarness({ existingUser: { id: 'existing-user' } });
+    const { service, prisma } = makeHarness({
+      existingUser: { id: 'existing-user' },
+    });
 
     await expect(
       service.startEmailRegistration(
@@ -711,10 +662,7 @@ describe('RegistrationService', () => {
     expect(prisma.utilisateur.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          OR: [
-            { email: { equals: 'lun.user@example.test', mode: 'insensitive' } },
-            { telephone: '+21620123456' },
-          ],
+          OR: [{ email: { equals: 'lun.user@example.test', mode: 'insensitive' } }, { telephone: '+21620123456' }],
         },
       }),
     );
@@ -731,14 +679,7 @@ describe('RegistrationService', () => {
     };
     const { service, prisma } = makeHarness({ savedCode: activeCode });
 
-    await expect(
-      service.verifyEmail(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        { code: '000000' },
-        '127.0.0.1',
-      ),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.verifyEmail(REGISTRATION_ID, REGISTRATION_TOKEN, { code: '000000' }, '127.0.0.1')).rejects.toBeInstanceOf(UnauthorizedException);
     expect(prisma.codeVerification.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: { tentatives: { increment: 1 } },
@@ -749,200 +690,158 @@ describe('RegistrationService', () => {
       ...activeCode,
       tentatives: 5,
     });
-    await expect(
-      service.verifyEmail(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        { code: '000000' },
-        '127.0.0.1',
-      ),
-    ).rejects.toMatchObject({ status: 429 });
+    await expect(service.verifyEmail(REGISTRATION_ID, REGISTRATION_TOKEN, { code: '000000' }, '127.0.0.1')).rejects.toMatchObject({ status: 429 });
 
     prisma.codeVerification.findUnique.mockResolvedValueOnce({
       ...activeCode,
       expire_le: new Date(Date.now() - 1),
     });
-    await expect(
-      service.verifyEmail(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        { code: '123456' },
-        '127.0.0.1',
-      ),
-    ).rejects.toBeInstanceOf(GoneException);
+    await expect(service.verifyEmail(REGISTRATION_ID, REGISTRATION_TOKEN, { code: '123456' }, '127.0.0.1')).rejects.toBeInstanceOf(GoneException);
   });
 
-    it('creates a client after e-mail verification with an unverified phone by default', async () => {
-      const activeCode = {
-        id: 'verification-id',
-        empreinte_code: codeHash('123456'),
-        expire_le: new Date(Date.now() + 60_000),
-        tentatives: 0,
-        consomme_le: null,
-      };
-      const { service, prisma, delivery } = makeHarness({
-        savedCode: activeCode,
-      });
-
-      const result = await service.verifyEmail(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        { code: '123456' },
-        '127.0.0.1',
-      );
-
-      expect(result).toMatchObject({
-        result: 'ACTIVE',
-        user: {
-          email: 'lun.user@example.test',
-          telephone: '+21620123456',
-          telephone_verifie_le: null,
-        },
-      });
-      expect(prisma.inscriptionEnCours.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ email_verifie_le: expect.any(Date) }),
-        }),
-      );
-      expect(delivery.sendSmsCode).not.toHaveBeenCalled();
+  it('creates a client after e-mail verification with an unverified phone by default', async () => {
+    const activeCode = {
+      id: 'verification-id',
+      empreinte_code: codeHash('123456'),
+      expire_le: new Date(Date.now() + 60_000),
+      tentatives: 0,
+      consomme_le: null,
+    };
+    const { service, prisma, delivery } = makeHarness({
+      savedCode: activeCode,
     });
 
-    it('moves a vendeur to its application form after e-mail verification without SMS', async () => {
-      const activeCode = {
-        id: 'verification-id',
-        empreinte_code: codeHash('123456'),
-        expire_le: new Date(Date.now() + 60_000),
-        tentatives: 0,
-        consomme_le: null,
-      };
-      const { service, prisma, delivery } = makeHarness({
-        savedCode: activeCode,
-        registration: {
-          id: REGISTRATION_ID,
-          role: RolePlateforme.VENDEUR,
-          prenom: 'Lun',
-          nom: 'User',
-          email: 'lun.user@example.test',
-          telephone: '+21620123456',
-          clerk_user_id: null,
-          email_verifie_le: null,
-          telephone_verifie_le: null,
-          empreinte_mot_de_passe: 'password-hash',
-          etape: EtapeInscription.EMAIL,
-        },
+    const result = await service.verifyEmail(REGISTRATION_ID, REGISTRATION_TOKEN, { code: '123456' }, '127.0.0.1');
+
+    expect(result).toMatchObject({
+      result: 'ACTIVE',
+      user: {
+        email: 'lun.user@example.test',
+        telephone: '+21620123456',
+        telephone_verifie_le: null,
+      },
+    });
+    expect(prisma.inscriptionEnCours.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ email_verifie_le: expect.any(Date) }),
+      }),
+    );
+    expect(delivery.sendSmsCode).not.toHaveBeenCalled();
+  });
+
+  it('moves a vendeur to its application form after e-mail verification without SMS', async () => {
+    const activeCode = {
+      id: 'verification-id',
+      empreinte_code: codeHash('123456'),
+      expire_le: new Date(Date.now() + 60_000),
+      tentatives: 0,
+      consomme_le: null,
+    };
+    const { service, prisma, delivery } = makeHarness({
+      savedCode: activeCode,
+      registration: {
+        id: REGISTRATION_ID,
+        role: RolePlateforme.VENDEUR,
+        prenom: 'Lun',
+        nom: 'User',
+        email: 'lun.user@example.test',
+        telephone: '+21620123456',
+        clerk_user_id: null,
+        email_verifie_le: null,
+        telephone_verifie_le: null,
+        empreinte_mot_de_passe: 'password-hash',
+        etape: EtapeInscription.EMAIL,
+      },
+    });
+
+    const result = await service.verifyEmail(REGISTRATION_ID, REGISTRATION_TOKEN, { code: '123456' }, '127.0.0.1');
+
+    expect(result).toMatchObject({
+      nextStep: 'VENDEUR',
+      registration: {
+        role: 'vendeur',
+        emailVerifie: true,
+        telephoneVerifie: false,
+        phoneVerificationRequired: false,
+        step: EtapeInscription.VENDEUR,
+      },
+    });
+    expect(delivery.sendSmsCode).not.toHaveBeenCalled();
+    expect(prisma.inscriptionEnCours.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ etape: EtapeInscription.VENDEUR }),
+      }),
+    );
+  });
+
+  it('requires SMS only when phone verification is explicitly enabled', async () => {
+    process.env.PHONE_VERIFICATION_ENABLED = 'true';
+    const activeCode = {
+      id: 'verification-id',
+      empreinte_code: codeHash('123456'),
+      expire_le: new Date(Date.now() + 60_000),
+      tentatives: 0,
+      consomme_le: null,
+    };
+    const { service, delivery, prisma } = makeHarness({
+      savedCode: activeCode,
+    });
+    prisma.codeVerification.findUnique.mockResolvedValueOnce(activeCode).mockResolvedValueOnce(null);
+
+    const result = await service.verifyEmail(REGISTRATION_ID, REGISTRATION_TOKEN, { code: '123456' }, '127.0.0.1');
+
+    expect(result).toMatchObject({
+      nextStep: 'TELEPHONE',
+      registration: { phoneVerificationRequired: true },
+    });
+    expect(delivery.sendSmsCode).toHaveBeenCalledWith('+21620123456', expect.stringMatching(/^\d{6}$/));
+  });
+
+  it.each([
+    ['client', RolePlateforme.CLIENT],
+    ['vendeur', RolePlateforme.VENDEUR],
+  ])('continues a legacy %s draft waiting for a phone code without sending SMS', async (_role, role) => {
+    const { service, delivery } = makeHarness({
+      registration: {
+        id: REGISTRATION_ID,
+        role,
+        prenom: 'Lun',
+        nom: 'User',
+        email: 'lun.user@example.test',
+        telephone: '+21620123456',
+        clerk_user_id: null,
+        email_verifie_le: new Date(),
+        telephone_verifie_le: null,
+        empreinte_mot_de_passe: 'password-hash',
+        etape: EtapeInscription.TELEPHONE,
+      },
+    });
+
+    const result = await service.continueRegistration(REGISTRATION_ID, REGISTRATION_TOKEN, '127.0.0.1');
+
+    if (role === RolePlateforme.CLIENT) {
+      expect(result).toMatchObject({
+        result: 'ACTIVE',
+        user: { telephone_verifie_le: null },
       });
-
-      const result = await service.verifyEmail(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        { code: '123456' },
-        '127.0.0.1',
-      );
-
+    } else {
       expect(result).toMatchObject({
         nextStep: 'VENDEUR',
         registration: {
-          role: 'vendeur',
-          emailVerifie: true,
           telephoneVerifie: false,
-          phoneVerificationRequired: false,
           step: EtapeInscription.VENDEUR,
         },
       });
-      expect(delivery.sendSmsCode).not.toHaveBeenCalled();
-      expect(prisma.inscriptionEnCours.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ etape: EtapeInscription.VENDEUR }),
-        }),
-      );
-    });
+    }
+    expect(delivery.sendSmsCode).not.toHaveBeenCalled();
+  });
 
-    it('requires SMS only when phone verification is explicitly enabled', async () => {
-      process.env.PHONE_VERIFICATION_ENABLED = 'true';
-      const activeCode = {
-        id: 'verification-id',
-        empreinte_code: codeHash('123456'),
-        expire_le: new Date(Date.now() + 60_000),
-        tentatives: 0,
-        consomme_le: null,
-      };
-      const { service, delivery, prisma } = makeHarness({
-        savedCode: activeCode,
-      });
-      prisma.codeVerification.findUnique
-        .mockResolvedValueOnce(activeCode)
-        .mockResolvedValueOnce(null);
+  it('rejects SMS resend requests while phone verification is disabled', async () => {
+    const { service, delivery } = makeHarness();
 
-      const result = await service.verifyEmail(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        { code: '123456' },
-        '127.0.0.1',
-      );
-
-      expect(result).toMatchObject({
-        nextStep: 'TELEPHONE',
-        registration: { phoneVerificationRequired: true },
-      });
-      expect(delivery.sendSmsCode).toHaveBeenCalledWith(
-        '+21620123456',
-        expect.stringMatching(/^\d{6}$/),
-      );
-    });
-
-    it.each([
-      ['client', RolePlateforme.CLIENT],
-      ['vendeur', RolePlateforme.VENDEUR],
-    ])('continues a legacy %s draft waiting for a phone code without sending SMS', async (_role, role) => {
-      const { service, delivery } = makeHarness({
-        registration: {
-          id: REGISTRATION_ID,
-          role,
-          prenom: 'Lun',
-          nom: 'User',
-          email: 'lun.user@example.test',
-          telephone: '+21620123456',
-          clerk_user_id: null,
-          email_verifie_le: new Date(),
-          telephone_verifie_le: null,
-          empreinte_mot_de_passe: 'password-hash',
-          etape: EtapeInscription.TELEPHONE,
-        },
-      });
-
-      const result = await service.continueRegistration(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        '127.0.0.1',
-      );
-
-      if (role === RolePlateforme.CLIENT) {
-        expect(result).toMatchObject({
-          result: 'ACTIVE',
-          user: { telephone_verifie_le: null },
-        });
-      } else {
-        expect(result).toMatchObject({
-          nextStep: 'VENDEUR',
-          registration: { telephoneVerifie: false, step: EtapeInscription.VENDEUR },
-        });
-      }
-      expect(delivery.sendSmsCode).not.toHaveBeenCalled();
-    });
-
-    it('rejects SMS resend requests while phone verification is disabled', async () => {
-      const { service, delivery } = makeHarness();
-
-      await expect(
-        service.resendCode(
-          REGISTRATION_ID,
-          REGISTRATION_TOKEN,
-          { channel: 'SMS' },
-          '127.0.0.1',
-        ),
-      ).rejects.toBeInstanceOf(BadRequestException);
-      expect(delivery.sendSmsCode).not.toHaveBeenCalled();
-    });
+    await expect(service.resendCode(REGISTRATION_ID, REGISTRATION_TOKEN, { channel: 'SMS' }, '127.0.0.1')).rejects.toBeInstanceOf(BadRequestException);
+    expect(delivery.sendSmsCode).not.toHaveBeenCalled();
+  });
 
   it('enforces the 60-second resend cooldown', async () => {
     const { service, prisma, delivery } = makeHarness({
@@ -952,14 +851,7 @@ describe('RegistrationService', () => {
       },
     });
 
-    await expect(
-      service.resendCode(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        { channel: 'EMAIL' },
-        '127.0.0.1',
-      ),
-    ).rejects.toBeInstanceOf(HttpException);
+    await expect(service.resendCode(REGISTRATION_ID, REGISTRATION_TOKEN, { channel: 'EMAIL' }, '127.0.0.1')).rejects.toBeInstanceOf(HttpException);
 
     expect(delivery.sendEmailCode).not.toHaveBeenCalled();
     expect(prisma.codeVerification.upsert).not.toHaveBeenCalled();
@@ -973,19 +865,9 @@ describe('RegistrationService', () => {
       },
     });
 
-    await expect(
-      service.resendCode(
-        REGISTRATION_ID,
-        REGISTRATION_TOKEN,
-        { channel: 'EMAIL' },
-        '127.0.0.1',
-      ),
-    ).resolves.toMatchObject({ sent: true, retryAfterSeconds: 60 });
+    await expect(service.resendCode(REGISTRATION_ID, REGISTRATION_TOKEN, { channel: 'EMAIL' }, '127.0.0.1')).resolves.toMatchObject({ sent: true, retryAfterSeconds: 60 });
 
-    expect(delivery.sendEmailCode).toHaveBeenCalledWith(
-      'lun.user@example.test',
-      expect.stringMatching(/^\d{6}$/),
-    );
+    expect(delivery.sendEmailCode).toHaveBeenCalledWith('lun.user@example.test', expect.stringMatching(/^\d{6}$/));
     expect(prisma.codeVerification.upsert).toHaveBeenCalled();
   });
 });

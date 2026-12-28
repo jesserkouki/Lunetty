@@ -24,6 +24,7 @@ export type Frame = {
   storeName: string;
   city: string;
   publishedAt: string;
+  available?: boolean;
   engagement: number;
   salesCount?: number;
   sponsored: boolean;
