@@ -133,7 +133,7 @@ export default function CameraCapture({ onCapture, onClose, onPickFile }: Props)
       role="dialog"
       aria-modal="true"
       aria-label="Prendre une photo"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-foreground/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className="flex w-full max-w-md flex-col overflow-hidden border border-line bg-background shadow-[0_24px_80px_-28px_rgba(36,31,25,0.42)]">
@@ -260,9 +260,6 @@ export default function CameraCapture({ onCapture, onClose, onPickFile }: Props)
             </>
           )}
 
-          <p className="text-center text-[11px] text-muted">
-            Votre photo n&apos;est pas conservée : elle sert uniquement à analyser la forme du visage.
-          </p>
         </div>
       </div>
     </div>

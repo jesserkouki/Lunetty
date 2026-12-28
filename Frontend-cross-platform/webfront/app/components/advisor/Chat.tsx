@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Glasses, ImagePlus, LockKeyhole, X } from 'lucide-react';
+import { Glasses, ImagePlus, X } from 'lucide-react';
 import styles from './advisor.module.css';
 import { ChatImage, ChatMessage, fileToImage, sendChat } from './api';
 import CameraCapture from './CameraCapture';
@@ -37,7 +37,7 @@ function quickReplies(lastAssistant?: string): string[] {
 
 function FaceIcon({ shape }: { shape: FaceChoice['shape'] }) {
   return (
-    <svg viewBox="0 0 48 48" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 48 48" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {shape === 'round' && <path d="M24 5c-8 0-13 6-13 15v4c0 11 5 18 13 18s13-7 13-18v-4C37 11 32 5 24 5Z" />}
       {shape === 'square' && <path d="M15 5h18l5 8v13c0 10-6 16-14 16S10 36 10 26V13l5-8Z" />}
       {shape === 'oval' && <path d="M24 4c-9 0-14 8-14 20s5 18 14 18 14-6 14-18S33 4 24 4Z" />}
@@ -184,13 +184,15 @@ export default function FrameAdvisorChat({
   return (
     <div
       className={`${styles.advisorTheme} w-full text-foreground ${
+        compact ? 'h-full' : ''
+      } ${
         compact ? '' : 'mx-auto max-w-3xl'
       }`}
     >
       <div
         className={`flex ${
           compact
-            ? 'h-[100dvh] min-h-0 sm:h-[min(80vh,680px)]'
+            ? 'h-full min-h-0 rounded-[20px] border border-line shadow-[0_20px_64px_-28px_rgba(28,25,23,0.35)] max-[639px]:rounded-none'
             : 'h-[min(720px,calc(100dvh-300px))] min-h-[420px]'
         } flex-col overflow-hidden bg-background`}
       >
@@ -223,10 +225,10 @@ export default function FrameAdvisorChat({
               <div className={`flex max-w-full items-start gap-2.5 ${m.role === 'user' ? 'justify-end' : ''}`}>
                 {m.role === 'assistant' && <Avatar />}
                 <div
-                  className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl border px-4 py-3 text-[15px] leading-relaxed sm:max-w-[34rem] ${
+                  className={`max-w-[85%] whitespace-pre-wrap break-words text-[15px] leading-relaxed sm:max-w-[34rem] ${
                     m.role === 'user'
-                  ? 'rounded-br-md border-foreground bg-foreground text-background'
-                  : 'rounded-bl-md border-line bg-background/80 text-foreground'
+                  ? 'rounded-2xl rounded-br-md border border-foreground bg-foreground px-4 py-3 text-background'
+                  : 'border-transparent bg-transparent px-0 py-0 text-foreground'
                   }`}
                 >
                   {m.preview && (
@@ -279,7 +281,7 @@ export default function FrameAdvisorChat({
                       </div>
                     )}
                     <div className="flex w-full flex-col gap-3.5 sm:pl-9">
-                      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                      <div className={`grid grid-cols-1 gap-3.5 ${compact ? '' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>
                         {m.products.map((p) => (
                           <div key={p.id} className="flex flex-col overflow-hidden rounded-2xl border border-line bg-background">
                             <ProductCard product={p} />
@@ -304,66 +306,53 @@ export default function FrameAdvisorChat({
             </div>
           ))}
 
-          {/* Écran d'accueil : selfie prioritaire, choix manuel en alternative */}
+          {/* Écran d'accueil : selfie prioritaire, formes en réponses rapides */}
           {isFirstTurn && (
-            <div className="flex flex-col gap-4 sm:pl-9">
-              <button
-                type="button"
-                onClick={() => setCameraOpen(true)}
-                className="group relative flex min-h-52 flex-col justify-between overflow-hidden rounded-3xl border border-white/10 bg-[#211f1b] p-5 text-left text-white shadow-xl transition duration-200 hover:-translate-y-0.5 hover:shadow-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
-              >
-                <svg className="pointer-events-none absolute right-4 top-3 h-40 w-32 text-[#d5b66e]/80" viewBox="0 0 120 160" fill="none" aria-hidden="true">
-                  <ellipse cx="60" cy="80" rx="43" ry="65" stroke="currentColor" strokeWidth="1.5" strokeDasharray="4 5" />
-                  <path d="M42 67h12m12 0h12m-12 0h0M60 68v24m-8 18c5 4 11 4 16 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            <div className="flex flex-col gap-3 sm:pl-9">
+              <div className="relative flex min-h-40 items-center overflow-hidden rounded-2xl border border-line bg-foreground p-4 text-background shadow-lg sm:min-h-36">
+                <svg className="pointer-events-none absolute right-3 top-1/2 h-32 w-24 -translate-y-1/2 text-[#d7b76d]" viewBox="0 0 100 140" fill="none" aria-hidden="true">
+                  <ellipse cx="50" cy="68" rx="35" ry="55" stroke="currentColor" strokeWidth="1.6" strokeDasharray="4 5" />
+                  <path d="M38 59h9m6 0h9m-9 0h0M50 61v18m-7 12c4 3 10 3 14 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                 </svg>
-                <span className="relative grid h-12 w-12 place-items-center rounded-2xl border border-white/15 bg-white/10 text-[#e2c47f]">
-                  <CameraIcon className="h-6 w-6" />
-                </span>
-                <span className="relative mt-5 flex w-full items-end justify-between gap-3">
-                  <span>
-                    <span className="block text-lg font-semibold">Prendre un selfie</span>
-                    <span className="mt-1 block max-w-[15rem] text-sm text-white/75">Une recommandation pensée pour votre visage.</span>
-                  </span>
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#d5b66e] text-[#211f1b] transition-transform group-hover:translate-x-1 motion-reduce:transition-none" aria-hidden="true">
-                    <SendIcon />
-                  </span>
-                </span>
-              </button>
-
-              <p className="flex items-center gap-2 text-xs leading-relaxed text-muted">
-                <LockKeyhole className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                Votre photo est analysée pour la forme du visage et n&apos;est pas conservée.
-              </p>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="inline-flex min-h-11 items-center gap-2 self-start rounded-full px-3 text-sm font-medium text-foreground underline decoration-accent/70 underline-offset-4 transition hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
-              >
-                <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                Importer une photo
-              </button>
-
-              <div className="mt-1 flex items-center gap-3 text-xs font-medium text-muted">
-                <span className="h-px flex-1 bg-line" />
-                OU CHOISISSEZ VOTRE FORME
-                <span className="h-px flex-1 bg-line" />
+                <div className="relative z-10 w-[calc(100%-5.5rem)]">
+                  <p className="text-base font-semibold">Un conseil à votre image</p>
+                  <p className="mt-1 text-sm leading-snug text-background/80">Un selfie nous aide à trouver la forme de votre visage.</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCameraOpen(true)}
+                      className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#d7b76d] px-4 text-sm font-semibold text-[#1c1917] transition hover:bg-[#e2c989] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d7b76d] motion-reduce:transition-none"
+                    >
+                      <CameraIcon className="h-4 w-4" />
+                      Ouvrir la caméra
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileRef.current?.click()}
+                      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-background/35 px-4 text-sm font-medium text-background transition hover:bg-background/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-background motion-reduce:transition-none"
+                    >
+                      <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                      Importer une photo
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <p className="mt-1 text-xs font-medium text-muted">Ou choisissez une forme :</p>
+              <div className="flex flex-wrap gap-2">
                 {FACE_CHOICES.map((f) => (
                   <button
                     key={f.shape}
                     type="button"
                     onClick={() => setPendingShape(f)}
                     aria-pressed={pendingShape?.shape === f.shape}
-                    className={`flex min-h-[104px] flex-col items-start justify-between rounded-2xl border p-3 text-left transition duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none ${
+                    className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none ${
                       pendingShape?.shape === f.shape
                         ? 'border-accent bg-accent/10 text-foreground shadow-sm'
                         : 'border-line bg-background text-foreground hover:border-accent/70 hover:bg-accent/5'
                     }`}
                   >
                     <FaceIcon shape={f.shape} />
-                    <span className="text-sm font-semibold">{f.label}</span>
-                    <span className="text-xs leading-snug text-muted">{f.advice}</span>
+                    {f.label === 'Visage rond' ? 'Rond' : f.label === 'Visage carré' ? 'Carré' : f.label === 'Visage ovale' ? 'Ovale' : f.label}
                   </button>
                 ))}
               </div>
@@ -448,7 +437,7 @@ export default function FrameAdvisorChat({
 
         {/* Saisie */}
         <form
-          className="flex items-center gap-2 border-t border-line bg-background px-3 pb-1.5 pt-3.5 sm:px-4"
+          className="mx-3 mb-2 mt-auto flex shrink-0 items-center gap-2 rounded-full border border-line bg-background/95 p-1.5 shadow-lg backdrop-blur-md sm:mx-4"
           onSubmit={(e) => {
             e.preventDefault();
             onSend();
@@ -465,7 +454,7 @@ export default function FrameAdvisorChat({
             placeholder="Écrivez votre message…"
             maxLength={2000}
             disabled={loading}
-            className="min-w-0 flex-1 rounded-full border border-line bg-background/80 px-5 py-3 text-[15px] placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
+            className="min-h-11 min-w-0 flex-1 rounded-full border-0 bg-transparent px-3 py-2 text-[15px] placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/30"
           />
           <button
             type="submit"
@@ -476,7 +465,7 @@ export default function FrameAdvisorChat({
             <SendIcon />
           </button>
         </form>
-        <p className="bg-background px-4 pb-3.5 pt-1.5 text-center text-xs text-muted">
+        <p className="shrink-0 px-4 pb-2 text-center text-xs leading-snug text-muted">
           Vos photos servent uniquement à l&apos;analyse et ne sont pas conservées.
         </p>
       </div>
