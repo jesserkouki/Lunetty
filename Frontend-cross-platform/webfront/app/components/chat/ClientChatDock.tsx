@@ -41,7 +41,7 @@ export default function ClientChatDock() {
       pathname === "/change-password" ||
       user?.accountType !== "CLIENT"
     ) return;
-    void load();
+    void Promise.resolve().then(load);
     const interval = window.setInterval(() => void load(), 15_000);
     return () => window.clearInterval(interval);
   }, [pathname, status, user?.accountType, user?.doit_changer_mot_de_passe]);

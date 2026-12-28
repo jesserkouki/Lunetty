@@ -33,6 +33,10 @@ import { OpticianAssistantPanel } from "./OpticianAssistantPanel";
 import LogoWordmark from "../ui/LogoWordmark";
 import { LockedItem } from "../ui/LockedItem";
 import { SellerProfileDialog } from "../optician/SellerProfileDialog";
+import {
+  isSellerWorkspaceRoute,
+  isStockManagementRoute,
+} from "@/app/lib/stock-routes";
 
 const opticianNavGroups = [
   {
@@ -119,6 +123,8 @@ export function AppShell({
 }) {
   const { user, logout, storeId, setStoreId } = useAuth();
   const pathname = usePathname();
+  const isSellerWorkspacePage = isSellerWorkspaceRoute(pathname);
+  const isStockManagementPage = isStockManagementRoute(pathname);
   const router = useRouter();
   const [chatbotOpen, setChatbotOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -248,6 +254,8 @@ export function AppShell({
     .map((group) => ({
       ...group,
       links: group.links.filter((link) => {
+        if (link.href === "chats" && portal === "optician") return false;
+        if (link.href === "chats" && isStockManagementPage) return false;
         if (!hasEspacePro) return false;
         if (link.href === "inventory" || link.href === "locations") {
           return hasStockManagement;
@@ -591,6 +599,7 @@ export function AppShell({
                         (activeStorePermissions.includes("after_sales.view") ||
                           activeStorePermissions.includes("loyalty.view"))) ||
                       ((link.href === "customers" || link.href === "chats") &&
+                        !(link.href === "chats" && isStockManagementPage) &&
                         (activeStorePermissions.includes("clients.read") ||
                           activeStorePermissions.includes("dashboard.view_customers"))) ||
                       (link.href === "inventory" &&
@@ -667,7 +676,7 @@ export function AppShell({
                 </div>
               </>
             )}
-            {portal === "optician" && hasEspacePro && (
+            {portal === "optician" && hasEspacePro && !isStockManagementPage && (
               <section className="opt-plan-summary" aria-label="Votre offre vendeur">
                 <span className="opt-plan-summary-label">VOTRE OFFRE</span>
                 {sellerOffer ? (
@@ -815,7 +824,7 @@ export function AppShell({
 
         {children}
       </main>
-      {portal === "optician" && hasEspacePro && (
+      {portal === "optician" && hasEspacePro && !isSellerWorkspacePage && (
         <aside className="chatbot-placeholder" aria-label="Assistant boutique">
           <OpticianAssistantPanel
             key={storeId || "no-store"}

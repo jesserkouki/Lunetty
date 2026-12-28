@@ -59,8 +59,13 @@ export default function LoginForm({
         inputMode="email"
         autoComplete="email"
         value={email}
-        onChange={setEmail}
-        onBlur={() => setEmailTouched(true)}
+        onChange={(value) => {
+          setEmail(value);
+          setEmailTouched(true);
+        }}
+        onBlur={() => {
+          if (email || emailTouched) setEmailTouched(true);
+        }}
         error={emailError}
         required
         maxLength={255}

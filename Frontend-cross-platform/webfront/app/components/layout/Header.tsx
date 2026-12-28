@@ -25,7 +25,6 @@ const LINKS = [
   { href: "/", label: "Accueil" },
   { href: "/lunettes", label: "Collection" },
   { href: "/opticiens", label: "Boutiques" },
-  { href: "/conseiller", label: "Conseil IA" },
 ];
 
 const SHOP_LINKS = [
@@ -158,25 +157,29 @@ export default function Header() {
   }, [userMenuOpen]);
 
   useEffect(() => {
-    if (
-      !userId ||
-      (accountType !== "VENDEUR" && accountType !== "COLLABORATEUR")
-    ) {
-      setMembershipStores([]);
-      setOwnedStores([]);
-      setOwnedStoresLoaded(false);
-      setMembershipLoading(false);
-      return;
-    }
     let active = true;
-    setMembershipLoading(true);
-    Promise.all([
-      employeeService.me(),
-      isApprovedVendor(accountType)
-        ? storesService.owned()
-        : Promise.resolve({ stores: [] as OwnedStore[] }),
-    ])
-      .then(([{ stores }, { stores: owned }]) => {
+
+    const loadMemberships = async () => {
+      if (!active) return;
+      if (
+        !userId ||
+        (accountType !== "VENDEUR" && accountType !== "COLLABORATEUR")
+      ) {
+        setMembershipStores([]);
+        setOwnedStores([]);
+        setOwnedStoresLoaded(false);
+        setMembershipLoading(false);
+        return;
+      }
+
+      setMembershipLoading(true);
+      try {
+        const [{ stores }, { stores: owned }] = await Promise.all([
+          employeeService.me(),
+          isApprovedVendor(accountType)
+            ? storesService.owned()
+            : Promise.resolve({ stores: [] as OwnedStore[] }),
+        ]);
         if (!active) return;
         const memberships = Array.isArray(stores) ? stores : [];
         const ownerStores = Array.isArray(owned) ? owned : [];
@@ -215,8 +218,7 @@ export default function Header() {
             }),
           });
         }
-      })
-      .catch((error: unknown) => {
+      } catch (error: unknown) {
         if (!active) return;
         setMembershipStores([]);
         setOwnedStores([]);
@@ -229,17 +231,26 @@ export default function Header() {
             ? error.message
             : "Impossible de charger la boutique publique.",
         });
-      })
-      .finally(() => {
+      } finally {
         if (active) setMembershipLoading(false);
-      });
+      }
+    };
+
+    void Promise.resolve().then(loadMemberships);
     return () => {
       active = false;
     };
   }, [accountType, setStoreId, storeId, storefrontAttempt, userId]);
 
   useEffect(() => {
-    if (!canManageOffers) setUpgradeDialogOpen(false);
+    if (canManageOffers) return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setUpgradeDialogOpen(false);
+    });
+    return () => {
+      active = false;
+    };
   }, [canManageOffers]);
 
   const duration = reduced ? 0 : 0.6;
@@ -664,6 +675,7 @@ export default function Header() {
           </div>
 
           <div className="relative z-50 flex items-center gap-2 lg:hidden">
+            <SiteSearch compact />
             {status === "authenticated" && user && renderProfileMenu("mobile")}
             <button
               type="button"
@@ -728,10 +740,6 @@ export default function Header() {
                 ))}
               </ul>
               <nav aria-label="Actions boutique" className="flex flex-col gap-5">
-                <SiteSearch
-                  compact
-                  onResultSelect={() => setOpen(false)}
-                />
                 {SHOP_LINKS.map(({ href, label, Icon }) => (
                   <Link
                     key={href}

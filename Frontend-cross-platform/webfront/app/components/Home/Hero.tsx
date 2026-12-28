@@ -82,9 +82,13 @@ export default function Hero() {
             <Button href="/lunettes" variant="solid">
               Explorer la collection
             </Button>
-            <Button href="/conseiller" className="border-white/70 text-white">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event("lunetty-open-advisor"))}
+              className="inline-flex items-center border border-white/70 px-9 py-4 text-sm tracking-[0.16em] uppercase text-white transition hover:bg-white hover:text-stone-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white motion-reduce:transition-none"
+            >
               Conseil personnalisé
-            </Button>
+            </button>
           </div>
         </motion.div>
       </div>

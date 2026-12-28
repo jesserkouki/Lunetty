@@ -403,15 +403,18 @@ export function OpticianPurchasing({
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError("");
-    void reload()
-      .catch((reason: unknown) => {
-        if (active) setError(errorMessage(reason));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setLoading(true);
+      setError("");
+      return reload()
+        .catch((reason: unknown) => {
+          if (active) setError(errorMessage(reason));
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    });
     return () => {
       active = false;
     };

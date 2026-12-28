@@ -116,13 +116,13 @@ export function OpticianAfterSales({
   }, [canViewLoyalty, canViewReminders, storeId]);
 
   useEffect(() => {
-    void loadData();
+    void Promise.resolve().then(loadData);
   }, [loadData]);
 
   useEffect(() => {
-    void loadClient(selectedClientId).catch((reason: unknown) =>
-      setError(errorMessage(reason)),
-    );
+    void Promise.resolve()
+      .then(() => loadClient(selectedClientId))
+      .catch((reason: unknown) => setError(errorMessage(reason)));
   }, [loadClient, selectedClientId]);
 
   const selectedClient = useMemo(

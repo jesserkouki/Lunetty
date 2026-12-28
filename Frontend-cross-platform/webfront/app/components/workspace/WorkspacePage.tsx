@@ -226,40 +226,42 @@ export function WorkspacePage({
   );
 
   useEffect(() => {
-    if (portal !== "optician" || section !== "setup") {
-      setSetupAccess("not-applicable");
-      setSetupAccessError("");
-      return;
-    }
-    if (auth.loading) {
-      setSetupAccess("checking");
-      return;
-    }
-
-    const accountType = auth.user?.accountType;
-    if (!auth.user) {
-      setSetupAccess("blocked");
-      router.replace("/sign-in");
-      return;
-    }
-    if (!canAccessStoreSetup(accountType, [])) {
-      setSetupAccess("blocked");
-      const destination =
-        accountType === "COLLABORATEUR"
-          ? "/employee/dashboard"
-          : accountType === "CLIENT"
-            ? "/client/dashboard"
-            : "/optician/dashboard";
-      router.replace(destination);
-      return;
-    }
-
     let active = true;
-    setSetupAccess("checking");
-    setSetupAccessError("");
-    storesService
-      .owned()
-      .then(({ stores }) => {
+
+    const checkSetupAccess = async () => {
+      if (!active) return;
+      if (portal !== "optician" || section !== "setup") {
+        setSetupAccess("not-applicable");
+        setSetupAccessError("");
+        return;
+      }
+      if (auth.loading) {
+        setSetupAccess("checking");
+        return;
+      }
+
+      const accountType = auth.user?.accountType;
+      if (!auth.user) {
+        setSetupAccess("blocked");
+        router.replace("/sign-in");
+        return;
+      }
+      if (!canAccessStoreSetup(accountType, [])) {
+        setSetupAccess("blocked");
+        const destination =
+          accountType === "COLLABORATEUR"
+            ? "/employee/dashboard"
+            : accountType === "CLIENT"
+              ? "/client/dashboard"
+              : "/optician/dashboard";
+        router.replace(destination);
+        return;
+      }
+
+      setSetupAccess("checking");
+      setSetupAccessError("");
+      try {
+        const { stores } = await storesService.owned();
         if (!active) return;
         if (canAccessStoreSetup(accountType, stores)) {
           setSetupAccess("allowed");
@@ -271,8 +273,7 @@ export function WorkspacePage({
         auth.setStoreId(activeOwnedStore?.storeId ?? "");
         setSetupAccess("blocked");
         router.replace("/optician/dashboard");
-      })
-      .catch((cause: unknown) => {
+      } catch (cause: unknown) {
         if (!active) return;
         setSetupAccessError(
           cause instanceof Error
@@ -280,8 +281,10 @@ export function WorkspacePage({
             : "Impossible de vérifier les boutiques de votre compte.",
         );
         setSetupAccess("error");
-      });
+      }
+    };
 
+    void Promise.resolve().then(checkSetupAccess);
     return () => {
       active = false;
     };
@@ -659,58 +662,62 @@ export function WorkspacePage({
   }, [portal, section]);
 
   useEffect(() => {
-    if (portal !== "optician" || section !== "orders") return;
-    const params = new URLSearchParams(searchParams.toString());
-    const typeParam = params.get("type");
-    const type =
-      typeParam === "payees" || typeParam === "a_preparer"
-        ? typeParam
-        : params.get("payees") === "1"
-          ? "payees"
-          : params.get("a_preparer") === "1"
-            ? "a_preparer"
-            : "";
-    const validStatuses = new Set([
-      "EN_ATTENTE_PAIEMENT",
-      "PAYE",
-      "CONFIRME",
-      "EN_TRAITEMENT",
-      "PRET_A_RETIRER",
-      "EXPEDIE",
-      "TERMINE",
-      "ANNULE",
-      "REMBOURSE",
-      "PARTIELLEMENT_REMBOURSE",
-    ]);
-    const nextFilters = {
-      search: params.get("q") ?? params.get("search") ?? "",
-      status: validStatuses.has(params.get("status") ?? "")
-        ? (params.get("status") ?? "")
-        : "",
-      type,
-      tri:
-        params.get("tri") === "date"
-          ? "date"
-          : params.get("tri") === "pertinence"
-            ? "pertinence"
-            : "",
-      from: (params.get("du") ?? params.get("from") ?? "").slice(0, 10),
-      to: (params.get("au") ?? params.get("to") ?? "").slice(0, 10),
-      paidOnly: type === "payees" ? "1" : "",
-      preparingOnly: type === "a_preparer" ? "1" : "",
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active || portal !== "optician" || section !== "orders") return;
+      const params = new URLSearchParams(searchParams.toString());
+      const typeParam = params.get("type");
+      const type =
+        typeParam === "payees" || typeParam === "a_preparer"
+          ? typeParam
+          : params.get("payees") === "1"
+            ? "payees"
+            : params.get("a_preparer") === "1"
+              ? "a_preparer"
+              : "";
+      const validStatuses = new Set([
+        "EN_ATTENTE_PAIEMENT",
+        "PAYE",
+        "CONFIRME",
+        "EN_TRAITEMENT",
+        "PRET_A_RETIRER",
+        "EXPEDIE",
+        "TERMINE",
+        "ANNULE",
+        "REMBOURSE",
+        "PARTIELLEMENT_REMBOURSE",
+      ]);
+      const nextFilters = {
+        search: params.get("q") ?? params.get("search") ?? "",
+        status: validStatuses.has(params.get("status") ?? "")
+          ? (params.get("status") ?? "")
+          : "",
+        type,
+        tri:
+          params.get("tri") === "date"
+            ? "date"
+            : params.get("tri") === "pertinence"
+              ? "pertinence"
+              : "",
+        from: (params.get("du") ?? params.get("from") ?? "").slice(0, 10),
+        to: (params.get("au") ?? params.get("to") ?? "").slice(0, 10),
+        paidOnly: type === "payees" ? "1" : "",
+        preparingOnly: type === "a_preparer" ? "1" : "",
+      };
+      setBackofficeFilters((current) =>
+        Object.entries(nextFilters).every(
+          ([key, value]) => current[key as keyof typeof current] === value,
+        )
+          ? current
+          : { ...current, ...nextFilters },
+      );
+      const nextPage = Number(params.get("page"));
+      if (Number.isInteger(nextPage) && nextPage > 0) setPage(nextPage);
+      else setPage(1);
+    });
+    return () => {
+      active = false;
     };
-    // Browser back/forward navigation is external state that must be reflected in the filters.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setBackofficeFilters((current) =>
-      Object.entries(nextFilters).every(
-        ([key, value]) => current[key as keyof typeof current] === value,
-      )
-        ? current
-        : { ...current, ...nextFilters },
-    );
-    const nextPage = Number(params.get("page"));
-    if (Number.isInteger(nextPage) && nextPage > 0) setPage(nextPage);
-    else setPage(1);
   }, [portal, searchParams, section]);
 
   const handleOrderFilterChange = useCallback(

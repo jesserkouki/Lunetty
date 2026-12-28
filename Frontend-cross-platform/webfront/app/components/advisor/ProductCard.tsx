@@ -20,6 +20,9 @@ function productUrl(p: Product) {
 }
 
 function formatPrice(price: number, currency: string) {
+  if (currency.toUpperCase() === 'TND') {
+    return `${new Intl.NumberFormat('fr-TN', { minimumFractionDigits: 0, maximumFractionDigits: 3 }).format(price)} DT`;
+  }
   try {
     return new Intl.NumberFormat('fr-TN', { style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 3 }).format(price);
   } catch {
@@ -35,7 +38,7 @@ export default function ProductCard({ product }: { product: Product }) {
   ].filter(Boolean);
 
   return (
-    <article className="group flex flex-col overflow-hidden border border-line bg-background transition duration-300 hover:-translate-y-0.5 hover:border-accent hover:shadow-lg">
+    <article className="group flex flex-col overflow-hidden rounded-2xl bg-background transition duration-200 hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transition-none">
       {product.image ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={product.image} alt={product.name} className="aspect-[5/3] w-full bg-foreground/5 object-cover" />
@@ -53,7 +56,7 @@ export default function ProductCard({ product }: { product: Product }) {
           <strong className="text-base text-foreground">{formatPrice(product.price, product.currency)}</strong>
           <a
             href={productUrl(product)}
-            className="bg-foreground px-4 py-2 text-xs font-semibold uppercase tracking-wider text-background transition-colors hover:bg-accent"
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-foreground px-4 text-xs font-semibold uppercase tracking-wider text-background transition-colors hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           >
             Voir
           </a>

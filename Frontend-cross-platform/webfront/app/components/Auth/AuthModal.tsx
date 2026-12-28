@@ -9,10 +9,12 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type PointerEvent,
   type TouchEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useAuth as useAppAuth } from "@/lib/auth-context";
 import {
@@ -88,6 +90,10 @@ const INITIAL_HERO_IMAGE_STYLE: HeroImageStyle = {
   "--hero-offset-y": "0px",
 };
 
+const noopSubscribe = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
 export default function AuthModal({
   open,
   dark,
@@ -101,6 +107,11 @@ export default function AuthModal({
   onSuccess,
 }: Props) {
   const { resolvedTheme } = useTheme();
+  const isHydrated = useSyncExternalStore(
+    noopSubscribe,
+    getClientSnapshot,
+    getServerSnapshot,
+  );
   const reducedMotion = useReducedMotion();
   const clerk = useClerk();
   const { status: appAuthStatus, user: appUser, signOut: signOutApp } = useAppAuth();
@@ -368,17 +379,25 @@ export default function AuthModal({
 
   const resetHeroPointer = () => setHeroImageStyle(INITIAL_HERO_IMAGE_STYLE);
 
-  return (
+  const modal = (
     <AnimatePresence>
       {open && (
         <motion.div
           key="auth-modal-backdrop"
-          className={`fixed inset-0 z-[100] flex items-end justify-center p-0 md:items-center md:p-5 ${styles.backdrop}`}
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "rgba(20,16,12,0.45)",
+            backdropFilter: "blur(12px)",
+            WebkitBackdropFilter: "blur(12px)",
+          }}
           data-lenis-prevent
           initial={reducedMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reducedMotion ? undefined : { opacity: 0 }}
-          transition={{ duration: reducedMotion ? 0 : 0.2 }}
+          transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeOut" }}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeIfIdle();
           }}
@@ -390,13 +409,13 @@ export default function AuthModal({
             aria-labelledby="auth-title"
             tabIndex={-1}
             data-lenis-prevent
-            className={`auth-modal-card relative flex h-[100dvh] w-full flex-col overflow-hidden border border-line bg-background text-foreground shadow-2xl md:h-auto md:max-h-[min(90dvh,820px)] md:max-w-5xl md:grid-cols-[0.88fr_1fr] md:grid-rows-[minmax(0,1fr)] md:rounded-[2rem] md:border md:grid ${
+            className={`auth-modal-card relative flex h-[min(90dvh,820px)] w-full max-w-5xl flex-col overflow-hidden rounded-[1.5rem] border border-line bg-background text-foreground shadow-[0_24px_80px_-28px_rgba(36,31,25,0.45)] md:h-auto md:grid-cols-[0.88fr_1fr] md:grid-rows-[minmax(0,1fr)] md:rounded-[2rem] md:grid ${
               isDark ? "dark" : ""
             }`}
-            initial={reducedMotion ? false : { y: 22, rotateX: -4, scale: 0.985 }}
-            animate={{ y: 0, rotateX: 0, scale: 1 }}
-            exit={reducedMotion ? undefined : { y: 14, opacity: 0, scale: 0.99 }}
-            transition={{ type: "spring", stiffness: 280, damping: 28 }}
+            initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reducedMotion ? undefined : { opacity: 0, y: 4, scale: 0.985 }}
+            transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeOut" }}
           >
             <div
               className="absolute inset-x-0 top-0 z-30 flex h-7 items-center justify-center md:hidden"
@@ -604,4 +623,5 @@ export default function AuthModal({
       )}
     </AnimatePresence>
   );
+  return isHydrated ? createPortal(modal, document.body) : null;
 }

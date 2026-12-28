@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { chatService } from "@/services/chat.service";
 import type { JsonRecord } from "@/services/api";
+import { isSellerWorkspaceRoute } from "@/app/lib/stock-routes";
 
 function text(value: unknown) {
   return typeof value === "string" ? value : "";
@@ -39,6 +40,7 @@ export default function SellerChatDock() {
       status !== "authenticated" ||
       user?.doit_changer_mot_de_passe ||
       pathname === "/change-password" ||
+      isSellerWorkspaceRoute(pathname) ||
       (user?.accountType !== "VENDEUR" && user?.accountType !== "OPTICIAN")
     ) return;
     const initialLoad = window.setTimeout(() => void load(), 0);
@@ -111,6 +113,7 @@ export default function SellerChatDock() {
     status !== "authenticated" ||
     user?.doit_changer_mot_de_passe ||
     pathname === "/change-password" ||
+    isSellerWorkspaceRoute(pathname) ||
     (user?.accountType !== "VENDEUR" && user?.accountType !== "OPTICIAN")
   ) return null;
 

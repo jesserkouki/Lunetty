@@ -146,7 +146,7 @@ export default function CameraCapture({ onCapture, onClose, onPickFile }: Props)
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="grid h-9 w-9 place-items-center text-muted transition hover:bg-accent/10 hover:text-foreground"
+            className="grid h-11 w-11 place-items-center rounded-full text-muted transition hover:bg-accent/10 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           >
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M6 6l12 12M18 6 6 18" />

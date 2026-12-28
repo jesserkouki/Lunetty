@@ -87,7 +87,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                         </Suspense>
                       </AuthAccessGate>
                     </Suspense>
-                    <FloatingAdvisor />
+                    <Suspense fallback={null}>
+                      <FloatingAdvisor />
+                    </Suspense>
                   </PortalAuthProvider>
                 </CartProvider>
               </FavoritesProvider>
