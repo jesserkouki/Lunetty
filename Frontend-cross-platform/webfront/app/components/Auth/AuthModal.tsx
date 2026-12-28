@@ -1,7 +1,8 @@
 ﻿"use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useClerk } from "@clerk/nextjs";
+import { useClerk, useSignIn } from "@clerk/nextjs";
+import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { ArrowLeft, Glasses, X } from "lucide-react";
 import {
@@ -83,11 +84,15 @@ const TAB_STOPPABLE =
 type HeroImageStyle = CSSProperties & {
   "--hero-offset-x": string;
   "--hero-offset-y": string;
+  "--hero-rotate-x": string;
+  "--hero-rotate-y": string;
 };
 
 const INITIAL_HERO_IMAGE_STYLE: HeroImageStyle = {
   "--hero-offset-x": "0px",
   "--hero-offset-y": "0px",
+  "--hero-rotate-x": "0deg",
+  "--hero-rotate-y": "0deg",
 };
 
 const noopSubscribe = () => () => {};
@@ -114,6 +119,8 @@ export default function AuthModal({
   );
   const reducedMotion = useReducedMotion();
   const clerk = useClerk();
+  const { signIn: clerkSignIn } = useSignIn();
+  const router = useRouter();
   const { status: appAuthStatus, user: appUser, signOut: signOutApp } = useAppAuth();
   const dialogRef = useRef<HTMLDivElement>(null);
   const touchStartY = useRef<number | null>(null);
@@ -122,8 +129,11 @@ export default function AuthModal({
   const [screen, setScreen] = useState<Screen>("form");
   const [resetEmail, setResetEmail] = useState("");
   const [error, setError] = useState(initialError);
+  const [loginSucceeded, setLoginSucceeded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [socialLoading, setSocialLoading] = useState<SocialProvider | null>(null);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [passkeyEnabled, setPasskeyEnabled] = useState(false);
   const [requiresSignOut, setRequiresSignOut] = useState(false);
   const autoGoogleStarted = useRef(false);
   const [desktopHero, setDesktopHero] = useState(false);
@@ -134,6 +144,7 @@ export default function AuthModal({
   const isDark = dark ?? resolvedTheme === "dark";
   const hasActiveSession =
     appAuthStatus === "authenticated" && appUser !== null;
+  const clerkLoaded = clerk.loaded;
 
   useEffect(() => {
     const desktopQuery = window.matchMedia("(min-width: 768px)");
@@ -155,6 +166,41 @@ export default function AuthModal({
       finePointerQuery.removeEventListener("change", updateHeroMedia);
     };
   }, [reducedMotion]);
+
+  useEffect(() => {
+    if (!open || !clerkLoaded) return;
+    let active = true;
+
+    const loadPasskeySetting = async () => {
+      try {
+        const resources = await clerk.__internal_getCachedResources?.();
+        if (active) {
+          const settings = resources?.environment?.user_settings;
+          setPasskeyEnabled(
+            Boolean(
+              settings?.attributes?.passkey?.enabled &&
+                settings?.passkey_settings?.show_sign_in_button,
+            ),
+          );
+        }
+      } catch (reason) {
+        if (active) {
+          setPasskeyEnabled(false);
+          setError(
+            clerkErrorMessage(
+              reason,
+              "Impossible de vérifier les options de connexion Clerk. Réessayez.",
+            ),
+          );
+        }
+      }
+    };
+
+    void loadPasskeySetting();
+    return () => {
+      active = false;
+    };
+  }, [clerk, clerkLoaded, open]);
 
   const closeIfIdle = useCallback(() => {
     if (!busy && !socialLoading) onClose();
@@ -219,17 +265,21 @@ export default function AuthModal({
   }, [closeIfIdle, open]);
 
   const displayError = useCallback((reason: unknown, fallback: string) => {
+    setLoginSucceeded(false);
     setError(clerkErrorMessage(reason, fallback));
   }, []);
 
   const handleLogin = async ({ email, password, remember }: LoginPayload) => {
     setError("");
+    setLoginSucceeded(false);
     setBusy(true);
     try {
       const { user, accessToken } = await login(email, password);
       setToken(accessToken, remember);
       const accountType = await resolveAccountType(accessToken);
       persistSpace(accountType);
+      setLoginSucceeded(true);
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 350));
       onSuccess(user, accountType);
     } catch (reason) {
       displayError(reason, "La connexion a échoué. Réessayez.");
@@ -237,6 +287,58 @@ export default function AuthModal({
       setBusy(false);
     }
   };
+
+  const handlePasskey = useCallback(async () => {
+    if (
+      !passkeyEnabled ||
+      !clerkSignIn ||
+      busy ||
+      socialLoading
+    ) {
+      return;
+    }
+    setError("");
+    setLoginSucceeded(false);
+    setRequiresSignOut(false);
+    setBusy(true);
+    setPasskeyLoading(true);
+
+    try {
+      const { error: passkeyError } = await clerkSignIn.passkey({
+        flow: "discoverable",
+      });
+      if (passkeyError) throw passkeyError;
+      if (clerkSignIn.status !== "complete") {
+        setError(
+          "La clé d’accès n’a pas terminé la connexion. Réessayez ou utilisez votre adresse e-mail.",
+        );
+        return;
+      }
+      setLoginSucceeded(true);
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 350));
+      const { error: finalizeError } = await clerkSignIn.finalize({
+        navigate: ({ decorateUrl }) => {
+          router.replace(decorateUrl("/auth/complete"));
+        },
+      });
+      if (finalizeError) throw finalizeError;
+    } catch (reason) {
+      displayError(
+        reason,
+        "La connexion par clé d’accès a échoué. Réessayez ou utilisez votre adresse e-mail.",
+      );
+    } finally {
+      setPasskeyLoading(false);
+      setBusy(false);
+    }
+  }, [
+    busy,
+    clerkSignIn,
+    displayError,
+    passkeyEnabled,
+    router,
+    socialLoading,
+  ]);
 
   const handleSignupSuccess = async ({ user, accessToken }: { user: AuthUser; accessToken: string }) => {
     setError("");
@@ -256,6 +358,7 @@ export default function AuthModal({
   const handleSocial = useCallback(async (provider: SocialProvider, signupRole?: SignupRole) => {
     if (busy || socialLoading) return;
     setError("");
+    setLoginSucceeded(false);
     setRequiresSignOut(false);
     if (hasActiveSession) {
       setRequiresSignOut(true);
@@ -353,6 +456,7 @@ export default function AuthModal({
     setMode(nextMode);
     setScreen("form");
     setError("");
+    setLoginSucceeded(false);
     setRequiresSignOut(false);
   };
 
@@ -375,8 +479,10 @@ export default function AuthModal({
     const x = (event.clientX - bounds.left) / bounds.width - 0.5;
     const y = (event.clientY - bounds.top) / bounds.height - 0.5;
     setHeroImageStyle({
-      "--hero-offset-x": `${x * 20}px`,
-      "--hero-offset-y": `${y * 20}px`,
+      "--hero-offset-x": `${x * 8}px`,
+      "--hero-offset-y": `${y * 8}px`,
+      "--hero-rotate-x": `${-y * 4}deg`,
+      "--hero-rotate-y": `${x * 4}deg`,
     });
   };
 
@@ -387,20 +493,17 @@ export default function AuthModal({
       {open && (
         <motion.div
           key="auth-modal-backdrop"
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+          className={`${styles.backdrop} fixed inset-0 z-[9999] flex items-center justify-center p-4`}
           style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 9999,
-            background: "rgba(20,16,12,0.45)",
-            backdropFilter: "blur(12px)",
-            WebkitBackdropFilter: "blur(12px)",
+            backgroundColor: "rgba(0, 0, 0, 0.55)",
+            backdropFilter: "blur(12px) saturate(115%)",
+            WebkitBackdropFilter: "blur(12px) saturate(115%)",
           }}
           data-lenis-prevent
           initial={reducedMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reducedMotion ? undefined : { opacity: 0 }}
-          transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeOut" }}
+          transition={{ duration: reducedMotion ? 0 : 0.2, ease: "easeOut" }}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeIfIdle();
           }}
@@ -412,13 +515,13 @@ export default function AuthModal({
             aria-labelledby="auth-title"
             tabIndex={-1}
             data-lenis-prevent
-            className={`auth-modal-card relative grid h-[min(600px,calc(100dvh-48px))] w-[min(880px,calc(100vw-32px))] grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[20px] border border-line bg-background text-foreground shadow-[0_24px_80px_-28px_rgba(36,31,25,0.45)] md:grid-cols-[40%_60%] ${
+            className={`auth-modal-card ${styles.dialog} relative grid h-[min(600px,calc(100dvh-48px))] w-[min(880px,calc(100vw-32px))] grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[20px] border shadow-[0_24px_80px_-28px_rgba(36,31,25,0.45)] md:grid-cols-[40%_60%] ${
               isDark ? "dark" : ""
             }`}
             initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reducedMotion ? undefined : { opacity: 0, y: 4, scale: 0.985 }}
-            transition={{ duration: reducedMotion ? 0 : 0.22, ease: "easeOut" }}
+            transition={{ duration: reducedMotion ? 0 : 0.2, ease: "easeOut" }}
           >
             <div
               className="absolute inset-x-0 top-0 z-30 flex h-7 items-center justify-center md:hidden"
@@ -429,7 +532,7 @@ export default function AuthModal({
             </div>
 
             <aside
-              className="relative isolate hidden min-h-0 flex-col justify-between overflow-hidden rounded-l-[20px] bg-[#1a1713] px-6 py-6 text-[#f5f0e7] md:flex lg:px-8 lg:py-8"
+              className="relative isolate hidden min-h-0 flex-col gap-3 overflow-hidden rounded-l-[20px] bg-[#1a1713] px-6 py-6 text-[#f5f0e7] md:flex lg:px-8 lg:py-8"
               onPointerMove={handleHeroPointerMove}
               onPointerLeave={resetHeroPointer}
             >
@@ -437,41 +540,33 @@ export default function AuthModal({
                 aria-hidden="true"
                 className="absolute inset-0 z-0 bg-[radial-gradient(ellipse_at_55%_38%,rgba(198,166,116,0.2),transparent_58%),linear-gradient(150deg,#2c261f,#171512)]"
               />
-              {desktopHero && !heroImageFailed ? (
-                <Image
-                  src="/images/auth/login-lunettes.jpg"
-                  alt="Monture de lunettes dorée, rendu 3D de studio"
-                  fill
-                  priority
-                  sizes="(min-width: 1280px) 440px, (min-width: 768px) 42vw"
-                  placeholder="blur"
-                  blurDataURL="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABcQERQRDhcUEhQaGBcbIjklIh8fIkYyNSk5UkhXVVFIUE5bZoNvW2F8Yk5QcptzfIeLkpSSWG2grJ+OqoOPko3/2wBDARgaGiIeIkMlJUONXlBejY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY3/wAARCAAkABQDASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAEEAgb/xAAaEAEAAgMBAAAAAAAAAAAAAAAAAQMREiEC/8QAFgEBAQEAAAAAAAAAAAAAAAAAAQAC/8QAFREBAQAAAAAAAAAAAAAAAAAAABH/2gAMAwEAAhEDEQA/APMYTDRXXPtbKJ8wKYzCzHQhopu0d23bQxxxdmYasz0c5CgAgASf/9k="
-                  onLoad={() => setHeroImageLoaded(true)}
-                  onError={() => setHeroImageFailed(true)}
-                  style={heroImageStyle}
-                  className={`${styles.heroImage} ${heroImageLoaded ? styles.heroImageLoaded : ""} ${animateHero ? styles.heroImageAnimated : ""}`}
-                />
-              ) : null}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 z-[2] h-[25%] bg-[linear-gradient(180deg,rgba(26,23,19,0.7)_0%,rgba(26,23,19,0)_100%)]"
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] h-[45%] bg-[linear-gradient(0deg,rgba(26,23,19,0.9)_0%,rgba(26,23,19,0)_100%)]"
-              />
               <div className="relative z-10 flex items-center gap-3">
                 <span className="grid h-10 w-10 place-items-center border border-[#c6a674]/50 bg-[#c6a674]/10">
                   <Glasses size={20} className="text-[#d7bd92]" />
                 </span>
                 <LogoWordmark variant="gold" size="md" spacing="0.14em" />
               </div>
-
+              <div className={styles.heroVisual}>
+                <span aria-hidden="true" className={styles.heroHalo} />
+              {desktopHero && !heroImageFailed ? (
+                <Image
+                  src="/images/auth/image.png"
+                  alt="Monture de lunettes dorée"
+                  fill
+                  priority
+                  sizes="(min-width: 1280px) 320px, (min-width: 768px) 30vw"
+                  blurDataURL="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABcQERQRDhcUEhQaGBcbIjklIh8fIkYyNSk5UkhXVVFIUE5bZoNvW2F8Yk5QcptzfIeLkpSSWG2grJ+OqoOPko3/2wBDARgaGiIeIkMlJUONXlBejY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY3/wAARCAAkABQDASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAEEAgb/xAAaEAEAAgMBAAAAAAAAAAAAAAAAAQMREiEC/8QAFgEBAQEAAAAAAAAAAAAAAAAAAQAC/8QAFREBAQAAAAAAAAAAAAAAAAAAABH/2gAMAwEAAhEDEQA/APMYTDRXXPtbKJ8wKYzCzHQhopu0d23bQxxxdmYasz0c5CgAgASf/9k="
+                  onLoad={() => setHeroImageLoaded(true)}
+                  onError={() => setHeroImageFailed(true)}
+                  style={heroImageStyle}
+                  className={`${styles.heroImage} ${heroImageLoaded ? styles.heroImageLoaded : ""} ${animateHero ? styles.heroImageAnimated : ""}`}
+                />
+              ) : desktopHero ? (
+                <Glasses aria-hidden="true" className={styles.heroFallback} />
+              ) : null}
+              </div>
               <div className="relative z-10">
-                <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.25em] text-[#c6a674]">
-                  Le style, sans compromis
-                </p>
-                <h2 className="max-w-sm font-serif text-[1.75rem] leading-tight lg:text-[2rem]">
+                <h2 className="max-w-[16ch] text-[28px] font-semibold leading-[1.2] [text-wrap:balance]">
                   Essayez en un clic, adoptez pour toujours.
                 </h2>
                 <p className="mt-3 max-w-sm text-xs leading-relaxed text-white/75 lg:text-sm">
@@ -494,20 +589,17 @@ export default function AuthModal({
               data-lenis-prevent
               className={`${styles.formScroll} relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-4 pt-12 sm:px-7 md:px-8 md:py-6`}
             >
-              <header className="mb-4 pr-12">
+              <header className="mb-4 min-h-[112px] pr-12">
                 {screen === "reset" ? (
                   <button
                     type="button"
                     onClick={() => setScreen("form")}
-                    className="mb-4 inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                    className="mb-4 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
                   >
                     <ArrowLeft size={15} /> Retour
                   </button>
                 ) : null}
-                <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.22em] text-accent">
-                  Lunetty · L&apos;optique, autrement
-                </p>
-                <h1 id="auth-title" className="font-serif text-[28px] font-medium italic leading-tight tracking-tight text-foreground">
+                <h1 id="auth-title" className="min-h-[34px] font-sans text-[28px] font-semibold leading-tight tracking-tight text-foreground">
                   {screen === "reset"
                     ? "Retrouver l’accès"
                     : mode === "signup"
@@ -545,6 +637,25 @@ export default function AuthModal({
                           loadingProvider={socialLoading}
                           disabled={busy}
                         />
+                        {passkeyEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => void handlePasskey()}
+                            disabled={busy || socialLoading !== null || !clerkSignIn}
+                            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-background px-4 text-sm font-semibold text-foreground transition hover:border-accent hover:bg-foreground/[0.035] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 dark:hover:bg-white/[0.08] motion-reduce:transition-none"
+                          >
+                            {passkeyLoading ? (
+                              <>
+                                <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-foreground/30 border-t-foreground motion-reduce:animate-none" />
+                                Connexion en cours…
+                              </>
+                            ) : loginSucceeded && busy ? (
+                              "Connexion réussie"
+                            ) : (
+                              "Se connecter avec une clé d’accès"
+                            )}
+                          </button>
+                        )}
                         <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
                           <span className="h-px flex-1 bg-line" />
                           ou avec votre e-mail
@@ -553,11 +664,13 @@ export default function AuthModal({
                         <LoginForm
                           busy={busy || socialLoading !== null}
                           error={error}
+                          success={loginSucceeded}
                           onSubmit={handleLogin}
                           onForgotPassword={(email) => {
                             setResetEmail(email);
                             setScreen("reset");
                             setError("");
+                            setLoginSucceeded(false);
                           }}
                         />
                       </>
@@ -612,7 +725,7 @@ export default function AuthModal({
                       <button
                         type="button"
                         onClick={() => changeMode("signup")}
-                        className="font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        className="inline-flex min-h-11 items-center font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                       >
                         S&apos;inscrire
                       </button>

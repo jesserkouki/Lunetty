@@ -371,7 +371,7 @@ select {
 }
 
 .auth-modal-card label {
-  color: #51483e;
+  color: var(--muted);
 }
 
 .marketplace-carousel {

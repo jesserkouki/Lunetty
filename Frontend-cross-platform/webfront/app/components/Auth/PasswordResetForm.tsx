@@ -14,7 +14,7 @@ export default function PasswordResetForm({ initialEmail = "", onBack }: Props) 
   return (
     <section aria-labelledby="auth-reset-title" className="space-y-3">
       <div>
-        <h3 id="auth-reset-title" className="font-sans text-2xl italic text-foreground">
+        <h3 id="auth-reset-title" className="font-sans text-2xl font-semibold text-foreground">
           Réinitialiser le mot de passe
         </h3>
         <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -42,7 +42,7 @@ export default function PasswordResetForm({ initialEmail = "", onBack }: Props) 
       <button
         type="button"
         onClick={onBack}
-        className="w-full py-2 text-sm font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="min-h-11 w-full py-2 text-sm font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         Retour à la connexion
       </button>

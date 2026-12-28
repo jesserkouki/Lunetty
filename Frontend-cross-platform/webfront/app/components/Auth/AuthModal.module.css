@@ -1,17 +1,68 @@
 .backdrop {
-  background: rgba(20, 16, 12, 0.45);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px) saturate(115%);
+  -webkit-backdrop-filter: blur(12px) saturate(115%);
+}
+
+.dialog {
+  --background: #fbfaf7;
+  --foreground: #1c1917;
+  --muted: #57534e;
+  --line: #d6d3d1;
+  --accent: #70521a;
+  background: var(--background);
+  border-color: var(--line);
+  color: var(--foreground);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+.dialog:global(.dark) {
+  --background: #181613;
+  --foreground: #f5f0e7;
+  --muted: #c9bdab;
+  --line: rgba(245, 240, 231, 0.2);
+  --accent: #d7b76d;
+}
+
+.heroVisual {
+  position: relative;
+  display: grid;
+  min-height: 180px;
+  flex: 1 1 auto;
+  width: 100%;
+  place-items: center;
+}
+
+.heroHalo {
+  position: absolute;
+  z-index: 0;
+  width: min(88%, 280px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(198, 166, 116, 0.38) 0%,
+    rgba(198, 166, 116, 0.14) 38%,
+    transparent 72%
+  );
+  filter: blur(22px);
 }
 
 .heroImage {
   z-index: 1;
+  mix-blend-mode: lighten;
   object-fit: cover;
   object-position: center;
   opacity: 0;
-  transform: translate3d(var(--hero-offset-x, 0px), var(--hero-offset-y, 0px), 0)
+  transform:
+    perspective(900px)
+    rotateX(var(--hero-rotate-x, 0deg))
+    rotateY(var(--hero-rotate-y, 0deg))
+    translate3d(var(--hero-offset-x, 0px), var(--hero-offset-y, 0px), 0)
     scale(1);
-  transition: opacity 400ms ease;
+  transition:
+    opacity 400ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .heroImageLoaded {
@@ -20,6 +71,15 @@
 
 .heroImageAnimated {
   animation: hero-image-zoom 20s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.heroFallback {
+  z-index: 1;
+  width: clamp(96px, 42%, 160px);
+  height: auto;
+  color: #d7bd92;
+  filter: drop-shadow(0 10px 26px rgba(198, 166, 116, 0.24));
 }
 
 .formScroll {
@@ -45,27 +105,27 @@
 
 @keyframes hero-image-zoom {
   from {
-    transform: translate3d(
-        var(--hero-offset-x, 0px),
-        var(--hero-offset-y, 0px),
-        0
-      )
+    transform:
+      perspective(900px)
+      rotateX(var(--hero-rotate-x, 0deg))
+      rotateY(var(--hero-rotate-y, 0deg))
+      translate3d(var(--hero-offset-x, 0px), var(--hero-offset-y, 0px), 0)
       scale(1);
   }
 
   to {
-    transform: translate3d(
-        var(--hero-offset-x, 0px),
-        var(--hero-offset-y, 0px),
-        0
-      )
-      scale(1.05);
+    transform:
+      perspective(900px)
+      rotateX(var(--hero-rotate-x, 0deg))
+      rotateY(var(--hero-rotate-y, 0deg))
+      translate3d(var(--hero-offset-x, 0px), var(--hero-offset-y, 0px), 0)
+      scale(1.025);
   }
 }
 
 @supports not (backdrop-filter: blur(1px)) {
   .backdrop {
-    background: rgba(20, 16, 12, 0.45);
+    background: rgba(0, 0, 0, 0.55);
   }
 }
 
@@ -75,5 +135,6 @@
     animation: none;
     transition: none;
     transform: none;
+    will-change: auto;
   }
 }

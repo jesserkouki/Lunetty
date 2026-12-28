@@ -34,7 +34,7 @@ export default function AuthTabs({ mode, onChange }: Props) {
           aria-selected={mode === value}
           aria-controls="auth-panel"
           onClick={() => onChange(value)}
-          className={`relative z-10 rounded-full px-4 py-3 text-xs font-bold uppercase tracking-[0.12em] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+          className={`relative z-10 min-h-11 rounded-full px-4 py-2 text-sm font-semibold normal-case transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
             mode === value
               ? "text-background"
               : "text-muted hover:text-foreground"

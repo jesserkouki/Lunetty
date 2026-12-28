@@ -853,7 +853,7 @@ export default function RegisterForm({
             type="button"
             onClick={goBack}
             disabled={busy || working}
-            className="inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-sm font-semibold text-muted transition hover:bg-black/5 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 dark:hover:bg-white/10"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-semibold text-muted transition hover:bg-black/5 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 dark:hover:bg-white/10"
           >
             <span aria-hidden="true">←</span> {step === "EMAIL" ? "Modifier l’adresse e-mail" : step === "OFFER" ? "Modifier les coordonnées" : "Retour"}
           </button>
@@ -1290,7 +1290,7 @@ export default function RegisterForm({
                         {offer.addons.map((addon) => (
                           <label
                             key={addon.id}
-                            className="flex min-h-10 items-center justify-between gap-3 text-sm text-foreground"
+                            className="flex min-h-11 items-center justify-between gap-3 text-sm text-foreground"
                           >
                             <span className="flex items-center gap-2">
                               <input
@@ -1394,7 +1394,7 @@ export default function RegisterForm({
             googleStarted.current = false;
             void startGoogleDraft();
           }}
-          className="min-h-10 rounded-full px-3 text-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+          className="min-h-11 rounded-full px-3 text-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
         >
           Réessayer la connexion Google
         </button>
@@ -1472,7 +1472,7 @@ function ResendControl({
         type="button"
         disabled={busy || seconds > 0}
         onClick={() => void onResend()}
-        className="min-h-10 rounded-full px-2 font-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:text-muted disabled:no-underline"
+        className="min-h-11 rounded-full px-2 font-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:text-muted disabled:no-underline"
       >
         {seconds > 0 ? `Renvoyer dans ${seconds} s` : "Renvoyer le code"}
       </button>

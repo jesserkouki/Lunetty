@@ -13,6 +13,7 @@ export type LoginPayload = {
 type Props = {
   busy: boolean;
   error: string;
+  success?: boolean;
   initialEmail?: string;
   onSubmit: (payload: LoginPayload) => void;
   onForgotPassword: (email: string) => void;
@@ -23,6 +24,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function LoginForm({
   busy,
   error,
+  success = false,
   initialEmail = "",
   onSubmit,
   onForgotPassword,
@@ -96,7 +98,7 @@ export default function LoginForm({
           }
         />
         <div className="mt-2 flex items-center justify-between gap-3 text-xs">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-muted">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-muted">
             <input
               type="checkbox"
               checked={remember}
@@ -108,7 +110,7 @@ export default function LoginForm({
           <button
             type="button"
             onClick={() => onForgotPassword(email)}
-            className="font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="inline-flex min-h-11 items-center font-semibold text-accent underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             Mot de passe oublié ?
           </button>
@@ -116,26 +118,39 @@ export default function LoginForm({
       </div>
 
       {error && (
-        <p role="alert" aria-live="polite" className="rounded-lg border border-red-800/20 bg-red-50 px-3 py-2.5 text-sm font-medium text-red-900 dark:border-red-300/20 dark:bg-red-950/30 dark:text-red-200">
-          {error}
-        </p>
+        <div className="space-y-1">
+          <p role="alert" aria-live="polite" className="text-sm font-medium text-red-800 dark:text-red-300">
+            {error}
+          </p>
+          <p className="text-xs leading-relaxed text-muted">
+            Vérifiez vos identifiants ou utilisez « Mot de passe oublié ? ».
+          </p>
+        </div>
       )}
 
       <button
         type="submit"
         disabled={busy}
-        className="group flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-xs font-bold uppercase tracking-[0.14em] text-background transition duration-200 hover:-translate-y-0.5 hover:bg-accent hover:shadow-lg active:translate-y-0 disabled:cursor-wait disabled:opacity-65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className={`group flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold text-background transition duration-200 hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0 disabled:cursor-wait disabled:opacity-65 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none ${
+          success ? "bg-emerald-800" : "bg-foreground hover:bg-accent"
+        }`}
       >
-        {busy ? (
+        {success ? (
+          "Connexion réussie"
+        ) : busy ? (
           <>
-            <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-background/35 border-t-background" />
+            <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-background/35 border-t-background motion-reduce:animate-none" />
             Connexion en cours…
           </>
         ) : (
           "Se connecter"
         )}
       </button>
-
+      {success && (
+        <p role="status" className="text-center text-sm font-medium text-emerald-800 dark:text-emerald-300">
+          Vous allez être redirigé vers votre espace.
+        </p>
+      )}
     </form>
   );
 }
