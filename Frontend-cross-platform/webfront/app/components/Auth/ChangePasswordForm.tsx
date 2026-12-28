@@ -260,7 +260,7 @@ function PasswordInput({
           aria-describedby={error ? errorId : undefined}
           aria-invalid={Boolean(error)}
           autoComplete={autoComplete}
-          className={`min-h-12 w-full rounded-xl border bg-[#fbfaf7] px-4 pr-12 text-sm outline-none transition focus:border-[#b08d57] focus:ring-2 focus:ring-[#b08d57]/20 ${error ? 'border-[#a43c30]' : 'border-[#241f19]/15'}`}
+          className={`min-h-12 w-full rounded-xl border bg-[#fbfaf7] px-4 pr-14 text-sm outline-none transition focus:border-[#b08d57] focus:ring-2 focus:ring-[#b08d57]/20 ${error ? 'border-[#a43c30]' : 'border-[#241f19]/15'}`}
           id={id}
           onBlur={onBlur}
           onChange={(event) => onChange(event.target.value)}
@@ -269,13 +269,14 @@ function PasswordInput({
           value={value}
         />
         <button
-          aria-label={visible ? `Masquer ${label.toLowerCase()}` : `Afficher ${label.toLowerCase()}`}
+          aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+          title={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"}
           aria-pressed={visible}
-          className="absolute inset-y-0 right-1 grid w-10 place-items-center rounded-lg text-[#625b52] hover:text-[#241f19] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#b08d57]"
+          className="absolute right-1.5 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full text-[#625b52] hover:text-[#241f19] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b08d57]"
           onClick={onToggle}
           type="button"
         >
-          {visible ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
+          {visible ? <EyeOff aria-hidden="true" size={20} /> : <Eye aria-hidden="true" size={20} />}
         </button>
       </div>
       {error && (

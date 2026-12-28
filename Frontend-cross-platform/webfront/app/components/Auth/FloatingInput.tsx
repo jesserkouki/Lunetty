@@ -65,8 +65,8 @@ export default function FloatingInput({
             setFocused(false);
             onBlur?.();
           }}
-          className={`peer block min-h-[58px] w-full rounded-xl bg-transparent px-4 pb-2 pt-6 text-sm font-medium text-foreground outline-none placeholder:text-muted ${
-            endAdornment ? "pr-12" : ""
+          className={`peer block min-h-12 w-full rounded-xl bg-transparent px-4 pb-1 pt-5 text-sm font-medium text-foreground outline-none placeholder:text-muted ${
+            endAdornment ? "pr-14" : ""
           }`}
         />
         <label
@@ -81,7 +81,7 @@ export default function FloatingInput({
           {required && <span aria-hidden="true"> *</span>}
         </label>
         {endAdornment && (
-          <div className="absolute right-2 top-1/2 -translate-y-1/2">
+          <div className="absolute right-1.5 top-1/2 -translate-y-1/2">
             {endAdornment}
           </div>
         )}

@@ -2,6 +2,7 @@
 
 import { useAuth as useClerkAuth, useClerk } from "@clerk/nextjs";
 import { useSignUp } from "@clerk/nextjs/legacy";
+import { Eye, EyeOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { AuthResponse, GoogleSignupProfile, RegistrationDraft, SellerOffer, SellerOfferSnapshot, SignupRole } from "@/lib/auth";
@@ -845,7 +846,7 @@ export default function RegisterForm({
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         {canGoBack ? (
           <button
@@ -887,7 +888,7 @@ export default function RegisterForm({
       )}
 
       {step === "ROLE" && resumeChecked && resumeChoice && (
-        <section aria-labelledby="signup-resume-title" className="space-y-4">
+        <section aria-labelledby="signup-resume-title" className="space-y-3">
           <div>
             <h2 id="signup-resume-title" className="text-lg font-semibold text-foreground">
               Une inscription est en cours
@@ -916,7 +917,7 @@ export default function RegisterForm({
       )}
 
       {step === "ROLE" && resumeChecked && !resumeChoice && (
-        <section aria-labelledby="signup-role-title" className="space-y-4">
+        <section aria-labelledby="signup-role-title" className="space-y-3">
           <div>
             <h2 id="signup-role-title" className="text-lg font-semibold text-foreground">Quel est votre projet ?</h2>
             <p className="mt-1 text-sm text-muted">Choisissez le type de compte qui vous correspond.</p>
@@ -959,7 +960,7 @@ export default function RegisterForm({
       )}
 
       {step === "METHOD" && (
-        <section aria-labelledby="signup-method-title" className="space-y-4">
+        <section aria-labelledby="signup-method-title" className="space-y-3">
           <div>
             <h2 id="signup-method-title" className="text-lg font-semibold text-foreground">Comment souhaitez-vous vous inscrire ?</h2>
             <p className="mt-1 text-sm text-muted">Vous pourrez compléter votre profil après cette étape.</p>
@@ -1005,7 +1006,7 @@ export default function RegisterForm({
       )}
 
       {step === "DETAILS" && (
-        <section aria-labelledby="signup-details-title" className="space-y-4">
+        <section aria-labelledby="signup-details-title" className="space-y-3">
           <div>
             <h2 id="signup-details-title" className="text-lg font-semibold text-foreground">Vos coordonnées</h2>
             <p className="mt-1 text-sm text-muted">
@@ -1076,11 +1077,12 @@ export default function RegisterForm({
                   <button
                     type="button"
                     aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+                    title={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
                     aria-pressed={showPassword}
                     onClick={() => setShowPassword((visible) => !visible)}
-                    className="grid size-10 place-items-center rounded-full text-muted transition hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                    className="grid h-11 w-11 place-items-center rounded-full text-muted transition hover:bg-accent/10 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
                   >
-                    {showPassword ? "Masquer" : "Afficher"}
+                    {showPassword ? <EyeOff aria-hidden="true" size={20} /> : <Eye aria-hidden="true" size={20} />}
                   </button>
                 }
               />
@@ -1123,7 +1125,7 @@ export default function RegisterForm({
       )}
 
       {step === "EMAIL" && (
-        <section aria-labelledby="signup-email-code-title" className="space-y-4">
+        <section aria-labelledby="signup-email-code-title" className="space-y-3">
           <div>
             <h2 id="signup-email-code-title" className="text-lg font-semibold text-foreground">Vérifiez votre e-mail</h2>
             <p className="mt-1 text-sm text-muted">
@@ -1154,7 +1156,7 @@ export default function RegisterForm({
       )}
 
       {step === "PHONE" && (
-        <section aria-labelledby="signup-phone-code-title" className="space-y-4">
+        <section aria-labelledby="signup-phone-code-title" className="space-y-3">
           <div>
             <h2 id="signup-phone-code-title" className="text-lg font-semibold text-foreground">Vérifiez votre téléphone</h2>
             <p className="mt-1 text-sm text-muted">
@@ -1195,7 +1197,7 @@ export default function RegisterForm({
       )}
 
       {step === "OFFER" && role === "vendeur" && (
-        <section aria-labelledby="signup-offer-title" className="space-y-4">
+        <section aria-labelledby="signup-offer-title" className="space-y-3">
           <div>
             <h2 id="signup-offer-title" className="text-lg font-semibold text-foreground">Choisissez votre offre</h2>
             <p className="mt-1 text-sm text-muted">
@@ -1281,7 +1283,7 @@ export default function RegisterForm({
                       </p>
                     )}
                     {selected && offer.addons.length > 0 && snapshotMatchesOffer && (
-                      <fieldset className="mt-4 space-y-2 border-t border-line pt-3">
+                      <fieldset className="mt-3 space-y-2 border-t border-line pt-3">
                         <legend className="mb-2 text-sm font-semibold text-foreground">
                           Options
                         </legend>

@@ -22,6 +22,27 @@
   animation: hero-image-zoom 20s ease-in-out infinite alternate;
 }
 
+.formScroll {
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--accent) var(--line);
+  scrollbar-width: thin;
+}
+
+.formScroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.formScroll::-webkit-scrollbar-track {
+  background: var(--line);
+  border-radius: 999px;
+}
+
+.formScroll::-webkit-scrollbar-thumb {
+  background: var(--accent);
+  border: 2px solid var(--background);
+  border-radius: 999px;
+}
+
 @keyframes hero-image-zoom {
   from {
     transform: translate3d(
